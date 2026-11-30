@@ -242,7 +242,6 @@ struct DemoScanView: View {
         let keptText = kept.matched > 0
             ? "Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan. " : ""
         phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces. " + keptText
-                      + "
                       + "\(traced) object outline(s) traced from the mesh. \(Int((pct * 100).rounded()))% covered. "
                       + "\(evCount) evidence records (simulated photos, mesh and measurements).")
     }
