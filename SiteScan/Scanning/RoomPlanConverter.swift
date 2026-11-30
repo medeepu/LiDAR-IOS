@@ -121,7 +121,8 @@ enum RoomPlanConverter {
                 }
             }
             let name = r.sections.first.map { sectionName($0.label) } ?? "Room \(i + 1)"
-            rooms.append(Room(id: "r\(i + 1)", name: name, polygon: poly))
+            rooms.append(Room(id: "r\(i + 1)", name: name, polygon: poly,
+                              category: r.sections.first.map { String(describing: $0.label) }))
         }
 
         let ceiling = wallSurfaces.map { Double($0.dimensions.y) }.max()

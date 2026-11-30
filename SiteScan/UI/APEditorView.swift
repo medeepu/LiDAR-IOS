@@ -37,6 +37,16 @@ struct APEditorView: View {
                     }
                     TextField("Model", text: $ap.model)
                 }
+                Section("Asset") {
+                    TextField("Vendor", text: optional(\.vendor))
+                    TextField("Asset tag", text: optional(\.assetTag))
+                    TextField("IP address", text: optional(\.ipAddress))
+                        .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Channels (e.g. 1 / 36 / 37)", text: optional(\.channels))
+                    Picker("Status", selection: Binding(get: { ap.status ?? .existing }, set: { ap.status = $0 })) {
+                        ForEach(APStatus.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                }
                 Section {
                     Picker("Mounting", selection: $ap.mounting) {
                         ForEach(Mounting.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -97,6 +107,10 @@ struct APEditorView: View {
                 .ignoresSafeArea()
             }
         }
+    }
+
+    private func optional(_ key: WritableKeyPath<AccessPoint, String?>) -> Binding<String> {
+        Binding(get: { ap[keyPath: key] ?? "" }, set: { ap[keyPath: key] = $0.isEmpty ? nil : $0 })
     }
 
     @ViewBuilder

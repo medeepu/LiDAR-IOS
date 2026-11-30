@@ -5,9 +5,12 @@ import ARKit
 ///  - Place AP: tap the access point; LiDAR gives its 3D position and mount height.
 ///  - Material: tap a wall; the camera suggests a material, the surveyor confirms.
 ///  - Thickness: tap both faces of a door or window reveal to measure the wall.
+///  - Measure: tap two points; the 3D distance is saved as a dimension on the floor.
+///  - LiDAR auto-measure: reads the scene mesh for wall thickness at every door and window
+///    frame and the ceiling height of every room.
 struct ARAnnotateView: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case ap = "Place AP", material = "Material", thickness = "Thickness"
+        case ap = "AP", material = "Material", thickness = "Thickness", measure = "Measure"
         var id: String { rawValue }
     }
 
@@ -24,6 +27,7 @@ struct ARAnnotateView: View {
     @State private var inspectWallId: String?
     @State private var revealPoints: [simd_float3] = []
     @State private var revealResult: RevealMeasurement.Result?
+    @State private var measureStart: simd_float3?
 
     struct APDraft: Identifiable {
         var id: String { ap.id }
@@ -49,9 +53,19 @@ struct ARAnnotateView: View {
                         ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 300)
+                    .frame(maxWidth: 320)
                 }
-                .padding()
+                .padding([.horizontal, .top])
+                HStack {
+                    Spacer()
+                    Button { autoMeasure() } label: {
+                        Label("LiDAR auto-measure", systemImage: "wand.and.rays")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+                }
+                .padding(.horizontal)
                 Spacer()
                 VStack(spacing: 6) {
                     if busy { ProgressView() }
@@ -66,6 +80,7 @@ struct ARAnnotateView: View {
         .onChange(of: mode) { _, _ in
             message = nil
             revealPoints = []
+            measureStart = nil
         }
         .sheet(item: $apDraft) { draft in
             APEditorView(ap: draft.ap, photo: draft.photo) { saved in
@@ -94,6 +109,8 @@ struct ARAnnotateView: View {
             return revealPoints.isEmpty
                 ? "At a door or window, tap one face of the wall at the frame edge…"
                 : "…now tap the opposite face, straight across."
+        case .measure:
+            return measureStart == nil ? "Tap the first point to measure from…" : "…now tap the second point."
         }
     }
 
@@ -165,6 +182,50 @@ struct ARAnnotateView: View {
                 }
                 revealPoints = []
             }
+
+        case .measure:
+            guard let a = measureStart else {
+                measureStart = hit.world
+                revealPoints = [hit.world]
+                return
+            }
+            let pa = Vec3(Double(a.x), Double(a.y), Double(a.z))
+            let n = (floor.dimensions?.count ?? 0) + 1
+            let dim = DimensionLine(id: "dim\(n)", label: "M\(n)", a: pa.plan, b: world.plan,
+                                    heightA: pa.y - floorY, heightB: world.y - floorY, source: "ar_tap", createdAt: Date())
+            store.updateFloor(projectId: projectId, floorId: floorId) { f in f.dimensions = (f.dimensions ?? []) + [dim] }
+            message = String(format: "M%d: %.2f m (plan %.2f m, height difference %.2f m). Saved to the floor.",
+                             n, dim.distance3dM, dim.distance2dM, abs(dim.heightB - dim.heightA))
+            measureStart = nil
+            revealPoints = []
+            Haptics.success()
+        }
+    }
+
+    /// Reads the LiDAR mesh: thickness at door/window frames, ceiling height per room.
+    private func autoMeasure() {
+        guard let floor else { return }
+        busy = true
+        message = "Reading the LiDAR mesh…"
+        DispatchQueue.main.async {
+            let samples = MeshSampler.samples(from: session.arSession)
+            guard !samples.isEmpty else {
+                busy = false
+                message = "No mesh yet. Walk around slowly with the camera on the walls, doors and ceiling, then try again."
+                return
+            }
+            let thickness = MeshAnalysis.thicknessAtOpenings(samples: samples, floor: floor)
+            let ceilings = MeshAnalysis.ceilingHeights(samples: samples, floor: floor)
+            var applied = (walls: 0, rooms: 0)
+            store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                applied = MeshAnalysis.apply(thickness: thickness, ceilings: ceilings, to: &f)
+            }
+            busy = false
+            let openings = floor.openings.filter { $0.wallId != nil }.count
+            message = "From \(samples.count) mesh points: thickness at \(thickness.count) of \(openings) door/window frames "
+                + "(\(applied.walls) wall(s) updated), ceiling height in \(applied.rooms) of \(floor.rooms.count) room(s). "
+                + (thickness.count < openings ? "Look straight at the remaining frames from both sides and run it again." : "")
+            Haptics.success()
         }
     }
 

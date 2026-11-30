@@ -59,6 +59,10 @@ struct FloorView: View {
                         }
                     }
 
+                    if floor.hasGeometry || !floor.accessPoints.isEmpty {
+                        inventory(floor, project)
+                    }
+
                     if !floor.accessPoints.isEmpty {
                         SectionTitle(title: "Access points", trailing: "\(floor.accessPoints.count)")
                         VStack(spacing: 0) {
@@ -98,6 +102,7 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
+            .enterpriseDestinations()
             .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
                                 isPresented: $confirmRescan, titleVisibility: .visible) {
                 Button("Re-scan", role: .destructive) { startScan() }
@@ -179,6 +184,52 @@ struct FloorView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
         .shadow(color: .black.opacity(0.6), radius: 20, y: 12)
         .padding(.top, 8)
+    }
+
+    private func inventory(_ floor: Floor, _ project: SiteProject) -> some View {
+        let m = FloorMeasurements(floor: floor, library: project.materials)
+        let s = m.summary!
+        let unconfirmed = floor.walls.filter { $0.materialSource != .confirmed }.count
+        let noID = floor.accessPoints.filter { $0.mac.isEmpty && $0.serial.isEmpty }.count
+        func link(_ kind: InventoryKind) -> InventoryRoute { InventoryRoute(projectId: projectId, floorId: floorId, kind: kind) }
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Inventory and analysis")
+            VStack(spacing: 0) {
+                NavigationLink(value: link(.measurements)) {
+                    InventoryRow(symbol: "ruler", title: "Measurements",
+                                 value: String(format: "%.0f m²", s.grossArea.value))
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.quality)) {
+                    InventoryRow(symbol: "checklist", title: "Scan quality", value: m.outline.isClosed ? "closed" : "\(m.outline.openEnds.count) gaps",
+                                 warning: m.outline.isClosed ? nil : "Outline has gaps")
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.walls)) {
+                    InventoryRow(symbol: "rectangle.split.3x1", title: "Walls", value: "\(floor.walls.count)",
+                                 warning: unconfirmed > 0 ? "\(unconfirmed) unconfirmed" : nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.rooms)) {
+                    InventoryRow(symbol: "square.dashed", title: "Rooms", value: "\(floor.rooms.count)")
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.openings)) {
+                    InventoryRow(symbol: "door.left.hand.open", title: "Doors and windows", value: "\(floor.openings.count)")
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.accessPoints)) {
+                    InventoryRow(symbol: "wifi.router", title: "Access points", value: "\(floor.accessPoints.count)",
+                                 warning: noID > 0 ? "\(noID) without MAC/serial" : nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: link(.objects)) {
+                    InventoryRow(symbol: "cabinet", title: "Objects", value: "\(floor.obstacles.count)")
+                }
+            }
+            .buttonStyle(TactileStyle(scale: 0.98))
+            .softSurface(padding: 6)
+        }
     }
 
     private func statsCard(_ floor: Floor) -> some View {
@@ -284,6 +335,10 @@ struct FloorSettingsView: View {
                             Text("m").foregroundStyle(Theme.textDim)
                         }
                         if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
+                        TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },
+                                                               set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.notes = v.isEmpty ? nil : v } }),
+                                  axis: .vertical)
+                            .lineLimit(2...6)
                     } footer: {
                         Text("Elevation stacks floors for cross-floor AP distances. A scan can't measure it, so enter it from drawings or by level.")
                     }

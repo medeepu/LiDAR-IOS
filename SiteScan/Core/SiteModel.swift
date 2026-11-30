@@ -62,6 +62,12 @@ struct Wall: Codable, Hashable, Identifiable {
     /// The AP analysis counts a crossing of a pair group only once.
     var pairGroup: String?
 
+    // Enterprise fields (optional so older project files still load).
+    var notes: String?
+    var photoFiles: [String]?
+    /// Free-form tags, e.g. "fire-rated", "exterior".
+    var tags: [String]?
+
     var segment: Segment { Segment(a: start, b: end) }
     var length: Double { start.distance(to: end) }
 }
@@ -86,6 +92,8 @@ struct Opening: Codable, Hashable, Identifiable {
     var detectionConfidence: String
     /// Plan position of the centre (kept even when no parent wall was found).
     var center: Vec2
+    var notes: String?
+    var photoFiles: [String]?
 }
 
 struct Obstacle: Codable, Hashable, Identifiable {
@@ -98,12 +106,53 @@ struct Obstacle: Codable, Hashable, Identifiable {
     var heightM: Double
     var baseM: Double
     var detectionConfidence: String
+    var notes: String?
 }
 
 struct Room: Codable, Hashable, Identifiable {
     var id: String
     var name: String
     var polygon: [Vec2]
+    /// RoomPlan section label or a surveyor-chosen use ("office", "meeting", "corridor", ...).
+    var category: String?
+    /// Ceiling height measured for this room (LiDAR mesh ceiling, or typed in).
+    var ceilingHeightM: Double?
+    /// How ceilingHeightM was obtained: "lidar_mesh", "manual".
+    var ceilingSource: String?
+    var notes: String?
+    var photoFiles: [String]?
+}
+
+/// A point-to-point measurement taken in AR (or on the plan).
+struct DimensionLine: Codable, Hashable, Identifiable {
+    var id: String
+    var label: String
+    var a: Vec2
+    var b: Vec2
+    /// Heights above the floor at each end.
+    var heightA: Double
+    var heightB: Double
+    /// "ar_tap" (LiDAR raycast) or "plan".
+    var source: String
+    var createdAt: Date?
+
+    var distance2dM: Double { a.distance(to: b) }
+    var distance3dM: Double {
+        let d = a.distance(to: b), h = heightB - heightA
+        return (d * d + h * h).squareRoot()
+    }
+}
+
+/// Lifecycle of an access point in the survey.
+enum APStatus: String, Codable, CaseIterable {
+    case existing, planned, toRemove = "to_remove"
+    var label: String {
+        switch self {
+        case .existing: return "Existing"
+        case .planned: return "Planned"
+        case .toRemove: return "To remove"
+        }
+    }
 }
 
 enum Mounting: String, Codable, CaseIterable {
@@ -141,6 +190,17 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     /// File name of the photo in the project's assets folder.
     var photoFile: String?
     var notes: String = ""
+
+    // Enterprise fields (optional so older project files still load).
+    var vendor: String?
+    var assetTag: String?
+    var ipAddress: String?
+    var channels: String?
+    var status: APStatus?
+    /// Extra photos beyond photoFile (label close-up, mounting, cabling).
+    var photoFiles: [String]?
+
+    var allPhotos: [String] { (photoFile.map { [$0] } ?? []) + (photoFiles ?? []) }
 }
 
 struct Floor: Codable, Hashable, Identifiable {
@@ -163,6 +223,12 @@ struct Floor: Codable, Hashable, Identifiable {
     /// Raw RoomPlan outputs saved next to the project (JSON and USDZ per scanned room).
     var scanFiles: [String] = []
     var scannedAt: Date?
+
+    // Enterprise fields (optional so older project files still load).
+    var notes: String?
+    var dimensions: [DimensionLine]?
+    /// Scan statistics from the guided scan (rooms, duration, instructions shown).
+    var scanStats: ScanStats?
 
     var hasGeometry: Bool { !walls.isEmpty }
 
@@ -191,10 +257,39 @@ struct SiteProject: Codable, Hashable, Identifiable {
     var materials: MaterialLibrary = .defaults
     var notes: String = ""
 
+    // Enterprise fields (optional so older project files still load).
+    var client: String?
+    var address: String?
+    var surveyor: String?
+    var audit: [AuditEntry]?
+
     static func new(name: String) -> SiteProject {
         let now = Date()
         return SiteProject(id: UUID().uuidString, name: name, createdAt: now, updatedAt: now)
     }
+}
+
+/// What the guided scan recorded for a floor.
+struct ScanStats: Codable, Hashable {
+    var rooms: Int
+    var durationS: Double
+    /// Coaching instructions RoomPlan gave, with counts ("slow_down": 3).
+    var instructions: [String: Int]
+    /// Share of wall surfaces RoomPlan reported with high confidence (0...1).
+    var highConfidenceShare: Double
+}
+
+/// One change to the project, for the audit trail.
+struct AuditEntry: Codable, Hashable, Identifiable {
+    var id: String
+    var at: Date
+    var user: String
+    var floorId: String?
+    /// "wall", "ap", "room", "opening", "floor", "site", "material".
+    var objectType: String
+    var objectId: String
+    var action: String
+    var detail: String
 }
 
 /// Short, readable identifiers for exported objects ("w12", "ap3").

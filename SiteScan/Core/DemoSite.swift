@@ -122,7 +122,13 @@ enum DemoSite {
         var p = SiteProject.new(name: "Demo office (sample data)")
         p.building = "Sample Tower"
         p.notes = "Made-up data for trying the app in the Simulator."
+        p.client = "Example Ltd (sample)"
+        p.address = "1 Sample Street"
+        p.surveyor = "Demo surveyor"
         p.floors = [floor(level: 0, name: "Ground floor"), floor(level: 1, name: "1st floor")]
+        // One AR-style measurement on the ground floor: the corridor length.
+        p.floors[0].dimensions = [DimensionLine(id: "dim1", label: "Corridor", a: Vec2(0.2, 6), b: Vec2(19.8, 6),
+                                                heightA: 1.2, heightB: 1.2, source: "ar_tap", createdAt: nil)]
         return p
     }
 
@@ -150,18 +156,37 @@ enum DemoSite {
                 sourceIds: ["demo-\(level)-\(i + 1)"])
         }
         f.openings = attachOpenings(l.openings, to: f.walls)
-        f.rooms = l.rooms.enumerated().map { i, r in Room(id: "r\(i + 1)", name: r.0, polygon: r.1) }
+        f.rooms = l.rooms.enumerated().map { i, r in
+            // First room's ceiling "measured from the LiDAR mesh", to show the difference in confidence.
+            Room(id: "r\(i + 1)", name: r.0, polygon: r.1, category: demoUse(r.0),
+                 ceilingHeightM: i == 0 ? 2.74 : nil, ceilingSource: i == 0 ? "lidar_mesh" : nil)
+        }
         f.obstacles = l.obstacles.enumerated().map { i, o in
             Obstacle(id: "o\(i + 1)", category: o.0, materialId: o.1, materialSource: .suggested,
                      polygon: o.2, heightM: o.3, baseM: 0, detectionConfidence: "medium")
         }
         f.accessPoints = l.aps.enumerated().map { i, a in
-            AccessPoint(id: "ap\(level * 10 + i + 1)", name: a.0,
-                        mac: String(format: "02:00:00:00:%02x:%02x", level, i + 1),
-                        model: "Demo AP", position: a.1, mountHeightM: 2.7, mounting: .ceiling,
-                        placement: .planTap, notes: "Sample AP")
+            var ap = AccessPoint(id: "ap\(level * 10 + i + 1)", name: a.0,
+                                 mac: String(format: "02:00:00:00:%02x:%02x", level, i + 1),
+                                 model: "Demo AP", position: a.1, mountHeightM: 2.7, mounting: .ceiling,
+                                 placement: .planTap, notes: "Sample AP")
+            ap.vendor = "Example Networks"
+            ap.assetTag = String(format: "IT-%d%03d", level, i + 1)
+            ap.status = i == 0 && level == 1 ? .planned : .existing
+            return ap
         }
         return f
+    }
+
+    static func demoUse(_ roomName: String) -> String {
+        let n = roomName.lowercased()
+        if n.contains("meeting") || n.contains("board") { return "meeting" }
+        if n.contains("corridor") || n.contains("hall") { return "corridor" }
+        if n.contains("kitchen") { return "kitchen" }
+        if n.contains("server") { return "server_room" }
+        if n.contains("open") { return "open_plan" }
+        if n.contains("lobby") || n.contains("reception") { return "lobby" }
+        return "office"
     }
 
     static func demoGuesses(for material: String) -> [MaterialGuess] {

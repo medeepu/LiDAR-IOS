@@ -24,6 +24,8 @@ final class FloorScanSession: ObservableObject {
     let projectId: String
     let floorId: String
     let arSession = ARSession()
+    /// Live guidance for the scan HUD.
+    let coach = ScanCoach()
 
     @Published var state: State = .ready
     @Published private(set) var rooms: [CapturedRoom] = []
@@ -40,6 +42,7 @@ final class FloorScanSession: ObservableObject {
 
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
+        coach.roomFinished(room)
         state = .roomDone
     }
 
@@ -118,10 +121,19 @@ final class FloorScanSession: ObservableObject {
             f.ceilingHeightM = out.ceilingHeightM
             f.scannedAt = Date()
             f.scanFiles = files
+            f.scanStats = coach.stats()
         }
+        coach.stop()
 
-        lastSummary = "\(out.walls.count) walls, \(out.openings.count) doors/windows/openings, \(out.obstacles.count) objects. "
-            + "Thickness measured on \(out.pairsFound) wall(s) from both faces.\(mergeNote)"
+        var outlineText = ""
+        if let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
+            let o = FloorOutlineBuilder.build(floor: saved)
+            let area = String(format: "%.0f", o.areaM2)
+            outlineText = o.isClosed ? "\(area) m² inside a closed outline. " : "\(area) m² inside the outline, \(o.openEnds.count) gap(s). "
+        }
+        let counts = "\(out.walls.count) walls, \(out.openings.count) doors/windows/openings, \(out.obstacles.count) objects. "
+        let thickness = "Thickness measured on \(out.pairsFound) wall(s) from both faces.\(mergeNote)"
+        lastSummary = counts + outlineText + thickness
         state = .finished
     }
 }

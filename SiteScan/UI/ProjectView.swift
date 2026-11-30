@@ -45,9 +45,12 @@ struct ProjectView: View {
                         }.buttonStyle(TactileStyle())
                         ActionTile(symbol: "shippingbox.fill", title: "Export for NMS", subtitle: "JSON, PNG, SVG, DXF",
                                    highlighted: true) { showExport = true }
-                        ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Name, building, notes") {
+                        ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Client, address, surveyor") {
                             showDetails = true
                         }
+                        NavigationLink(value: AuditRoute(projectId: projectId)) {
+                            tileLabel("clock.arrow.circlepath", "Audit log", "\(project.audit?.count ?? 0) recorded changes")
+                        }.buttonStyle(TactileStyle())
                     }
                 }
                 .padding(.horizontal, Theme.gutter)
@@ -59,6 +62,7 @@ struct ProjectView: View {
             .navigationDestination(for: FloorRoute.self) { r in FloorView(projectId: r.projectId, floorId: r.floorId) }
             .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
             .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
+            .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
             .sheet(isPresented: $showAddFloor) { AddFloorView(projectId: projectId).presentationDetents([.medium]) }
             .sheet(isPresented: $showExport) { ExportView(projectId: projectId) }
             .sheet(isPresented: $showDetails) { SiteDetailsView(projectId: projectId).presentationDetents([.medium, .large]) }
@@ -168,6 +172,21 @@ struct SiteDetailsView: View {
                 Section("Site") {
                     TextField("Site name", text: binding(\.name))
                     TextField("Building", text: binding(\.building))
+                    TextField("Client", text: optionalBinding(\.client))
+                    TextField("Address", text: optionalBinding(\.address), axis: .vertical)
+                }
+                .listRowBackground(Theme.surface)
+                Section {
+                    TextField("Surveyor", text: Binding(
+                        get: { store.project(projectId)?.surveyor ?? "" },
+                        set: { v in
+                            UserDefaults.standard.set(v, forKey: "surveyorName")
+                            store.update(projectId) { $0.surveyor = v.isEmpty ? nil : v }
+                        }))
+                } header: {
+                    Text("Surveyor")
+                } footer: {
+                    Text("Shown on the report and recorded with every change in the audit log.")
                 }
                 .listRowBackground(Theme.surface)
                 Section("Notes") {
@@ -180,6 +199,11 @@ struct SiteDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    private func optionalBinding(_ key: WritableKeyPath<SiteProject, String?>) -> Binding<String> {
+        Binding(get: { store.project(projectId)?[keyPath: key] ?? "" },
+                set: { v in store.update(projectId) { $0[keyPath: key] = v.isEmpty ? nil : v } })
     }
 
     private func binding(_ key: WritableKeyPath<SiteProject, String>) -> Binding<String> {

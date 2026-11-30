@@ -32,6 +32,18 @@ struct DemoScanView: View {
 
                 switch phase {
                 case .scanning:
+                    if let floor {
+                        let faces = Array(groups.prefix(shown).joined())
+                        HStack(alignment: .top, spacing: 12) {
+                            LiveScanMap(finished: Array(groups.prefix(max(0, shown - 1)).joined()),
+                                        live: shown > 0 ? groups[shown - 1] : [],
+                                        outline: shown > 1 ? FloorOutlineBuilder.build(floor: previewPaired(floor, faces)).polygon : [])
+                                .frame(width: 130, height: 110)
+                                .background(RoundedRectangle(cornerRadius: 14).fill(Theme.bg))
+                            ScanChecklistView(items: ScanCompleteness.floor(previewPaired(floor, faces), roomsScanned: shown), compact: true)
+                        }
+                        .softSurface(padding: 12)
+                    }
                     ProgressView(value: Double(shown), total: Double(max(groups.count, 1)))
                     Text("Scanning room \(min(shown + 1, max(groups.count, 1))) of \(max(groups.count, 1))…")
                         .font(.headline)
@@ -74,6 +86,14 @@ struct DemoScanView: View {
             // Keep the canvas framed on the building while nothing is visible yet.
             f.rooms = [Room(id: "frame", name: "", polygon: DemoSite.rect(0, 0, 20, 12))]
         }
+        return f
+    }
+
+    /// The faces shown so far, paired the way the real scan pairs them, for the live checklist.
+    private func previewPaired(_ floor: Floor, _ faces: [Wall]) -> Floor {
+        var f = floor
+        f.walls = WallThicknessEstimator.pairFaces(faces).walls
+        f.rooms = []
         return f
     }
 

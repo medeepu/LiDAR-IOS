@@ -20,6 +20,9 @@ struct PlanStyle {
     var showWallLabels: Bool = false
     var showRoomNames: Bool = true
     var showLegend: Bool = true
+    var showOutline: Bool = true
+    var showRoomAreas: Bool = true
+    var showDimensions: Bool = true
     var title: String? = nil
 }
 
@@ -69,6 +72,13 @@ struct PlanDrawing {
         for room in floor.rooms where room.polygon.count >= 3 {
             prims.append(.polygon(points: room.polygon, fill: "#F5F5F5", fillOpacity: 1, stroke: nil, strokeWidthPx: 0))
         }
+        // Stitched building outline
+        if style.showOutline {
+            let outline = FloorOutlineBuilder.build(floor: floor)
+            if outline.polygon.count >= 3 {
+                prims.append(.polygon(points: outline.polygon, fill: "#FFFFFF", fillOpacity: 0, stroke: "#B0BEC5", strokeWidthPx: 1.5))
+            }
+        }
         // Obstacles
         for o in floor.obstacles where o.polygon.count >= 3 {
             let m = library.material(o.materialId)
@@ -108,6 +118,22 @@ struct PlanDrawing {
             for room in floor.rooms where room.polygon.count >= 3 && !room.name.isEmpty {
                 prims.append(.text(at: polygonCentroid(room.polygon), text: room.name, sizePx: 12,
                                    color: "#757575", anchor: .middle, bold: false))
+                if style.showRoomAreas {
+                    prims.append(.text(at: polygonCentroid(room.polygon) - Vec2(0, 15 / ppm),
+                                       text: String(format: "%.1f m²", abs(polygonArea(room.polygon))), sizePx: 10,
+                                       color: "#9E9E9E", anchor: .middle, bold: false))
+                }
+            }
+        }
+        if style.showDimensions {
+            for d in floor.dimensions ?? [] {
+                prims.append(.line(a: d.a, b: d.b, color: "#E65100", widthM: 0, minWidthPx: 1.5, dashed: false))
+                for end in [d.a, d.b] {
+                    prims.append(.circle(center: end, radiusPx: 2.5, fill: "#E65100", stroke: "#E65100", strokeWidthPx: 1))
+                }
+                let mid = (d.a + d.b) / 2 + (d.b - d.a).normalized.perpendicular * (10 / ppm)
+                prims.append(.text(at: mid, text: (d.label.isEmpty ? "" : d.label + " ") + String(format: "%.2f m", d.distance3dM),
+                                   sizePx: 10, color: "#E65100", anchor: .middle, bold: true))
             }
         }
         if style.showWallLabels {

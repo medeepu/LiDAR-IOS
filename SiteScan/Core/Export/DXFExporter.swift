@@ -5,13 +5,15 @@ import Foundation
 // Layer scheme, chosen for planners that map one wall type per layer (e.g. TP-Link Omada):
 //   WALL_<MATERIAL>   wall centrelines, one layer per material id
 //   WALLFACE          both faces of each wall (offset by half the thickness), for CAD viewers
-//   DOOR / WINDOW / OPENING, OBSTACLE, ROOM, AP, AP_LABEL, TEXT
+//   DOOR / WINDOW / OPENING, DOOR_SWING, OBSTACLE, ROOM, ROOM_LABEL, OUTLINE (stitched building outline),
+//   WALL_TAG (id + thickness), DIMENSION (AR-measured lines), AP, AP_LABEL, TEXT
 
 enum DXFExporter {
     static func dxf(floor: Floor, library: MaterialLibrary) -> String {
         var layers: [String: Int] = [
             "WALLFACE": 8, "DOOR": 30, "WINDOW": 4, "OPENING": 9, "OBSTACLE": 6,
             "ROOM": 254, "AP": 3, "AP_LABEL": 3, "TEXT": 7,
+            "DOOR_SWING": 30, "ROOM_LABEL": 7, "OUTLINE": 1, "WALL_TAG": 8, "DIMENSION": 2,
         ]
         for w in floor.walls {
             let name = wallLayer(w.materialId)
@@ -43,21 +45,40 @@ enum DXFExporter {
 
         // ENTITIES
         e.pair(0, "SECTION"); e.pair(2, "ENTITIES")
+        let outline = FloorOutlineBuilder.build(floor: floor)
+        if outline.polygon.count >= 3 { e.polyline(outline.polygon, layer: "OUTLINE", closed: true) }
         for room in floor.rooms where room.polygon.count >= 3 {
             e.polyline(room.polygon, layer: "ROOM", closed: true)
-            if !room.name.isEmpty { e.text(room.name, at: polygonCentroid(room.polygon), height: 0.25, layer: "TEXT") }
+            let c = polygonCentroid(room.polygon)
+            if !room.name.isEmpty { e.text(room.name, at: c, height: 0.25, layer: "ROOM_LABEL") }
+            e.text(String(format: "%.1f m2", abs(polygonArea(room.polygon))), at: c - Vec2(0, 0.35), height: 0.18, layer: "ROOM_LABEL")
         }
         for w in floor.walls {
             e.line(w.start, w.end, layer: wallLayer(w.materialId))
             let off = w.segment.direction.perpendicular * (w.thicknessM / 2)
             e.line(w.start + off, w.end + off, layer: "WALLFACE")
             e.line(w.start - off, w.end - off, layer: "WALLFACE")
+            let tagAt = w.segment.midpoint + w.segment.direction.perpendicular * (w.thicknessM / 2 + 0.12)
+            e.text("\(w.id) \(Int((w.thicknessM * 100).rounded()))cm", at: tagAt, height: 0.12, layer: "WALL_TAG")
         }
         for o in floor.openings {
             guard let w = floor.wall(o.wallId) else { continue }
             let d = w.segment.direction
             let c = w.start + d * o.offsetM
             e.line(c - d * (o.widthM / 2), c + d * (o.widthM / 2), layer: o.kind.rawValue.uppercased())
+            if o.kind == .door {
+                // Quarter-circle swing from the hinge at the opening's start edge, on the left side.
+                let hinge = c - d * (o.widthM / 2)
+                let start = atan2(d.y, d.x) * 180 / .pi
+                e.arc(hinge, radius: o.widthM, startDeg: start, endDeg: start + 90, layer: "DOOR_SWING")
+                let leafEnd = hinge + d.perpendicular * o.widthM
+                e.line(hinge, leafEnd, layer: "DOOR_SWING")
+            }
+        }
+        for dim in floor.dimensions ?? [] {
+            e.line(dim.a, dim.b, layer: "DIMENSION")
+            let mid = (dim.a + dim.b) / 2 + (dim.b - dim.a).normalized.perpendicular * 0.15
+            e.text("\(dim.label.isEmpty ? "" : dim.label + " ")\(String(format: "%.2f", dim.distance3dM)) m", at: mid, height: 0.15, layer: "DIMENSION")
         }
         for o in floor.obstacles where o.polygon.count >= 3 {
             e.polyline(o.polygon, layer: "OBSTACLE", closed: true)
@@ -120,7 +141,30 @@ struct DXFWriter {
 
     mutating func text(_ s: String, at p: Vec2, height: Double, layer: String) {
         pair(0, "TEXT"); pair(8, layer)
-        point(10, p.x, p.y); num(40, height); pair(1, s.replacingOccurrences(of: "\n", with: " "))
+        point(10, p.x, p.y); num(40, height); pair(1, DXFWriter.ascii(s))
+    }
+
+    mutating func arc(_ c: Vec2, radius: Double, startDeg: Double, endDeg: Double, layer: String) {
+        pair(0, "ARC"); pair(8, layer)
+        point(10, c.x, c.y); num(40, radius)
+        num(50, normalized(startDeg)); num(51, normalized(endDeg))
+    }
+
+    private func normalized(_ deg: Double) -> Double {
+        var d = deg.truncatingRemainder(dividingBy: 360)
+        if d < 0 { d += 360 }
+        return d
+    }
+
+    /// R12 text is 8-bit: encode anything outside printable ASCII as AutoCAD's \U+XXXX escape.
+    static func ascii(_ s: String) -> String {
+        var out = ""
+        for u in s.unicodeScalars {
+            if u.value >= 0x20 && u.value < 0x7F { out.unicodeScalars.append(u) }
+            else if u == "\n" || u == "\r" || u == "\t" { out += " " }
+            else { out += String(format: "\\U+%04X", min(u.value, 0xFFFF)) }
+        }
+        return out
     }
 
     /// R12 2D polyline (POLYLINE + VERTEX + SEQEND).

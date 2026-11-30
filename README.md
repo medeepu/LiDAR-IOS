@@ -1,6 +1,6 @@
 # SiteScan: iPhone LiDAR blueprints for Wi-Fi planning
 
-SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. Everything exports as a vendor-neutral JSON model (`sitemodel/0.1`) plus a PNG, SVG and DXF plan per floor, ready for an NMS such as ManageEngine OpManager.
+SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. It stitches the rooms into a floor and building outline, flags scan gaps, and derives every measurement it can (areas, perimeters, volumes, ceiling heights, wall and opening sizes, glazing, AP heights and clearances), each with a confidence. Everything exports as a survey report (PDF), a vendor-neutral JSON model (`sitemodel/0.1`), PNG/SVG/DXF plans per floor, CSV and Excel schedules, and OBJ, USDZ and IFC4 3D models, ready for an NMS such as ManageEngine OpManager, CAD and BIM tools. Each exported file is opened and checked before you share it.
 
 The phone does **not** measure Wi-Fi, because iOS gives apps no RSSI access. Signal measurement (the Android walk app) is later on the roadmap.
 
@@ -49,25 +49,55 @@ What the Simulator can't do: the real RoomPlan scan, the AR view (AP taps, camer
 
 ### Testing the core logic without a phone
 
-The platform-independent code (geometry, thickness pairing, material suggestion, AP analysis, JSON/SVG/DXF export) also builds as a Swift package with unit tests:
+The platform-independent code (geometry, thickness pairing, outline stitching, measurements, LiDAR mesh analysis, material suggestion, AP analysis, audit trail, and the JSON/SVG/DXF/CSV/XLSX/OBJ/IFC writers) also builds as a Swift package with unit tests:
 
 ```bash
 swift test        # from this folder, on a Mac (or Linux with a Swift toolchain)
 ```
 
+### Validating the exports
+
+Every export is checked inside the app (the Export screen lists each file with a pass/fail note: PDF page count, image size, XML well-formed, DXF structure, workbook parts, OBJ face indices, IFC references, USDZ opens in SceneKit). To check files with independent readers:
+
+```bash
+SITESCAN_EXPORT_DIR=/tmp/sitescan-out swift test --filter EnterpriseTests   # writes the demo site's Core exports
+pip install pillow pypdf openpyxl ezdxf trimesh ifcopenshell lxml           # optional, deeper checks
+python3 tools/validate_exports.py /tmp/sitescan-out                         # or an exported .zip from the app
+```
+
+The validator opens PNG with Pillow, PDF with pypdf, XLSX with openpyxl, DXF with ezdxf (with its auditor), OBJ with trimesh and IFC with IfcOpenShell, and checks the USDZ zip layout (stored, 64-byte aligned). Without those packages it still runs the structural checks.
+
 ## 3. Using the app
 
-1. **Create a site**, then add floors (level number and elevation).
+1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
 2. **Scan this floor.** Walk room by room with Apple's RoomPlan scanner. Press *Done with this room*, walk through the door to the next room, then press *Scan next room*. All rooms of a floor share one AR session, so they line up. Press *Finish floor* to merge them.
+   - **Guidance while scanning:** a live map shows the room being scanned coloured by RoomPlan's confidence (green good, amber fair, red rescan), the rooms already finished in grey with the stitched outline, red pulsing dots at open wall ends (gaps), and where you're standing. RoomPlan's coaching (move closer, slow down, too dark…) appears as a banner. Checklists for the room (walls, closed perimeter, floor, doors and windows, scan quality) and the floor (rooms joined up, outline closed, walls measured from both sides) tell you when you're done.
    - **Wall thickness:** where you scan the rooms on both sides of a wall in one session, the app pairs the two faces and measures the thickness.
 3. **Mark in AR.** This opens straight after the scan, on the same AR session.
    - **Place AP:** tap the access point. LiDAR gives its 3D position and mount height. Add a name, then type or scan the MAC or serial from the label (barcode or text). That ID is how an NMS matches the AP to its live device.
    - **Material:** tap a wall. The camera and the wall's thickness suggest a material, and you confirm it or pick another.
    - **Thickness:** at a door or window, tap one face of the wall at the frame edge, then the opposite face straight across.
+   - **Measure:** tap two points. The 3D distance is saved on the floor and appears on the plan, in the report and in the DXF.
+   - **LiDAR auto-measure:** reads the LiDAR scene mesh and measures wall thickness at every door and window frame (the jambs span the wall's depth) and the ceiling height of every room (mesh faces ARKit classifies as ceiling).
 4. **Blueprint:** pinch to zoom around your fingers, drag to pan, and double-tap to zoom in. The buttons are fit, zoom and a layers menu (walls, doors and windows, APs, rooms, objects, dimensions, labels, grid, AP range rings, legend). Expand it to full screen for a minimap and a floor switcher. Tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
 5. **Material library:** 65 materials in 11 categories, with search and filters. Each shows dB per band (2.4, 5 and 6 GHz), its sources, the ITU-R P.2040 physics reference and any published measurement. Every value can be edited per project. See [docs/materials.md](docs/materials.md).
 6. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
-7. **Export for NMS:** builds one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+7. **Inventory and analysis** (on each floor): *Measurements* (gross and net area, footprint, perimeter, ceiling, volume, wall length interior/exterior, glazing ratio, wall area by material, area per AP, each with confidence and source), *Scan quality* (completeness score, gaps, unconfirmed or unmeasured walls, APs without MAC, rooms without a measured ceiling, each linking to the object), and lists of walls, rooms, doors and windows, APs and objects. The wall list has search, filters (unconfirmed, not measured, exterior, interior, low confidence, with notes, by material), sorting and multi-select bulk edit (set material, confirm, set thickness, tag). Every wall, room, opening and AP has a detail screen with all its measurements, relations, notes, photos and change history.
+8. **Audit log:** every change is recorded with who and when (the surveyor name from *Site details*), per object and for the whole site.
+9. **Export:** pick formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+
+| Format | Contents | Opens in |
+|---|---|---|
+| PDF report | Cover, data quality, per-floor vector plan, key measurements with confidence, room / wall / door-and-window / AP schedules, AP pairs, materials, method, recent audit | Any PDF viewer |
+| JSON (`sitemodel.json`) | Full model with per-band loss and AP pairs | Your NMS integration, scripts |
+| PNG / SVG | Plan at a known px per metre, with outline, room areas and AR dimensions | OpManager, SolarWinds, Zabbix maps; browsers, Visio, Illustrator |
+| DXF (R12, metres) | Walls per material layer, wall faces, doors with swings, windows, rooms with areas, outline, AR dimensions, APs | AutoCAD, BricsCAD, LibreCAD, Ekahau, Omada |
+| CSV / XLSX | Schedules: floors, walls, doors and windows, rooms, APs, AP pairs, objects, dimensions, materials, audit log | Excel, Numbers, Google Sheets |
+| OBJ + MTL | 3D walls with door and window holes, slabs, objects, APs | Blender, SketchUp, MeshLab |
+| USDZ | Same 3D model | Quick Look, AR Quick Look, Reality Composer |
+| IFC4 | Storeys, walls with openings, doors, windows, spaces, slab, objects, APs; materials, Pset_WallCommon, base quantities, Pset_SiteScan (thickness source, confidence, per-band loss) | Revit, ArchiCAD, BIMcollab Zoom, Solibri, BlenderBIM |
+
+Not included: **DWG** is a closed format with no free writer; open the DXF in AutoCAD (or the free ODA File Converter) and save as DWG. **Ekahau `.esx`** is an unpublished project format; import the DXF or PNG into Ekahau as the floor plan and map the `WALL_*` layers to wall types.
 
 ## 4. Importing into an NMS
 
@@ -93,14 +123,22 @@ SiteScan/
     WallThickness.swift     Two-face pairing, reveal measurement
     MaterialSuggester.swift Camera labels + thickness -> ranked material guesses
     APAnalysis.swift        AP pairs, walls crossed, free-space + wall loss
-    Export/                 PlanDrawing (shared renderer input), SVG, DXF, sitemodel JSON
+    FloorOutline.swift      Rooms + walls stitched into a floor outline; scan gaps; exterior walls
+    Measurements.swift      Per wall/opening/room/AP/floor measurements, each with confidence and source
+    MeshAnalysis.swift      Wall thickness at door/window frames and room ceilings from the LiDAR mesh
+    ScanCompleteness.swift  Room and floor checklists for guided scanning
+    AuditLog.swift          Change tracking (diff of each save)
+    Export/                 PlanDrawing (shared renderer input), SVG, DXF, sitemodel JSON, schedules (CSV),
+                            XLSX, ZIP writer, 3D mesh + OBJ, IFC4, format checks
   Scanning/               RoomPlan capture on a shared ARSession, multi-room merge, RoomPlan -> model
   Annotate/               AR view (ARKit + SceneKit), AP / material / thickness taps, Vision classifier
-  UI/                     SwiftUI screens (projects, floors, plan canvas, inspectors, materials, export)
+  UI/                     SwiftUI screens (projects, floors, plan canvas, inspectors, materials, export, live scan map)
+    Enterprise/             Inventory lists, detail screens, measurements, scan quality, audit log
   Store/                  JSON persistence in the app's Documents folder
-  Export/                 PNG renderer, zip bundle
+  Export/                 PNG renderer, PDF report, USDZ (SceneKit), export bundle + in-app validator
 Tests/SiteScanCoreTests/  Unit tests for Core
 docs/sitemodel-0.1.md     Export format
+tools/validate_exports.py Opens every exported file with independent readers
 ```
 
 ## 6. Limitations, guesses and things to verify
@@ -115,7 +153,13 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Limit]** APs above a false ceiling can't be seen. Tap where they are and correct the height.
 
 **Thickness**
-- **[Limit]** RoomPlan reports zero-thickness walls. Thickness is measured only by face pairing (both rooms scanned in one session) or by AR reveal taps. Otherwise it's the material's typical value, marked `material_default` with low confidence.
+- **[Limit]** RoomPlan reports zero-thickness walls. Thickness is measured by face pairing (both rooms scanned in one session), by AR reveal taps, or by LiDAR auto-measure at door and window frames. Otherwise it's the material's typical value, marked `material_default` with low confidence.
+- **[Guess]** Mesh thickness uses the 2nd to 98th percentile of mesh points along each frame edge (5 cm strip). ARKit smooths sharp corners, so it can read slightly short. Both edges agreeing within 3 cm gives 0.85 confidence, one edge 0.6.
+
+**Outline, measurements and confidence**
+- **[Guess]** The outline is stitched on a raster: rooms and walls are painted, gaps up to about 0.35 m are closed, holes are filled (so courtyards count as inside), and the boundary is traced and simplified. Exterior walls are those lying on that outline.
+- **[Guess]** Confidence values are hand-set rules: RoomPlan high/medium/low maps to 0.9/0.7/0.45; derived values take the lowest confidence of their inputs; values from defaults get 0.4 or less. Mesh ceilings get 0.85 when the ceiling points agree within 8 cm.
+- **[Limit]** Ceiling heights without a mesh measurement are the median height of the room's walls, which RoomPlan reports up to the ceiling it saw.
 - **[Guess]** Pairing thresholds: within 4° parallel, 4 to 60 cm apart, at least 30 cm overlap. Confidence values (0.8, 0.6, 0.85 and so on) are hand-picked.
 
 **Materials and attenuation**
@@ -133,6 +177,9 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Verify]** Export zipping uses `NSFileCoordinator`'s `.forUploading` option, the standard iOS trick for zipping without a library.
 
 **APIs to check on first build** (most likely compile or runtime issues)
+- **[Verify]** `captureView.captureSession.delegate = self` alongside `RoomCaptureViewDelegate`, for live coverage (`didUpdate`) and coaching (`didProvide instruction`). Apple's sample does this; if the live map stays empty, this is why.
+- **[Verify]** Reading `ARMeshAnchor` geometry buffers (vertices, faces, classification) in `MeshSampler`.
+- **[Verify]** `SCNScene.write(to:)` choosing the USDZ writer from the `.usdz` extension. If it fails, the export writes `3d/USDZ_FAILED.txt` and the OBJ and IFC models still work.
 - **[Verify]** `RoomCaptureView(frame:arSession:)` and `captureSession.stop(pauseARSession: false)` (iOS 17 multi-room APIs).
 - **[Verify]** `StructureBuilder(options: [.beautifyObjects]).capturedStructure(from:)` and the `CapturedStructure` properties (`walls`, `doors`, `windows`, `openings`, `floors`, `objects`, `rooms`). There's a fallback if merging fails at runtime.
 - **[Verify]** `CapturedRoom.Section.Label` cases used for room names.
@@ -142,7 +189,7 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 
 1. Field test on one real office floor against a tape measure or an existing CAD plan.
 2. Save and restore ARWorldMap, so AR marking can resume after an app restart.
-3. Automatic thickness from door and window reveals, using the LiDAR mesh.
+3. Field-check LiDAR auto-measure (mesh thickness and ceilings) against a tape measure and tune its thresholds.
 4. A trained material model (Core ML).
 5. NMS adapters: an OpManager companion (floor map + heatmap layer joined by AP MAC), the Zabbix API, and an Ekahau `.esx` writer.
 6. An Android signal-walk app to calibrate wall losses from measurements.
