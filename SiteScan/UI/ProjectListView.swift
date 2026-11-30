@@ -5,15 +5,25 @@ struct ProjectListView: View {
     @EnvironmentObject var store: ProjectStore
     @State private var newName = ""
     @State private var showNew = false
+    @State private var openId: String?
+
+    private func loadDemo() {
+        let p = DemoSite.project()
+        store.save(p)
+        openId = p.id
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if !RoomCaptureSession.isSupported {
+                if !ScanSupport.isSupported {
                     Section {
-                        Label("This device has no LiDAR scanner, so scanning is disabled. You can still open projects, edit them and export.",
-                              systemImage: "exclamationmark.triangle")
+                        Label(ScanSupport.isSimulator
+                              ? "Demo mode: the Simulator has no LiDAR or camera. Load the demo site, or use \"Simulate a scan\" on any floor."
+                              : "This device has no LiDAR scanner, so real scanning is off. Demo mode (sample site, simulated scan) still works.",
+                              systemImage: "play.rectangle")
                             .font(.footnote)
+                        Button { loadDemo() } label: { Label("Load demo site", systemImage: "building.2") }
                     }
                 }
                 ForEach(store.projects) { p in
@@ -29,14 +39,25 @@ struct ProjectListView: View {
             }
             .overlay {
                 if store.projects.isEmpty {
-                    ContentUnavailableView("No sites yet", systemImage: "square.dashed",
-                                           description: Text("Create a site, then scan each floor with LiDAR."))
+                    ContentUnavailableView {
+                        Label("No sites yet", systemImage: "square.dashed")
+                    } description: {
+                        Text("Create a site, then scan each floor with LiDAR. Or load the demo site to look around.")
+                    } actions: {
+                        Button("Load demo site") { loadDemo() }.buttonStyle(.borderedProminent)
+                    }
                 }
             }
             .navigationTitle("SiteScan")
             .navigationDestination(for: String.self) { id in ProjectView(projectId: id) }
             .toolbar {
-                Button { showNew = true } label: { Image(systemName: "plus") }
+                Menu {
+                    Button { showNew = true } label: { Label("New site", systemImage: "plus") }
+                    Button { loadDemo() } label: { Label("Load demo site", systemImage: "building.2") }
+                } label: { Image(systemName: "plus") }
+            }
+            .navigationDestination(isPresented: Binding(get: { openId != nil }, set: { if !$0 { openId = nil } })) {
+                if let openId { ProjectView(projectId: openId) }
             }
             .alert("New site", isPresented: $showNew) {
                 TextField("Site name", text: $newName)

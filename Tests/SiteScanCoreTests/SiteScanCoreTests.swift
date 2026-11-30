@@ -179,3 +179,28 @@ final class APAnalysisTests: XCTestCase {
         XCTAssertEqual((json["ap_pairs"] as! [Any]).count, 6)
     }
 }
+
+final class DemoSiteTests: XCTestCase {
+    func testSimulatedScanPairsInteriorWalls() {
+        let faces = DemoSite.simulatedScanFaces(level: 0).flatMap { $0 }
+        XCTAssertEqual(faces.count, 22) // 4 exterior + 2 glass (one face each) + 8 interior x 2
+        var floor = Floor(id: "f", name: "G", level: 0, elevationM: 0, ceilingHeightM: nil)
+        let pairs = DemoSite.applySimulatedScan(to: &floor, faces: faces)
+        XCTAssertEqual(pairs, 8)
+        XCTAssertEqual(floor.walls.count, 14)
+        // Brick partition at x = 6 should come out about 23 cm thick.
+        let brick = floor.walls.first { abs($0.start.x - 6) < 0.05 && abs($0.end.x - 6) < 0.05 }
+        XCTAssertNotNil(brick)
+        XCTAssertEqual(brick!.thicknessM, 0.23, accuracy: 0.01)
+        XCTAssertTrue(floor.openings.allSatisfy { $0.wallId != nil })
+    }
+
+    func testDemoProjectExports() throws {
+        let p = DemoSite.project()
+        XCTAssertEqual(p.floors.count, 2)
+        let doc = SiteModelExporter.document(project: p, mappings: [:])
+        XCTAssertEqual(doc.apPairs.count, 15) // 6 APs
+        XCTAssertNoThrow(try SiteModelExporter.jsonData(doc))
+        XCTAssertTrue(DXFExporter.dxf(floor: p.floors[0], library: p.materials).contains("WALL_CONCRETE"))
+    }
+}

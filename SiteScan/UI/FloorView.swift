@@ -15,6 +15,7 @@ struct FloorView: View {
     @State private var editAP: AccessPoint?
     @State private var newPlanAP: AccessPoint?
     @State private var selectedId: String?
+    @State private var showDemoScan = false
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
@@ -46,7 +47,15 @@ struct FloorView: View {
                     } label: {
                         Label(floor.hasGeometry ? "Re-scan this floor" : "Scan this floor", systemImage: "camera.metering.matrix")
                     }
-                    .disabled(!RoomCaptureSession.isSupported)
+                    .disabled(!ScanSupport.isSupported)
+
+                    if !ScanSupport.isSupported {
+                        Button { showDemoScan = true } label: {
+                            Label("Simulate a scan (demo)", systemImage: "play.circle")
+                        }
+                        Text("Demo: plays back a made-up office scan, then pairs wall faces to measure thickness, like the real scan. Replaces this floor's walls.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
 
                     Button {
                         annotateSession = live.session(for: floorId)
@@ -55,7 +64,7 @@ struct FloorView: View {
                     }
                     .disabled(live.session(for: floorId) == nil)
 
-                    if floor.hasGeometry && live.session(for: floorId) == nil {
+                    if floor.hasGeometry && live.session(for: floorId) == nil && ScanSupport.isSupported {
                         Text("AR marking needs the scan session from this app run (it shares the scan's coordinates). After an app restart, use plan taps or re-scan.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -120,6 +129,9 @@ struct FloorView: View {
             }
             .fullScreenCover(item: $annotateSession) { s in
                 ARAnnotateView(projectId: projectId, floorId: floorId, session: s)
+            }
+            .sheet(isPresented: $showDemoScan) {
+                DemoScanView(projectId: projectId, floorId: floorId)
             }
             .sheet(item: $inspectWall) { w in
                 WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id)

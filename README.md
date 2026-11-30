@@ -31,6 +31,22 @@ brew install xcodegen
 xcodegen          # reads project.yml and writes SiteScan.xcodeproj
 ```
 
+### Try it in the Simulator (demo mode)
+
+You can see the UI and the whole flow without an iPhone:
+
+1. Open `SiteScan.xcodeproj` and pick any **iPhone simulator** (e.g. iPhone 16 Pro) as the run destination.
+2. Press **⌘R**. No signing team is needed for the Simulator.
+3. On the first screen tap **Load demo site**. It opens a made-up two-floor office (20 × 12 m) with concrete, brick, block, drywall and glass walls, doors, windows, objects and six APs.
+4. Things to try:
+   - Open a floor and **tap walls on the plan** to see the material, thickness source and confidence. Confirm the suggested material on the glass walls.
+   - **Simulate a scan (demo)** on a floor. It plays back a room-by-room scan, then pairs wall faces to measure thickness, the same way the real scan does. The floor's walls start with unknown material. Use **Suggest material (simulated camera)** in the wall sheet, then confirm.
+   - Turn on **Place APs by tapping the plan** and add an AP.
+   - **AP distances and walls between**, at project level, shows walls crossed and estimated loss per band.
+   - **Export for NMS** builds the zip. Share it to Files on the simulator (or AirDrop to the Mac), then open the JSON, PNG, SVG and DXF.
+
+What the Simulator can't do: the real RoomPlan scan, the AR view (AP taps, camera material hint, reveal thickness) and label scanning all need a LiDAR device. Those buttons are disabled there.
+
 ### Testing the core logic without a phone
 
 The platform-independent code (geometry, thickness pairing, material suggestion, AP analysis, JSON/SVG/DXF export) also builds as a Swift package with unit tests:

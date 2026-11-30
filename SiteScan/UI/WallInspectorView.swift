@@ -50,6 +50,16 @@ struct WallInspectorView: View {
                         }
                     }
 
+                    if wall.materialGuesses.isEmpty && !ScanSupport.isSupported {
+                        Section {
+                            Button { simulateSuggestion(wall) } label: {
+                                Label("Suggest material (simulated camera)", systemImage: "camera.viewfinder")
+                            }
+                        } footer: {
+                            Text("Demo: feeds a generic camera label plus this wall's thickness into the same suggester the AR camera uses on a real device.")
+                        }
+                    }
+
                     Section {
                         Picker("Material", selection: Binding(
                             get: { wall.materialId },
@@ -136,6 +146,24 @@ struct WallInspectorView: View {
                 var one = [f.walls[i]]
                 WallThicknessEstimator.applyMaterialDefaults(&one, library: library)
                 f.walls[i] = one[0]
+            }
+        }
+    }
+
+    private func simulateSuggestion(_ w: Wall) {
+        // What the built-in classifier typically says about a plain painted wall.
+        let labels = [ClassifierLabel(identifier: "wall", confidence: 0.45),
+                      ClassifierLabel(identifier: "structure", confidence: 0.2)]
+        let measured = w.thicknessSource == .materialDefault ? nil : w.thicknessM
+        let guesses = MaterialSuggester.suggest(labels: labels, hints: MaterialHints(measuredThicknessM: measured),
+                                                library: library)
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            guard let i = f.walls.firstIndex(where: { $0.id == wallId }) else { return }
+            f.walls[i].materialGuesses = guesses
+            if f.walls[i].materialSource != .confirmed, let top = guesses.first {
+                f.walls[i].materialId = top.materialId
+                f.walls[i].materialSource = .suggested
+                f.walls[i].materialConfidence = top.score
             }
         }
     }

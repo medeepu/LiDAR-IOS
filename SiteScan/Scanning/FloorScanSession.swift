@@ -36,7 +36,7 @@ final class FloorScanSession: ObservableObject {
         self.floorId = floorId
     }
 
-    static var isSupported: Bool { RoomCaptureSession.isSupported }
+    static var isSupported: Bool { ScanSupport.isSupported }
 
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
