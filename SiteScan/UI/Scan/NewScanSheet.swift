@@ -315,8 +315,9 @@ struct BlueprintScaleView: View {
     private var canSave: Bool { (scalePoints.count == 2 && (distance ?? 0) > 0) || outline.count >= 3 }
 
     private var markers: [FittedBlueprintImage.Marker] {
-        scalePoints.enumerated().map { i, p in FittedBlueprintImage.Marker(px: p, label: i == 0 ? "A" : "B", color: Theme.accentDeep) }
-            + outline.enumerated().map { i, p in FittedBlueprintImage.Marker(px: p, label: "\(i + 1)", color: Color(hex: "#2F6FDB")) }
+        // Outline corners first and smaller, so the scale points A and B stay visible on top.
+        outline.enumerated().map { i, p in FittedBlueprintImage.Marker(px: p, label: "\(i + 1)", color: Color(hex: "#2F6FDB"), size: 13) }
+            + scalePoints.enumerated().map { i, p in FittedBlueprintImage.Marker(px: p, label: i == 0 ? "A" : "B", color: Theme.accentDeep) }
     }
 
     private var lines: [[Vec2]] {

@@ -245,6 +245,7 @@ struct ScanFloorView: View {
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textDim)
                     }
                     ScanChecklistView(items: showFloorList ? coach.floorChecklist : coach.roomChecklist, compact: true)
+                        .transaction { $0.animation = nil }
                 }
             }
             ObjectFilterBar(filter: $coach.filter,

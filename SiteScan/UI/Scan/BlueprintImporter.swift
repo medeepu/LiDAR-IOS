@@ -53,7 +53,12 @@ enum BlueprintImporter {
     /// 20 m width and the building outline traced. For the Simulator.
     @MainActor
     static func importDemoBlueprint(level: Int, store: ProjectStore, projectId: String, floorId: String) -> BlueprintUnderlay? {
-        let drawing = PlanDrawing.build(floor: DemoSite.blueprintFloor(level: level), library: .defaults)
+        var style = PlanStyle()
+        style.showRoomNames = false
+        style.showRoomAreas = false
+        style.showLegend = false
+        style.showDimensions = false
+        let drawing = PlanDrawing.build(floor: DemoSite.blueprintFloor(level: level), library: .defaults, style: style)
         guard let data = PNGRenderer.png(drawing), let img = UIImage(data: data) else { return nil }
         guard var u = save(img, source: "image", name: "Sample drawing (demo)", page: nil,
                            store: store, projectId: projectId, floorId: floorId) else { return nil }
@@ -89,6 +94,7 @@ struct FittedBlueprintImage: View {
         var px: Vec2
         var label: String
         var color: Color
+        var size: CGFloat = 18
     }
 
     let image: UIImage
@@ -116,9 +122,11 @@ struct FittedBlueprintImage: View {
                     }
                     for m in markers {
                         let c = view(m.px, rect)
-                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18)), with: .color(m.color))
-                        ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18)), with: .color(.white), lineWidth: 2)
-                        ctx.draw(Text(m.label).font(.system(size: 10, weight: .heavy)).foregroundColor(.white), at: c)
+                        let r = m.size / 2
+                        let dot = CGRect(x: c.x - r, y: c.y - r, width: m.size, height: m.size)
+                        ctx.fill(Path(ellipseIn: dot), with: .color(m.color))
+                        ctx.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: m.size > 14 ? 2 : 1.2)
+                        ctx.draw(Text(m.label).font(.system(size: m.size > 14 ? 10 : 8, weight: .heavy)).foregroundColor(.white), at: c)
                     }
                 }
                 .allowsHitTesting(false)

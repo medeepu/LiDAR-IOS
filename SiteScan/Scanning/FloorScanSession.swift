@@ -198,8 +198,11 @@ final class FloorScanSession: ObservableObject {
                                                         abs(polygonArea(o.outline)), o.measuredHeightM ?? o.heightM,
                                                         abs(polygonArea(o.polygon)))))
         }
-        // Photos also listed on the wall/object they show.
+        // Photos also listed on the wall/object they show. Walls keep the materials and measured
+        // thickness an earlier scan of this floor had.
         var photoWalls = out.walls
+        let oldWalls = project.floors.first(where: { $0.id == floorId })?.walls ?? []
+        let kept = ScanMerge.carryOver(from: oldWalls, into: &photoWalls, library: project.materials)
         for e in evidence where e.kind == .photo {
             guard let file = e.file, let id = e.objectId else { continue }
             if e.objectType == "wall", let i = photoWalls.firstIndex(where: { $0.id == id }) {
@@ -264,7 +267,8 @@ final class FloorScanSession: ObservableObject {
         let thickness = "Thickness measured on \(out.pairsFound) wall(s) from both faces.\(mergeNote)"
         let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
         let coveragePct = Int((coach.coverageFraction * 100).rounded())
-        lastSummary = counts + outlineText + thickness + meshText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
+        let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
+        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
         state = .finished
     }
 }

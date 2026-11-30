@@ -16,8 +16,11 @@ struct BlueprintLayers: Equatable {
     var labels = true
     var rings = false
     var legend = false
-    /// Imported blueprint drawn under the scan (when the floor has one).
+    /// Imported blueprint drawn under a floor that has no scan yet.
     var underlay = true
+    /// Blueprint also drawn under scanned walls. Off by default: the drawing's own labels and
+    /// legend would show through the plan's.
+    var underlayOverScan = false
     /// LiDAR coverage from the last scan, as coloured cells.
     var coverage = false
     /// Object groups hidden on the plan (furniture, storage, ...).
@@ -69,8 +72,10 @@ enum BlueprintRenderer {
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
                      reserved: [CGRect] = [], underlayImage: Image? = nil) {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
-        if layers.underlay, let img = underlayImage, let u = floor.underlay {
-            drawUnderlay(&ctx, image: img, underlay: u, scale: vp.scale, offset: vp.offset)
+        if let img = underlayImage, let u = floor.underlay,
+           floor.hasGeometry ? layers.underlayOverScan : layers.underlay {
+            drawUnderlay(&ctx, image: img, underlay: u, scale: vp.scale, offset: vp.offset,
+                         opacity: floor.hasGeometry ? min(u.opacity, 0.35) : nil)
         }
         if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
         if layers.coverage, let cov = floor.coverage {
@@ -626,7 +631,13 @@ struct BlueprintCanvas: View {
                                                       set: { on in if on { layers.hiddenGroups.remove(g) } else { layers.hiddenGroups.insert(g) } }))
                     }
                 }
-                if floor.underlay?.transform != nil { Toggle("Blueprint underlay", isOn: $layers.underlay) }
+                if floor.underlay?.transform != nil {
+                    if floor.hasGeometry {
+                        Toggle("Blueprint under the scan", isOn: $layers.underlayOverScan)
+                    } else {
+                        Toggle("Blueprint underlay", isOn: $layers.underlay)
+                    }
+                }
                 if floor.coverage != nil { Toggle("Scan coverage", isOn: $layers.coverage) }
                 Toggle("Dimensions", isOn: $layers.dimensions)
                 Toggle("Labels", isOn: $layers.labels)

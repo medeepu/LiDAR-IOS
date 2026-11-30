@@ -160,6 +160,23 @@ final class ScanFlowTests: XCTestCase {
         XCTAssertEqual(ev.filter { $0.kind == .mesh }.count, 1)
     }
 
+    func testRescanKeepsMaterialsAndMeasuredThickness() {
+        // The demo floor has confirmed materials; a simulated re-scan produces unknown-material faces.
+        let before = DemoSite.floor(level: 0, name: "G")
+        var after = before
+        DemoSite.applySimulatedScan(to: &after, faces: DemoSite.simulatedScanFaces(level: 0).flatMap { $0 })
+        XCTAssertTrue(after.walls.allSatisfy { $0.materialId == MaterialLibrary.unknownId })
+        let r = ScanMerge.carryOver(from: before.walls, into: &after.walls, library: .defaults)
+        XCTAssertGreaterThanOrEqual(r.matched, after.walls.count - 1)
+        XCTAssertLessThanOrEqual(after.walls.filter { $0.materialId == MaterialLibrary.unknownId }.count, 1)
+        // Exterior concrete walls get concrete's typical thickness, not the unknown 12 cm default.
+        let exterior = after.walls.filter { $0.length > 19 && $0.materialId == "concrete" }
+        XCTAssertFalse(exterior.isEmpty)
+        for w in exterior { XCTAssertGreaterThan(w.thicknessM, 0.15) }
+        // A wall measured from both faces keeps its own measurement.
+        XCTAssertTrue(after.walls.contains { $0.thicknessSource == .twoSided })
+    }
+
     func testNewFloorFieldsRoundTrip() throws {
         var f = DemoSite.floor(level: 0, name: "G")
         var u = BlueprintUnderlay(imageFile: "bp.png", widthPx: 100, heightPx: 50, source: "pdf")

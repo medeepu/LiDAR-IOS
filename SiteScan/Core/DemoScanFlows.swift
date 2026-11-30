@@ -29,14 +29,17 @@ extension DemoSite {
         let base = f.obstacles.count
         func next(_ n: Int) -> String { "o\(base + n)" }
         if f.level == 0 {
-            // Meeting table: RoomPlan's box, but the mesh shows an oval.
+            // Meeting table: RoomPlan's box, but the mesh shows an oval. Placed towards the back
+            // wall so the ceiling AP above the room's centre doesn't sit on it.
             if let i = f.obstacles.firstIndex(where: { $0.category == "table" }) {
-                f.obstacles[i].footprint = ellipse(center: Vec2(8, 9.5), rx: 1.5, ry: 0.7, n: 16)
+                f.obstacles[i].polygon = rect(6.6, 10.35, 9.4, 11.45)
+                f.obstacles[i].footprint = ellipse(center: Vec2(8, 10.9), rx: 1.4, ry: 0.55, n: 16)
                 f.obstacles[i].shapeSource = "lidar_mesh"
                 f.obstacles[i].measuredHeightM = 0.74
             }
-            let desk = obj(next(1), "table", "furniture_light", rect(0.4, 3.2, 2.6, 4.6), 0.75,
-                           [Vec2(0.4, 3.2), Vec2(1.1, 3.2), Vec2(1.1, 3.95), Vec2(2.6, 3.95), Vec2(2.6, 4.6), Vec2(0.4, 4.6)])
+            // L-shaped desk in the outer corner of Office A, clear of the corridor wall's dimension.
+            let desk = obj(next(1), "table", "furniture_light", rect(0.4, 0.4, 2.6, 1.8), 0.75,
+                           [Vec2(0.4, 0.4), Vec2(2.6, 0.4), Vec2(2.6, 1.05), Vec2(1.1, 1.05), Vec2(1.1, 1.8), Vec2(0.4, 1.8)])
             let sofa = obj(next(2), "sofa", "furniture_light", rect(17.4, 0.4, 19.6, 2.4), 0.85,
                            [Vec2(17.4, 0.4), Vec2(19.6, 0.4), Vec2(19.6, 2.4), Vec2(18.75, 2.4), Vec2(18.75, 1.25), Vec2(17.4, 1.25)])
             let partition = obj(next(3), "glass_partition", "glass", rect(12.6, 2.6, 15.4, 2.68), 1.6, nil)

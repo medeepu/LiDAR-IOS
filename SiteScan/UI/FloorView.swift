@@ -118,6 +118,8 @@ struct FloorView: View {
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            // Object types hidden in the objects list are hidden on this floor's plan too.
+            .onReceive(ObjectFilters.shared.$byFloor) { all in layers.hiddenGroups = all[floorId]?.hidden ?? [] }
             .sheet(isPresented: $showFloorSettings) {
                 FloorSettingsView(projectId: projectId, floorId: floorId).presentationDetents([.medium])
             }

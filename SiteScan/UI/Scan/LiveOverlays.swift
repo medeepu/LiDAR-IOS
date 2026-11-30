@@ -54,7 +54,20 @@ struct AlignCrosshair: View {
     }
 }
 
-/// Show/hide chips for object types. Used in the scan HUD and the simulated scan.
+/// Object-type filters per floor, shared by the objects list and the floor's plan. Held outside
+/// any one view so the choice survives navigation and view rebuilds.
+@MainActor
+final class ObjectFilters: ObservableObject {
+    static let shared = ObjectFilters()
+    @Published var byFloor: [String: ObjectFilter] = [:]
+
+    func binding(_ floorId: String) -> Binding<ObjectFilter> {
+        Binding(get: { self.byFloor[floorId] ?? ObjectFilter() },
+                set: { self.byFloor[floorId] = $0 })
+    }
+}
+
+/// Show/hide chips for object types. Used in the scan HUD, the simulated scan and the objects list.
 struct ObjectFilterBar: View {
     @Binding var filter: ObjectFilter
     var counts: [ObjectGroup: Int] = [:]
@@ -76,8 +89,9 @@ struct ObjectFilterBar: View {
                         .foregroundStyle(on ? Color(hex: "#141414") : Theme.textDim)
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .background(Capsule().fill(on ? Theme.accent.opacity(0.9) : Theme.surfaceHigh.opacity(0.8)))
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                 }
             }
         }

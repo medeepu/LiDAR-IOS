@@ -293,7 +293,7 @@ struct ObjectListView: View {
     @EnvironmentObject var store: ProjectStore
     let projectId: String
     let floorId: String
-    @State private var filter = ObjectFilter()
+    @ObservedObject private var filters = ObjectFilters.shared
 
     var body: some View {
         if let project = store.project(projectId), let floor = project.floors.first(where: { $0.id == floorId }) {
@@ -301,9 +301,10 @@ struct ObjectListView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Objects RoomPlan recognised. Large metal objects (racks, fridges, cabinets) block Wi-Fi like a wall. \"Traced\" objects have their real outline from the LiDAR mesh, not just a box.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
-                    ObjectFilterBar(filter: $filter,
+                    ObjectFilterBar(filter: filters.binding(floorId),
                                     counts: Dictionary(grouping: floor.obstacles, by: { $0.group }).mapValues { $0.count })
                     VStack(spacing: 0) {
+                        let filter = filters.byFloor[floorId] ?? ObjectFilter()
                         ForEach(Array(floor.obstacles.filter { filter.shows($0) }.enumerated()), id: \.element.id) { i, o in
                             if i > 0 { Divider().overlay(Theme.hairline) }
                             objectRow(o, project.materials)

@@ -46,6 +46,7 @@ struct DemoScanView: View {
                         BlueprintCanvas(floor: isRunning ? preview(of: floor) : floor,
                                         library: project.materials, layers: $layers,
                                         showsControls: !isRunning, showsMinimap: false, underlayImage: underlayImage)
+                            .id(isRunning ? "running" : "done")   // refit to the saved floor when the scan ends
                             .frame(height: 380)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
@@ -84,7 +85,10 @@ struct DemoScanView: View {
                     Button(phaseIsDone ? "Done" : "Cancel") { dismiss() }
                 }
             }
-            .onAppear { layers.coverage = true }
+            .onAppear {
+                layers.coverage = true
+                layers.underlayOverScan = setup.mode == .blueprintAssisted
+            }
             .task { await run() }
         }
     }
@@ -124,6 +128,7 @@ struct DemoScanView: View {
                     .frame(width: 130, height: 110)
                     .background(RoundedRectangle(cornerRadius: 14).fill(Theme.bg))
                 ScanChecklistView(items: ScanCompleteness.floor(previewPaired(floor, faces), roomsScanned: shown), compact: true)
+                    .transaction { $0.animation = nil }   // rows swap ids as rooms finish; crossfading overlaps them
             }
             .softSurface(padding: 12)
             HStack(spacing: 8) {
@@ -216,8 +221,13 @@ struct DemoScanView: View {
         let mode = setup.mode
         let roomsCount = groups.count
         var pairs = 0
+        var kept = ScanMerge.Result()
+        let library = project?.materials ?? .defaults
         store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            let oldWalls = f.walls
             pairs = DemoSite.applySimulatedScan(to: &f, faces: faces)
+            // Keep materials and measured thickness the floor already had.
+            kept = ScanMerge.carryOver(from: oldWalls, into: &f.walls, library: library)
             f.coverage = finalCoverage
             let ev = DemoSite.simulatedEvidence(for: f)
             f.evidence = ev
@@ -229,7 +239,10 @@ struct DemoScanView: View {
         let wallCount = saved?.walls.count ?? 0
         let traced = saved?.obstacles.filter { $0.shapeSource == "lidar_mesh" }.count ?? 0
         let evCount = saved?.evidence?.count ?? 0
-        phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces. "
+        let keptText = kept.matched > 0
+            ? "Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan. " : ""
+        phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces. " + keptText
+                      + "
                       + "\(traced) object outline(s) traced from the mesh. \(Int((pct * 100).rounded()))% covered. "
                       + "\(evCount) evidence records (simulated photos, mesh and measurements).")
     }
