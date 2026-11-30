@@ -26,7 +26,6 @@ struct ProjectView: View {
                             FloorCard(floor: f, library: project.materials)
                         }
                         .buttonStyle(TactileStyle())
-                        .simultaneousGesture(TapGesture().onEnded { Haptics.tap() })
                         .contextMenu {
                             Button(role: .destructive) {
                                 store.update(projectId) { p in p.floors.removeAll { $0.id == f.id } }

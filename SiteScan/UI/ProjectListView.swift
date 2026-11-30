@@ -4,7 +4,7 @@ struct ProjectListView: View {
     @EnvironmentObject var store: ProjectStore
     @State private var newName = ""
     @State private var showNew = false
-    @State private var path: [String] = []
+    @State private var path = NavigationPath()   // typed [String] path silently refused FloorRoute pushes
     @State private var confirmDelete: SiteProject?
 
     var body: some View {
