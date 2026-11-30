@@ -145,7 +145,8 @@ final class EnterpriseTests: XCTestCase {
     func testAuditRecordsMaterialAndAPChanges() {
         let old = DemoSite.project()
         var new = old
-        new.floors[0].walls[0].materialId = "concrete"
+        // Pick a material the demo wall doesn't already have, so the diff sees a change.
+        new.floors[0].walls[0].materialId = old.floors[0].walls[0].materialId == "brick" ? "concrete" : "brick"
         new.floors[0].walls[0].materialSource = .confirmed
         new.floors[0].accessPoints[0].mac = "AA:BB:CC:DD:EE:FF"
         let entries = AuditLog.diff(old: old, new: new, user: "tester")

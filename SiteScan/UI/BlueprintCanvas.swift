@@ -220,13 +220,33 @@ enum BlueprintRenderer {
             let w = CGFloat(b.width) * vp.scale, h = CGFloat(b.height) * vp.scale
             guard w > 64, h > 30 else { continue }
             let c = vp.toView(polygonCentroid(r.polygon))
-            let name = Text(r.name.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.2)
-                .foregroundColor(Theme.textDim)
-            ctx.draw(name, at: CGPoint(x: c.x, y: c.y - 6), anchor: .center)
-            if h > 46 {
+            // Fit the label inside the room: one line, else two lines, else a smaller font, else skip.
+            let avail = w - 12
+            let upper = r.name.uppercased()
+            let words = upper.split(separator: " ")
+            let twoLines: String? = words.count > 1
+                ? words[0..<(words.count + 1) / 2].joined(separator: " ") + "\n" + words[((words.count + 1) / 2)...].joined(separator: " ")
+                : nil
+            func label(_ s: String, _ size: CGFloat) -> GraphicsContext.ResolvedText {
+                ctx.resolve(Text(s).font(.system(size: size, weight: .bold)).tracking(size * 0.1).foregroundColor(Theme.textDim))
+            }
+            var candidates: [(String, CGFloat)] = [(upper, 10)]
+            if let t = twoLines { candidates.append((t, 10)) }
+            candidates.append((twoLines ?? upper, 8))
+            var chosen: (GraphicsContext.ResolvedText, CGSize)?
+            for (s, size) in candidates {
+                let resolved = label(s, size)
+                let sz = resolved.measure(in: CGSize(width: 1000, height: 100))
+                if sz.width <= avail && sz.height <= h - 10 { chosen = (resolved, sz); break }
+            }
+            guard let (resolved, sz) = chosen else { continue }
+            let showArea = h > sz.height + 30
+            let nameY = showArea ? c.y - 7 : c.y
+            ctx.draw(resolved, at: CGPoint(x: c.x, y: nameY), anchor: .center)
+            if showArea {
                 let area = abs(polygonArea(r.polygon))
                 ctx.draw(Text(String(format: "%.1f m²", area)).font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundColor(Theme.textFaint), at: CGPoint(x: c.x, y: c.y + 8), anchor: .center)
+                            .foregroundColor(Theme.textFaint), at: CGPoint(x: c.x, y: nameY + sz.height / 2 + 8), anchor: .center)
             }
         }
     }
