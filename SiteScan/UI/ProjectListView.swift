@@ -41,7 +41,14 @@ struct ProjectListView: View {
                         .ignoresSafeArea())
             }
             .toolbar(.hidden, for: .navigationBar)
+            // Every destination lives on the stack root. Registered inside pushed screens, they weren't
+            // visible on the first tap right after the demo loaded, so a floor card needed a second tap.
             .navigationDestination(for: String.self) { id in ProjectView(projectId: id) }
+            .navigationDestination(for: FloorRoute.self) { r in FloorView(projectId: r.projectId, floorId: r.floorId) }
+            .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
+            .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
+            .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
+            .enterpriseDestinations()
             .alert("New site", isPresented: $showNew) {
                 TextField("Site name", text: $newName)
                 Button("Create") {

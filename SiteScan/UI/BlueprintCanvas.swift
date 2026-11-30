@@ -40,7 +40,8 @@ enum BlueprintRenderer {
     static let paper = Color(hex: "#0C0D10")
 
     static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
-                     vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false) {
+                     vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
+                     reserved: [CGRect] = []) {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
         if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
 
@@ -72,8 +73,14 @@ enum BlueprintRenderer {
         }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
+        // Screen space already used, which room labels must keep clear of. `reserved` is where the
+        // floating controls sit over the canvas.
         var taken: [CGRect] = []
-        if layers.dimensions && !compact { taken += drawDimensions(&ctx, floor: floor, vp: vp) }
+        var dimLines: [(CGPoint, CGPoint)] = []
+        if layers.dimensions && !compact {
+            let d = drawDimensions(&ctx, floor: floor, vp: vp)
+            taken += d.boxes; dimLines = d.lines
+        }
         var badges: [String: CGRect] = [:]
         if layers.aps {
             // AP dots and badges claim space first; badges move off dimension tags. The soft glow
@@ -84,7 +91,9 @@ enum BlueprintRenderer {
                 taken += badges.values
             }
         }
-        if layers.labels && !compact { drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken) }
+        if layers.labels && !compact {
+            drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved)
+        }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
     }
 
@@ -190,8 +199,9 @@ enum BlueprintRenderer {
 
     /// Draws wall-length tags and returns their on-screen boxes, so room labels can avoid them.
     @discardableResult
-    static func drawDimensions(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) -> [CGRect] {
+    static func drawDimensions(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) -> (boxes: [CGRect], lines: [(CGPoint, CGPoint)]) {
         var boxes: [CGRect] = []
+        var lines: [(CGPoint, CGPoint)] = []
         let centre = polygonCentroid(floor.walls.flatMap { [$0.start, $0.end] })
         for w in floor.walls {
             let screenLen = CGFloat(w.length) * vp.scale
@@ -210,6 +220,7 @@ enum BlueprintRenderer {
                 line.move(to: vp.toView(e - tick)); line.addLine(to: vp.toView(e + tick))
             }
             ctx.stroke(line, with: .color(Theme.accent.opacity(0.45)), lineWidth: 0.8)
+            lines.append((va, vb))
 
             var angle = atan2(Double(vb.y - va.y), Double(vb.x - va.x))
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
@@ -230,7 +241,20 @@ enum BlueprintRenderer {
             let bw = bgRect.width * cs + bgRect.height * sn, bh = bgRect.width * sn + bgRect.height * cs
             boxes.append(CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh))
         }
-        return boxes
+        return (boxes, lines)
+    }
+
+    /// True when segment a-b touches the rectangle.
+    static func segment(_ a: CGPoint, _ b: CGPoint, hits r: CGRect) -> Bool {
+        if r.contains(a) || r.contains(b) { return true }
+        let c = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        return (0..<4).contains { segmentsCross(a, b, c[$0], c[($0 + 1) % 4]) }
+    }
+
+    static func segmentsCross(_ p1: CGPoint, _ p2: CGPoint, _ q1: CGPoint, _ q2: CGPoint) -> Bool {
+        func cross(_ o: CGPoint, _ p: CGPoint, _ q: CGPoint) -> CGFloat { (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x) }
+        let d1 = cross(q1, q2, p1), d2 = cross(q1, q2, p2), d3 = cross(p1, p2, q1), d4 = cross(p1, p2, q2)
+        return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)
     }
 
     static func apDotBox(_ c: CGPoint) -> CGRect { CGRect(x: c.x - 11, y: c.y - 11, width: 22, height: 22) }
@@ -263,8 +287,9 @@ enum BlueprintRenderer {
 
     /// Room name and area. Tries inside the room (name + area, then name only), then a callout
     /// outside the room with a leader line. A name is never dropped.
-    static func drawRoomLabels(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, vp: BlueprintViewport, avoid: [CGRect] = []) {
-        var taken = avoid
+    static func drawRoomLabels(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, vp: BlueprintViewport,
+                               avoid: [CGRect] = [], lines: [(CGPoint, CGPoint)] = [], reserved: [CGRect] = []) {
+        var taken = avoid + reserved
         let canvas = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
         for r in floor.rooms where r.polygon.count >= 3 && !r.name.isEmpty {
             guard let b = Bounds2D(points: r.polygon) else { continue }
@@ -299,9 +324,8 @@ enum BlueprintRenderer {
 
             // Inside spots: centroid first, then shifts across the room, nearest first.
             var spots: [CGPoint] = []
-            for fx in [0, -0.15, 0.15, -0.3, 0.3] as [CGFloat] {
-                for fy in [0, -0.15, 0.15, -0.3, 0.3] as [CGFloat] { spots.append(CGPoint(x: c.x + fx * w, y: c.y + fy * h)) }
-            }
+            let steps: [CGFloat] = [0, -0.08, 0.08, -0.16, 0.16, -0.24, 0.24, -0.32, 0.32, -0.4, 0.4]
+            for fx in steps { for fy in steps { spots.append(CGPoint(x: c.x + fx * w, y: c.y + fy * h)) } }
             spots.sort { hypot($0.x - c.x, $0.y - c.y) < hypot($1.x - c.x, $1.y - c.y) }
 
             var placed: (GraphicsContext.ResolvedText, CGSize, CGRect, Bool)?
@@ -325,19 +349,28 @@ enum BlueprintRenderer {
                 let t = label(upper, 10)
                 let sz = t.measure(in: CGSize(width: 1000, height: 100))
                 let bs = blockSize(sz, true)
-                let g: CGFloat = 14
-                let centres = [
-                    CGPoint(x: roomBox.midX, y: roomBox.minY - g - bs.height / 2),
-                    CGPoint(x: roomBox.midX, y: roomBox.maxY + g + bs.height / 2),
-                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.midY),
-                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.midY),
-                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.minY - g - bs.height / 2),
-                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.minY - g - bs.height / 2),
-                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.maxY + g + bs.height / 2),
-                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.maxY + g + bs.height / 2),
-                ]
-                let boxes = centres.map { CGRect(x: $0.x - bs.width / 2, y: $0.y - bs.height / 2, width: bs.width, height: bs.height) }
-                if let box = boxes.first(where: { canvas.contains($0) && clear($0) }) ?? boxes.first(where: { canvas.contains($0) }) {
+                var centres: [CGPoint] = []
+                for g in [14, 40] as [CGFloat] {
+                    let up = roomBox.minY - g - bs.height / 2, down = roomBox.maxY + g + bs.height / 2
+                    let right = roomBox.maxX + g + bs.width / 2, left = roomBox.minX - g - bs.width / 2
+                    centres += [CGPoint(x: roomBox.midX, y: up), CGPoint(x: roomBox.midX, y: down),
+                                CGPoint(x: right, y: roomBox.midY), CGPoint(x: left, y: roomBox.midY),
+                                CGPoint(x: right, y: up), CGPoint(x: left, y: up), CGPoint(x: right, y: down), CGPoint(x: left, y: down)]
+                }
+                // Score each spot: controls' safe area is a hard no; overlaps, dimension lines under the
+                // tag and dimension lines crossed by the leader each cost one. Lowest score wins, in order.
+                var best: (CGRect, Int)?
+                for p in centres {
+                    let box = CGRect(x: p.x - bs.width / 2, y: p.y - bs.height / 2, width: bs.width, height: bs.height)
+                    guard canvas.contains(box), !reserved.contains(where: { $0.intersects(box) }) else { continue }
+                    let from = CGPoint(x: min(max(c.x, box.minX), box.maxX), y: min(max(c.y, box.minY), box.maxY))
+                    var score = taken.filter { $0.intersects(box) }.count
+                    score += lines.filter { segment($0.0, $0.1, hits: box) }.count
+                    score += lines.filter { segmentsCross(from, c, $0.0, $0.1) }.count
+                    if best == nil || score < best!.1 { best = (box, score) }
+                    if score == 0 { break }
+                }
+                if let box = best?.0 {
                     placed = (t, sz, box, true); callout = true
                 } else {
                     // Last resort: smallest name at the centroid, even if it touches something.
@@ -422,7 +455,7 @@ struct BlueprintCanvas: View {
         GeometryReader { geo in
             Canvas { ctx, sz in
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
-                                       layers: layers, selectedId: selectedId)
+                                       layers: layers, selectedId: selectedId, reserved: reservedAreas(sz))
             }
             .contentShape(Rectangle())
             .gesture(SimultaneousGesture(magnify, pan))
@@ -518,6 +551,19 @@ struct BlueprintCanvas: View {
     }
 
     // MARK: Overlays
+
+    /// Where the floating overlays sit, so callouts stay clear of them (sizes match the views below).
+    private func reservedAreas(_ sz: CGSize) -> [CGRect] {
+        var out: [CGRect] = []
+        if showsControls {
+            let buttons: CGFloat = onExpand == nil ? 4 : 5
+            out.append(CGRect(x: sz.width - 38 - 24 - 6, y: 0, width: 38 + 24 + 6, height: buttons * 38 + (buttons - 1) * 10 + 24 + 6))
+            out.append(CGRect(x: 0, y: sz.height - 80, width: 170, height: 80))   // scale bar
+            if showsMinimap && sz.width > 260 { out.append(CGRect(x: sz.width - 116 - 30, y: sz.height - 84 - 30, width: 146, height: 114)) }
+        }
+        if layers.legend { out.append(CGRect(x: 0, y: 0, width: 244, height: 220)) }
+        return out
+    }
 
     private var controls: some View {
         VStack(spacing: 10) {

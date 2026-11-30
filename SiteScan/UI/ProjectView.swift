@@ -59,10 +59,6 @@ struct ProjectView: View {
             .themedBackground()
             .navigationTitle(project.name)
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: FloorRoute.self) { r in FloorView(projectId: r.projectId, floorId: r.floorId) }
-            .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
-            .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
-            .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
             .sheet(isPresented: $showAddFloor) { AddFloorView(projectId: projectId).presentationDetents([.medium]) }
             .sheet(isPresented: $showExport) { ExportView(projectId: projectId) }
             .sheet(isPresented: $showDetails) { SiteDetailsView(projectId: projectId).presentationDetents([.medium, .large]) }

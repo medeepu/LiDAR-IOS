@@ -102,7 +102,6 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .enterpriseDestinations()
             .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
                                 isPresented: $confirmRescan, titleVisibility: .visible) {
                 Button("Re-scan", role: .destructive) { startScan() }
