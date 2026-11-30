@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 @testable import SiteScanCore
 
 /// Blueprint alignment, coverage, traced object shapes, filters and evidence for the new scan flows.
@@ -132,6 +135,44 @@ final class ScanFlowTests: XCTestCase {
         let text = String(decoding: json, as: UTF8.self)
         XCTAssertTrue(text.contains("\"footprint\""))
         XCTAssertTrue(text.contains("\"lidar_mesh\""))
+    }
+
+    func testMeetingTableIsOvalInsideMeetingRoomAfterScan() throws {
+        for setupFloor in [DemoSite.floor(level: 0, name: "G"), DemoSite.blueprintFloor(level: 0)] {
+            var f = setupFloor
+            let before = f.walls
+            DemoSite.applySimulatedScan(to: &f, faces: DemoSite.simulatedScanFaces(level: 0).flatMap { $0 })
+            ScanMerge.carryOver(from: before, into: &f.walls, library: .defaults)
+            let meeting = try XCTUnwrap(f.rooms.first { $0.name.hasPrefix("Meeting") })
+            let table = try XCTUnwrap(f.obstacles.first { $0.category == "table" && pointInPolygon(polygonCentroid($0.outline), meeting.polygon) })
+            XCTAssertEqual(table.id, "o4")
+            XCTAssertEqual(table.shapeSource, "lidar_mesh")
+            XCTAssertEqual(table.outline.count, 16, "oval footprint, not the box")
+            for p in table.outline { XCTAssertTrue(pointInPolygon(p, meeting.polygon), "\(p) outside the meeting room") }
+            XCTAssertEqual(abs(polygonArea(table.outline)), Double.pi * 1.4 * 0.55, accuracy: 0.1)
+            // o6 is the L-shaped desk in Office A, not the meeting table.
+            let office = try XCTUnwrap(f.rooms.first { $0.name == "Office A" })
+            let desk = try XCTUnwrap(f.obstacles.first { $0.id == "o6" })
+            for p in desk.outline { XCTAssertTrue(pointInPolygon(p, office.polygon)) }
+        }
+    }
+
+    func testAPBadgeKeepsOffTheTableWhenNearSpotsAreTaken() {
+        // The meeting-room AP on a large phone: dimension tags block below, left and right; the
+        // oval table sits just above the dot. The badge must not land on the table.
+        let c = CGPoint(x: 0, y: 0)
+        let hard = [CGRect(x: -22, y: 22, width: 44, height: 16), CGRect(x: -75, y: -22, width: 16, height: 44),
+                    CGRect(x: 59, y: -22, width: 16, height: 44)]
+        let table = CGRect(x: -24.6, y: -28.7, width: 49.2, height: 16.2)
+        let pill = BadgePlacement.pick(around: c, width: 60, height: 18, hard: hard, soft: [table])
+        XCTAssertFalse(pill.intersects(table))
+        XCTAssertFalse(hard.contains { $0.intersects(pill) })
+        XCTAssertFalse(pill.intersects(CGRect(x: -11, y: -11, width: 22, height: 22)))
+        XCTAssertTrue(BadgePlacement.needsLeader(pill, dot: c))
+        // With room to spare it stays right under the dot.
+        let free = BadgePlacement.pick(around: c, width: 60, height: 18, hard: [], soft: [table])
+        XCTAssertEqual(free, CGRect(x: -30, y: 13, width: 60, height: 18))
+        XCTAssertFalse(BadgePlacement.needsLeader(free, dot: c))
     }
 
     // MARK: Evidence

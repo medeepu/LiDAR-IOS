@@ -123,22 +123,24 @@ enum BlueprintRenderer {
             let d = drawDimensions(&ctx, floor: floor, vp: vp)
             taken += d.boxes; dimLines = d.lines
         }
+        // Object outlines on screen: badges and room-name tags (both opaque) keep off them when they can.
+        let objectBoxes = layers.obstacles
+            ? floor.obstacles.filter { $0.outline.count >= 3 && !layers.hiddenGroups.contains($0.group) }
+                .map { polygonPath($0.outline, vp).boundingRect }
+            : []
         var badges: [String: CGRect] = [:]
         if layers.aps {
             // AP dots and badges claim space first; badges move off dimension tags. The soft glow
             // doesn't count, so room labels may sit under it.
             taken += floor.accessPoints.map { apDotBox(vp.toView($0.position)) }
             if layers.labels && !compact {
-                let objectBoxes = layers.obstacles
-                    ? floor.obstacles.filter { $0.outline.count >= 3 && !layers.hiddenGroups.contains($0.group) }
-                        .map { polygonPath($0.outline, vp).boundingRect }
-                    : []
                 badges = layoutAPBadges(&ctx, floor: floor, vp: vp, avoid: taken, prefer: objectBoxes)
                 taken += badges.values
             }
         }
         if layers.labels && !compact {
-            drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved)
+            drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved,
+                           objects: objectBoxes)
         }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
     }
@@ -309,7 +311,7 @@ enum BlueprintRenderer {
         ctx.resolve(Text(name).font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
     }
 
-    /// Picks each AP's name-badge spot (below, above, right, left of the dot), the first that is clear.
+    /// Picks each AP's name-badge spot: next to the dot if clear, else further out (with a leader line).
     /// `avoid` must stay clear (tags, dots, other badges); `prefer` is avoided when some option allows it (objects).
     static func layoutAPBadges(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect],
                                prefer: [CGRect] = []) -> [String: CGRect] {
@@ -319,16 +321,9 @@ enum BlueprintRenderer {
             let c = vp.toView(ap.position)
             let sz = apBadgeText(&ctx, ap.name).measure(in: CGSize(width: 200, height: 30))
             let pw = sz.width + 14, ph = sz.height + 6
-            let options = [
-                CGRect(x: c.x - pw / 2, y: c.y + 13, width: pw, height: ph),
-                CGRect(x: c.x - pw / 2, y: c.y - 13 - ph, width: pw, height: ph),
-                CGRect(x: c.x + 14, y: c.y - ph / 2, width: pw, height: ph),
-                CGRect(x: c.x - 14 - pw, y: c.y - ph / 2, width: pw, height: ph),
-            ]
             let own = apDotBox(c)
-            func hard(_ o: CGRect) -> Bool { taken.contains { $0 != own && $0.intersects(o) } }
-            func soft(_ o: CGRect) -> Bool { prefer.contains { $0.intersects(o) } }
-            let pick = options.first { !hard($0) && !soft($0) } ?? options.first { !hard($0) } ?? options[0]
+            let pick = BadgePlacement.pick(around: c, width: pw, height: ph,
+                                           hard: taken.filter { $0 != own }, soft: prefer)
             out[ap.id] = pick
             taken.append(pick)
         }
@@ -338,7 +333,8 @@ enum BlueprintRenderer {
     /// Room name and area. Tries inside the room (name + area, then name only), then a callout
     /// outside the room with a leader line. A name is never dropped.
     static func drawRoomLabels(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, vp: BlueprintViewport,
-                               avoid: [CGRect] = [], lines: [(CGPoint, CGPoint)] = [], reserved: [CGRect] = []) {
+                               avoid: [CGRect] = [], lines: [(CGPoint, CGPoint)] = [], reserved: [CGRect] = [],
+                               objects: [CGRect] = []) {
         var taken = avoid + reserved
         let canvas = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
         for r in floor.rooms where r.polygon.count >= 3 && !r.name.isEmpty {
@@ -417,6 +413,7 @@ enum BlueprintRenderer {
                     var score = taken.filter { $0.intersects(box) }.count
                     score += lines.filter { segment($0.0, $0.1, hits: box) }.count
                     score += lines.filter { segmentsCross(from, c, $0.0, $0.1) }.count
+                    score += objects.filter { $0.intersects(box) }.count
                     if best == nil || score < best!.1 { best = (box, score) }
                     if score == 0 { break }
                 }
@@ -468,6 +465,11 @@ enum BlueprintRenderer {
                 let t = apBadgeText(&ctx, ap.name)
                 let sz = t.measure(in: CGSize(width: 200, height: 30))
                 let pill = badges[ap.id] ?? CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6)
+                if BadgePlacement.needsLeader(pill, dot: c) {
+                    let to = CGPoint(x: min(max(c.x, pill.minX), pill.maxX), y: min(max(c.y, pill.minY), pill.maxY))
+                    var leader = Path(); leader.move(to: c); leader.addLine(to: to)
+                    ctx.stroke(leader, with: .color(Theme.ap.opacity(0.8)), lineWidth: 1)
+                }
                 ctx.fill(Path(roundedRect: pill, cornerRadius: pill.height / 2), with: .color(Theme.ap))
                 ctx.draw(t, at: CGPoint(x: pill.midX, y: pill.midY), anchor: .center)
             }
