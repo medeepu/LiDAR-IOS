@@ -107,6 +107,13 @@ struct Obstacle: Codable, Hashable, Identifiable {
     var baseM: Double
     var detectionConfidence: String
     var notes: String?
+    /// True outline traced from the LiDAR mesh (RoomPlan's box stays in `polygon`). See ObjectShapes.swift.
+    var footprint: [Vec2]?
+    /// "roomplan_box" or "lidar_mesh".
+    var shapeSource: String?
+    /// Top of the object above its base, from the mesh.
+    var measuredHeightM: Double?
+    var photoFiles: [String]?
 }
 
 struct Room: Codable, Hashable, Identifiable {
@@ -229,6 +236,12 @@ struct Floor: Codable, Hashable, Identifiable {
     var dimensions: [DimensionLine]?
     /// Scan statistics from the guided scan (rooms, duration, instructions shown).
     var scanStats: ScanStats?
+    /// Imported blueprint used as an underlay (blueprint-assisted scan).
+    var underlay: BlueprintUnderlay?
+    /// Photos, mesh files and measurements captured as evidence during the scan.
+    var evidence: [EvidenceItem]?
+    /// LiDAR coverage recorded by the last scan.
+    var coverage: CoverageGrid?
 
     var hasGeometry: Bool { !walls.isEmpty }
 
@@ -277,6 +290,11 @@ struct ScanStats: Codable, Hashable {
     var instructions: [String: Int]
     /// Share of wall surfaces RoomPlan reported with high confidence (0...1).
     var highConfidenceShare: Double
+    /// ScanMode raw value.
+    var mode: String? = nil
+    /// Share of the target area covered at fair quality or better (0...1).
+    var coverage: Double? = nil
+    var photos: Int? = nil
 }
 
 /// One change to the project, for the audit trail.

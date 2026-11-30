@@ -90,6 +90,11 @@ struct SiteModelDocument: Codable {
         var baseM: Double
         var attenuationDb: BandValues
         var detectionConfidence: String
+        /// Category group ("furniture", "storage", ...), for filtering in the NMS.
+        var group: String? = nil
+        /// True outline traced from the LiDAR mesh, when measured. `polygon` is RoomPlan's box.
+        var footprint: [Vec2]? = nil
+        var shapeSource: String? = nil
     }
 
     struct RoomDTO: Codable {
@@ -126,6 +131,30 @@ struct SiteModelDocument: Codable {
         var rooms: [RoomDTO]
         var accessPoints: [AccessPointDTO]
         var scanFiles: [String]
+        /// How the floor was scanned and how much of it LiDAR covered (new scan flows).
+        var scan: ScanDTO? = nil
+        /// Photos, mesh files and measurement records captured as evidence.
+        var evidence: [EvidenceDTO]? = nil
+    }
+
+    struct ScanDTO: Codable {
+        var mode: String?
+        var coverage: Double?
+        var blueprint: String?
+        var blueprintAligned: Bool
+        /// Blueprint pixel -> plan metres: plan = t + s * R(theta) * (px, -py).
+        var blueprintTransform: Similarity2D?
+    }
+
+    struct EvidenceDTO: Codable {
+        var id: String
+        var kind: String
+        var file: String?
+        var objectType: String
+        var objectId: String?
+        var at: String
+        var cameraPositionM: Vec2?
+        var detail: String
     }
 
     struct CrossingDTO: Codable {
@@ -223,7 +252,8 @@ enum SiteModelExporter {
                         materialConfirmed: o.materialSource == .confirmed, polygon: o.polygon,
                         heightM: o.heightM.rounded(toPlaces: 3), baseM: o.baseM.rounded(toPlaces: 3),
                         attenuationDb: lib.material(o.materialId).attenuation(thicknessM: nil),
-                        detectionConfidence: o.detectionConfidence)
+                        detectionConfidence: o.detectionConfidence,
+                        group: o.group.rawValue, footprint: o.footprint, shapeSource: o.shapeSource ?? "roomplan_box")
                 },
                 rooms: f.rooms.map { r in
                     SiteModelDocument.RoomDTO(id: r.id, name: r.name, polygon: r.polygon,
@@ -236,7 +266,18 @@ enum SiteModelExporter {
                         mounting: a.mounting.rawValue, placement: a.placement.rawValue,
                         photo: a.photoFile, notes: a.notes)
                 },
-                scanFiles: f.scanFiles)
+                scanFiles: f.scanFiles,
+                scan: (f.scanStats?.mode != nil || f.underlay != nil)
+                    ? SiteModelDocument.ScanDTO(mode: f.scanStats?.mode, coverage: f.scanStats?.coverage,
+                                                blueprint: f.underlay?.imageFile, blueprintAligned: f.underlay?.isAligned ?? false,
+                                                blueprintTransform: f.underlay?.transform)
+                    : nil,
+                evidence: f.evidence.map { list in
+                    list.map { e in
+                        SiteModelDocument.EvidenceDTO(id: e.id, kind: e.kind.rawValue, file: e.file, objectType: e.objectType,
+                                                      objectId: e.objectId, at: iso.string(from: e.at), cameraPositionM: e.cameraPosition, detail: e.detail)
+                    }
+                })
         }
 
         let pairs = APAnalysis.pairs(project: project).map { p in

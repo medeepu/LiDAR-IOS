@@ -175,6 +175,7 @@ enum DemoSite {
             ap.status = i == 0 && level == 1 ? .planned : .existing
             return ap
         }
+        addShapedObjects(&f)
         return f
     }
 
@@ -266,6 +267,7 @@ enum DemoSite {
             Obstacle(id: "o\(i + 1)", category: o.0, materialId: o.1, materialSource: .suggested,
                      polygon: o.2, heightM: o.3, baseM: 0, detectionConfidence: "medium")
         }
+        addShapedObjects(&floor)
         floor.ceilingHeightM = 2.7
         floor.floorWorldY = 0
         floor.scannedAt = Date()

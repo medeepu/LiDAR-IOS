@@ -6,7 +6,12 @@ import Metal
 /// classification (wall, floor, ceiling, door, window, ...).
 enum MeshSampler {
     static func samples(from session: ARSession, maxSamples: Int = 600_000) -> [MeshSample] {
-        guard let frame = session.currentFrame else { return [] }
+        samplesWithStep(from: session, maxSamples: maxSamples).samples
+    }
+
+    /// Samples plus the stride used (each sample stands for `step` mesh elements), for coverage weighting.
+    static func samplesWithStep(from session: ARSession, maxSamples: Int) -> (samples: [MeshSample], step: Int) {
+        guard let frame = session.currentFrame else { return ([], 1) }
         let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
         var out: [MeshSample] = []
         let totalFaces = anchors.reduce(0) { $0 + $1.geometry.faces.count }
@@ -57,6 +62,45 @@ enum MeshSampler {
                 f += step
             }
         }
-        return out
+        return (out, step)
+    }
+
+    /// Writes the whole scene-reconstruction mesh as a Wavefront OBJ in ARKit world metres (y up),
+    /// with one group per mesh anchor. Returns the vertex count (0 if there was no mesh).
+    static func writeOBJ(from session: ARSession, to url: URL) -> Int {
+        guard let frame = session.currentFrame else { return 0 }
+        let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+        guard !anchors.isEmpty else { return 0 }
+        var text = "# SiteScan LiDAR mesh, ARKit world frame, metres, y up\n"
+        text.reserveCapacity(anchors.reduce(0) { $0 + $1.geometry.vertices.count } * 40)
+        var base = 0
+        for (n, anchor) in anchors.enumerated() {
+            let g = anchor.geometry
+            let t = anchor.transform
+            let vs = g.vertices
+            let vBase = vs.buffer.contents().advanced(by: vs.offset)
+            text += "g anchor\(n)\n"
+            for i in 0..<vs.count {
+                let p = vBase.advanced(by: vs.stride * i).assumingMemoryBound(to: Float.self)
+                let w = t * SIMD4<Float>(p[0], p[1], p[2], 1)
+                text += String(format: "v %.4f %.4f %.4f\n", w.x, w.y, w.z)
+            }
+            let faces = g.faces
+            let fBase = faces.buffer.contents()
+            let bpi = faces.bytesPerIndex
+            let per = faces.indexCountPerPrimitive
+            for f in 0..<faces.count {
+                var idx: [Int] = []
+                for k in 0..<per {
+                    let ptr = fBase.advanced(by: (f * per + k) * bpi)
+                    idx.append(bpi == 4 ? Int(ptr.assumingMemoryBound(to: UInt32.self).pointee)
+                                        : Int(ptr.assumingMemoryBound(to: UInt16.self).pointee))
+                }
+                text += "f " + idx.map { String(base + $0 + 1) }.joined(separator: " ") + "\n"
+            }
+            base += vs.count
+        }
+        do { try text.write(to: url, atomically: true, encoding: .utf8) } catch { return 0 }
+        return base
     }
 }

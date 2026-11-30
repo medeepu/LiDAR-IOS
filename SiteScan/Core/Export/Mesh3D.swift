@@ -158,10 +158,10 @@ struct Mesh3D {
             }
 
             if options.includeObjects {
-                for o in f.obstacles where o.polygon.count >= 3 {
+                for o in f.obstacles where o.outline.count >= 3 {
                     let m = lib.material(o.materialId)
                     var g = Group(name: "\(L)_object_\(o.id)", material: m.id, colorHex: m.colorHex, opacity: 1)
-                    prism(&g, polygon: o.polygon, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
+                    prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
                     mesh.groups.append(g)
                 }
             }

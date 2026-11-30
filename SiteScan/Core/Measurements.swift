@@ -256,7 +256,7 @@ struct FloorMeasurements {
             let windowArea = windows.reduce(0) { $0 + $1.widthM * $1.heightM }
             let wallArea = perimeter * ceiling.value
             let aps = floor.accessPoints.filter { pointInPolygon($0.position, r.polygon) }.map { $0.id }
-            let objects = floor.obstacles.filter { pointInPolygon(polygonCentroid($0.polygon), r.polygon) }.map { $0.id }
+            let objects = floor.obstacles.filter { pointInPolygon(polygonCentroid($0.outline), r.polygon) }.map { $0.id }
 
             rooms[r.id] = RoomMetrics(
                 roomId: r.id,

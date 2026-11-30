@@ -217,13 +217,21 @@ struct ARAnnotateView: View {
             let thickness = MeshAnalysis.thicknessAtOpenings(samples: samples, floor: floor)
             let ceilings = MeshAnalysis.ceilingHeights(samples: samples, floor: floor)
             var applied = (walls: 0, rooms: 0)
+            var traced = 0
             store.updateFloor(projectId: projectId, floorId: floorId) { f in
                 applied = MeshAnalysis.apply(thickness: thickness, ceilings: ceilings, to: &f)
+                // Objects not yet traced get their real outline from the mesh too.
+                var untraced = f.obstacles.filter { $0.shapeSource != "lidar_mesh" }
+                traced = ObjectShape.refine(&untraced, samples: samples, floorY: f.floorWorldY ?? 0)
+                for o in untraced where o.shapeSource == "lidar_mesh" {
+                    if let i = f.obstacles.firstIndex(where: { $0.id == o.id }) { f.obstacles[i] = o }
+                }
             }
             busy = false
             let openings = floor.openings.filter { $0.wallId != nil }.count
             message = "From \(samples.count) mesh points: thickness at \(thickness.count) of \(openings) door/window frames "
-                + "(\(applied.walls) wall(s) updated), ceiling height in \(applied.rooms) of \(floor.rooms.count) room(s). "
+                + "(\(applied.walls) wall(s) updated), ceiling height in \(applied.rooms) of \(floor.rooms.count) room(s), "
+                + "\(traced) object outline(s) traced. "
                 + (thickness.count < openings ? "Look straight at the remaining frames from both sides and run it again." : "")
             Haptics.success()
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Interactive vector blueprint. Everything is drawn from the floor model in metres on
 // every frame, so it stays crisp at any zoom. Pinch zooms around your fingers, drag pans
@@ -15,6 +16,31 @@ struct BlueprintLayers: Equatable {
     var labels = true
     var rings = false
     var legend = false
+    /// Imported blueprint drawn under the scan (when the floor has one).
+    var underlay = true
+    /// LiDAR coverage from the last scan, as coloured cells.
+    var coverage = false
+    /// Object groups hidden on the plan (furniture, storage, ...).
+    var hiddenGroups: Set<ObjectGroup> = []
+}
+
+/// Pixel -> view transform for an underlay image, given a plan -> view mapping of
+/// view.x = offset.x + x * scale, view.y = offset.y - y * scale.
+func underlayTransform(_ t: Similarity2D, scale k: CGFloat, offset: CGPoint) -> CGAffineTransform {
+    let ks = k * CGFloat(t.scale), c = CGFloat(cos(t.rotation)), s = CGFloat(sin(t.rotation))
+    return CGAffineTransform(a: ks * c, b: -ks * s, c: ks * s, d: ks * c,
+                             tx: offset.x + k * CGFloat(t.tx), ty: offset.y - k * CGFloat(t.ty))
+}
+
+/// Draws an underlay image (inverted, so a white drawing reads on the dark canvas).
+func drawUnderlay(_ ctx: inout GraphicsContext, image: Image, underlay u: BlueprintUnderlay, scale: CGFloat, offset: CGPoint,
+                  opacity: Double? = nil) {
+    guard let t = u.transform else { return }
+    var layer = ctx
+    layer.concatenate(underlayTransform(t, scale: scale, offset: offset))
+    layer.opacity = opacity ?? u.opacity
+    layer.addFilter(.colorInvert())
+    layer.draw(image, in: CGRect(x: 0, y: 0, width: u.widthPx, height: u.heightPx))
 }
 
 /// Plan metres <-> view points. view.x = offset.x + x * scale; view.y = offset.y - y * scale.
@@ -41,9 +67,20 @@ enum BlueprintRenderer {
 
     static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
-                     reserved: [CGRect] = []) {
+                     reserved: [CGRect] = [], underlayImage: Image? = nil) {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
+        if layers.underlay, let img = underlayImage, let u = floor.underlay {
+            drawUnderlay(&ctx, image: img, underlay: u, scale: vp.scale, offset: vp.offset)
+        }
         if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
+        if layers.coverage, let cov = floor.coverage {
+            let side = CGFloat(cov.cellM) * vp.scale
+            for cell in cov.cells() {
+                let c = vp.toView(cell.center)
+                ctx.fill(Path(CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)),
+                         with: .color(Color(hex: CoverageGrid.hex(cell.quality)).opacity(0.22)))
+            }
+        }
 
         if layers.rooms {
             for r in floor.rooms where r.polygon.count >= 3 {
@@ -63,9 +100,9 @@ enum BlueprintRenderer {
             }
         }
         if layers.obstacles {
-            for o in floor.obstacles where o.polygon.count >= 3 {
+            for o in floor.obstacles where o.outline.count >= 3 && !layers.hiddenGroups.contains(o.group) {
                 let m = library.material(o.materialId)
-                let path = polygonPath(o.polygon, vp)
+                let path = polygonPath(o.outline, vp)
                 ctx.fill(path, with: .color(Color(hex: m.colorHex).opacity(0.22)))
                 ctx.stroke(path, with: .color(Color(hex: m.colorHex).opacity(0.7)), lineWidth: 1)
                 if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
@@ -438,6 +475,8 @@ struct BlueprintCanvas: View {
     var onTapAP: (String) -> Void = { _ in }
     var onTapEmpty: ((Vec2) -> Void)? = nil
     var onExpand: (() -> Void)? = nil
+    /// The floor's imported blueprint image, if any (drawn under the plan once scaled or aligned).
+    var underlayImage: UIImage? = nil
 
     @State private var vp = BlueprintViewport()
     @State private var size: CGSize = .zero
@@ -446,7 +485,8 @@ struct BlueprintCanvas: View {
     @State private var dragStart: CGPoint?
 
     private var bounds: Bounds2D {
-        Bounds2D(points: floor.allPoints) ?? Bounds2D(points: [Vec2(0, 0), Vec2(10, 8)])!
+        let under = floor.hasGeometry ? [] : (floor.underlay?.targetPolygon ?? [])
+        return Bounds2D(points: floor.allPoints + under) ?? Bounds2D(points: [Vec2(0, 0), Vec2(10, 8)])!
     }
 
     private var fitViewport: BlueprintViewport { BlueprintViewport.fit(bounds, in: size) }
@@ -455,7 +495,8 @@ struct BlueprintCanvas: View {
         GeometryReader { geo in
             Canvas { ctx, sz in
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
-                                       layers: layers, selectedId: selectedId, reserved: reservedAreas(sz))
+                                       layers: layers, selectedId: selectedId, reserved: reservedAreas(sz),
+                                       underlayImage: underlayImage.map { Image(uiImage: $0) })
             }
             .contentShape(Rectangle())
             .gesture(SimultaneousGesture(magnify, pan))
@@ -579,6 +620,14 @@ struct BlueprintCanvas: View {
                 Toggle("Access points", isOn: $layers.aps)
                 Toggle("Rooms", isOn: $layers.rooms)
                 Toggle("Objects", isOn: $layers.obstacles)
+                Menu("Object types") {
+                    ForEach(ObjectGroup.allCases) { g in
+                        Toggle(g.title, isOn: Binding(get: { !layers.hiddenGroups.contains(g) },
+                                                      set: { on in if on { layers.hiddenGroups.remove(g) } else { layers.hiddenGroups.insert(g) } }))
+                    }
+                }
+                if floor.underlay?.transform != nil { Toggle("Blueprint underlay", isOn: $layers.underlay) }
+                if floor.coverage != nil { Toggle("Scan coverage", isOn: $layers.coverage) }
                 Toggle("Dimensions", isOn: $layers.dimensions)
                 Toggle("Labels", isOn: $layers.labels)
                 Toggle("Grid", isOn: $layers.grid)

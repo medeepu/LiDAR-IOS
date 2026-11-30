@@ -80,9 +80,9 @@ struct PlanDrawing {
             }
         }
         // Obstacles
-        for o in floor.obstacles where o.polygon.count >= 3 {
+        for o in floor.obstacles where o.outline.count >= 3 {
             let m = library.material(o.materialId)
-            prims.append(.polygon(points: o.polygon, fill: m.colorHex, fillOpacity: 0.35, stroke: m.colorHex, strokeWidthPx: 1))
+            prims.append(.polygon(points: o.outline, fill: m.colorHex, fillOpacity: 0.35, stroke: m.colorHex, strokeWidthPx: 1))
         }
         // Walls (centreline, drawn at real thickness)
         for w in floor.walls {

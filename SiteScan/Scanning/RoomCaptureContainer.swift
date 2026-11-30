@@ -101,7 +101,13 @@ struct ScanFloorView: View {
     @ObservedObject private var coach: ScanCoach
     @StateObject private var handle = RoomCaptureHandle()
     @State private var showFloorList = false
+    @State private var showPointPicker = false
     var onFinished: () -> Void
+
+    private var blueprintImage: UIImage? {
+        BlueprintImporter.image(for: coach.underlay, store: store, projectId: session.projectId)
+    }
+    private var isBlueprintMode: Bool { session.setup.mode == .blueprintAssisted && coach.underlay != nil }
 
     init(session: FloorScanSession, onFinished: @escaping () -> Void) {
         self._session = ObservedObject(wrappedValue: session)
@@ -122,6 +128,11 @@ struct ScanFloorView: View {
                 .onDisappear { coach.stop() }
                 .onChange(of: session.captureGeneration) { _, _ in session.state = .scanning }
 
+            // LiDAR mesh over the camera, coloured by coverage.
+            MeshCoverageOverlay(coach: coach)
+                .ignoresSafeArea()
+            if session.pendingImagePoint != nil { AlignCrosshair() }
+
             VStack(spacing: 10) {
                 topBar
                 if let id = coach.instruction, let t = ScanCompleteness.instructionText(id), session.state == .scanning {
@@ -130,14 +141,35 @@ struct ScanFloorView: View {
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Capsule().fill(Theme.accent))
                         .transition(.move(edge: .top).combined(with: .opacity))
+                } else if let msg = session.alignMessage, session.state == .scanning {
+                    banner(msg, symbol: "map")
+                } else if let p = coach.prompt, session.state == .scanning {
+                    banner(p, symbol: "lightbulb")
                 }
                 Spacer()
                 hud
             }
             .padding(.horizontal, 14)
             .animation(.spring(response: 0.35), value: coach.instruction)
+            .animation(.easeInOut(duration: 0.3), value: coach.prompt)
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPointPicker) {
+            if let img = blueprintImage {
+                BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
+                    session.pendingImagePoint = px
+                    session.alignMessage = "Aim the crosshair at that spot in the room, then tap Mark."
+                }
+            }
+        }
+    }
+
+    private func banner(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.ultraThinMaterial))
+            .transition(.opacity)
     }
 
     private var topBar: some View {
@@ -156,10 +188,30 @@ struct ScanFloorView: View {
                 Text(timeString(coach.elapsed)).monospacedDigit()
                 Text("·")
                 Text("Room \(session.rooms.count + (session.state == .roomDone ? 0 : 1))")
+                Text("·")
+                Text("\(Int((coach.coverageFraction * 100).rounded()))%").monospacedDigit()
+                    .foregroundStyle(Color(hex: CoverageGrid.hex(coach.coverageFraction >= 0.85 ? .good : (coach.coverageFraction >= 0.5 ? .fair : .low))))
             }
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Capsule().fill(.ultraThinMaterial))
+            Spacer()
+            // Shutter: a photo tied to the wall in view, kept as evidence.
+            Button {
+                Haptics.press()
+                coach.captureManual()
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial))
+                    if coach.evidenceCount > 0 {
+                        Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
+                            .padding(.horizontal, 4).padding(.vertical, 1).background(Capsule().fill(Theme.accent))
+                            .offset(x: 6, y: -4)
+                    }
+                }
+            }
+            .disabled(session.state != .scanning)
         }
         .padding(.top, 6)
     }
@@ -171,8 +223,17 @@ struct ScanFloorView: View {
                 LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
                             openEnds: coach.openEnds,
                             outline: coach.finishedRooms > 0 ? FloorOutlineBuilder.build(floor: floor).polygon : [],
-                            camera: coach.camera)
+                            camera: coach.camera, coverage: coach.coverage,
+                            objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
+                            underlay: isBlueprintMode ? coach.underlay : nil,
+                            underlayImage: isBlueprintMode ? blueprintImage : nil)
                     .frame(width: 150, height: 150)
+                    .overlay(alignment: .bottomLeading) {
+                        if isBlueprintMode && coach.underlay?.isAligned != true {
+                            Text("Blueprint not aligned").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.warn)
+                                .padding(6)
+                        }
+                    }
                     .background(RoundedRectangle(cornerRadius: 16).fill(Theme.bg.opacity(0.75)))
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                 VStack(alignment: .leading, spacing: 8) {
@@ -186,6 +247,9 @@ struct ScanFloorView: View {
                     ScanChecklistView(items: showFloorList ? coach.floorChecklist : coach.roomChecklist, compact: true)
                 }
             }
+            ObjectFilterBar(filter: $coach.filter,
+                            counts: Dictionary(grouping: coach.live.objectShapes, by: { $0.group }).mapValues { $0.count })
+            if isBlueprintMode && (session.state == .scanning || session.state == .ready) { alignControls }
             CoverageLegend()
             controls
         }
@@ -199,14 +263,49 @@ struct ScanFloorView: View {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
+    private var alignControls: some View {
+        let n = session.alignPairs.count
+        let aligned = coach.underlay?.isAligned == true
+        return HStack(spacing: 8) {
+            if session.pendingImagePoint == nil {
+                Button {
+                    showPointPicker = true
+                } label: {
+                    Label(aligned ? "Re-align" : "Align blueprint (\(n % 2)/2)", systemImage: aligned ? "checkmark.seal" : "map")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                .buttonStyle(GhostButtonStyle())
+            } else {
+                Button {
+                    session.markAlignmentPoint()
+                } label: {
+                    Label("Mark here", systemImage: "scope").font(.system(size: 13, weight: .bold))
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button("Cancel") { session.pendingImagePoint = nil; session.alignMessage = nil }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textDim)
+            }
+            if n > 0 && session.pendingImagePoint == nil {
+                Button("Reset") { session.resetAlignment() }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textDim)
+            }
+        }
+    }
+
     @ViewBuilder
     private var controls: some View {
         switch session.state {
         case .ready, .scanning:
-            let progress = ScanCompleteness.progress(coach.roomChecklist)
+            let checklist = ScanCompleteness.progress(coach.roomChecklist)
+            let progress = ScanProgress.overall(coverage: coach.coverageFraction, checklist: checklist, mode: session.setup.mode)
             VStack(spacing: 8) {
+                HStack {
+                    Text("Coverage \(Int((coach.coverageFraction * 100).rounded()))% · room checklist \(Int((checklist * 100).rounded()))%")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textDim)
+                    Spacer()
+                }
                 Meter(fraction: progress, tint: progress >= 0.8 ? Theme.good : Theme.accent)
-                Button(progress >= 0.6 ? "Done with this room" : "Done with this room (checklist not complete)") {
+                Button(checklist >= 0.6 ? "Done with this room" : "Done with this room (checklist not complete)") {
                     session.state = .processing
                     handle.stopRoom()
                 }

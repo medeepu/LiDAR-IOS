@@ -88,21 +88,16 @@ enum RoomPlanConverter {
         // Objects -> obstacles (footprint rectangle)
         var obstacles: [Obstacle] = []
         for (i, o) in objects.enumerated() {
-            let t = o.transform
-            let c = vec3(t.columns.3)
-            let xAxis = vec3(t.columns.0).plan.normalized
-            let zAxis = vec3(t.columns.2).plan.normalized
-            let hx = Double(o.dimensions.x) / 2, hz = Double(o.dimensions.z) / 2
-            let p = c.plan
-            let poly = [p - xAxis * hx - zAxis * hz, p + xAxis * hx - zAxis * hz,
-                        p + xAxis * hx + zAxis * hz, p - xAxis * hx + zAxis * hz]
+            let c = vec3(o.transform.columns.3)
+            let poly = boxPolygon(of: o)
             let category = categoryName(o.category)
             obstacles.append(Obstacle(
                 id: "o\(i + 1)", category: category,
                 materialId: MaterialSuggester.obstacleMaterial(forCategory: category),
                 materialSource: .suggested, polygon: poly,
                 heightM: Double(o.dimensions.y), baseM: max(0, c.y - Double(o.dimensions.y) / 2 - floorY),
-                detectionConfidence: confidenceString(o.confidence)))
+                detectionConfidence: confidenceString(o.confidence),
+                shapeSource: "roomplan_box"))
         }
 
         // Rooms: each captured room's floor polygon, else the bounding box of its walls.
@@ -131,6 +126,17 @@ enum RoomPlanConverter {
     }
 
     // MARK: Helpers
+
+    /// An object's footprint rectangle on the plan (RoomPlan only gives an oriented box).
+    static func boxPolygon(of o: CapturedRoom.Object) -> [Vec2] {
+        let t = o.transform
+        let p = vec3(t.columns.3).plan
+        let xAxis = vec3(t.columns.0).plan.normalized
+        let zAxis = vec3(t.columns.2).plan.normalized
+        let hx = Double(o.dimensions.x) / 2, hz = Double(o.dimensions.z) / 2
+        return [p - xAxis * hx - zAxis * hz, p + xAxis * hx - zAxis * hz,
+                p + xAxis * hx + zAxis * hz, p - xAxis * hx + zAxis * hz]
+    }
 
     static func vec3(_ c: SIMD4<Float>) -> Vec3 { Vec3(Double(c.x), Double(c.y), Double(c.z)) }
 

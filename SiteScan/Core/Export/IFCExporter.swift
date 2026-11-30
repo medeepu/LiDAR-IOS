@@ -263,8 +263,8 @@ enum IFCExporter {
             }
 
             // Objects
-            for o in f.obstacles where o.polygon.count >= 3 {
-                guard let solid = polySolid(o.polygon, z: o.baseM, depth: o.heightM) else { continue }
+            for o in f.obstacles where o.outline.count >= 3 {
+                guard let solid = polySolid(o.outline, z: o.baseM, depth: o.heightM) else { continue }
                 let proxy = w.add("IFCBUILDINGELEMENTPROXY(\(g(fk + "-" + o.id)),$,\(s(o.category)),$,\(s(o.category)),\(local(stPl, placement3(0, 0, 0))),\(shape([solid])),\(s(o.id)),.NOTDEFINED.)")
                 contained.append(proxy)
                 materialUsers[o.materialId, default: []].append(proxy)

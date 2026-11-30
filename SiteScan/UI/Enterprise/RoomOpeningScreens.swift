@@ -293,15 +293,18 @@ struct ObjectListView: View {
     @EnvironmentObject var store: ProjectStore
     let projectId: String
     let floorId: String
+    @State private var filter = ObjectFilter()
 
     var body: some View {
         if let project = store.project(projectId), let floor = project.floors.first(where: { $0.id == floorId }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Objects RoomPlan recognised. Large metal objects (racks, fridges, cabinets) block Wi-Fi like a wall.")
+                    Text("Objects RoomPlan recognised. Large metal objects (racks, fridges, cabinets) block Wi-Fi like a wall. \"Traced\" objects have their real outline from the LiDAR mesh, not just a box.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    ObjectFilterBar(filter: $filter,
+                                    counts: Dictionary(grouping: floor.obstacles, by: { $0.group }).mapValues { $0.count })
                     VStack(spacing: 0) {
-                        ForEach(Array(floor.obstacles.enumerated()), id: \.element.id) { i, o in
+                        ForEach(Array(floor.obstacles.filter { filter.shows($0) }.enumerated()), id: \.element.id) { i, o in
                             if i > 0 { Divider().overlay(Theme.hairline) }
                             objectRow(o, project.materials)
                         }
@@ -318,14 +321,22 @@ struct ObjectListView: View {
     }
 
     private func objectRow(_ o: Obstacle, _ lib: MaterialLibrary) -> some View {
-        let dims = FloorMeasurements.minAreaRect(o.polygon)
+        let dims = FloorMeasurements.minAreaRect(o.outline)
         let mat = lib.material(o.materialId)
         return HStack(spacing: 12) {
             Swatch(hex: mat.colorHex, size: 14)
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(o.id) · \(o.category.replacingOccurrences(of: "_", with: " ").capitalized)").font(Theme.bodyBold).foregroundStyle(Theme.text)
-                Text("\(dims.length.metres) × \(dims.width.metres) × \(o.heightM.metres) · \(mat.name)")
+                Text("\(dims.length.metres) × \(dims.width.metres) × \((o.measuredHeightM ?? o.heightM).metres) · \(mat.name)")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
+                HStack(spacing: 6) {
+                    Chip(text: o.group.title)
+                    if o.shapeSource == "lidar_mesh" {
+                        Chip(text: String(format: "Traced · %.2f m²", abs(polygonArea(o.outline))), color: Theme.good)
+                    } else {
+                        Chip(text: "Box")
+                    }
+                }
             }
             Spacer()
             Menu {

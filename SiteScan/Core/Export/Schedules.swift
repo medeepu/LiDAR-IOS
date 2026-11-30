@@ -183,17 +183,19 @@ enum ScheduleBuilder {
         var rows: [[Cell]] = []
         for f in floors {
             for o in f.obstacles {
-                let c = polygonCentroid(o.polygon)
-                let dims = FloorMeasurements.minAreaRect(o.polygon)
-                rows.append([.text(f.name), .text(o.id), .text(o.category), .text(p.materials.material(o.materialId).name),
-                             n(dims.length), n(dims.width), n(o.heightM), n(o.baseM), n(abs(polygonArea(o.polygon))),
+                let c = polygonCentroid(o.outline)
+                let dims = FloorMeasurements.minAreaRect(o.outline)
+                rows.append([.text(f.name), .text(o.id), .text(o.category), .text(o.group.title),
+                             .text(p.materials.material(o.materialId).name),
+                             n(dims.length), n(dims.width), n(o.measuredHeightM ?? o.heightM), n(o.baseM), n(abs(polygonArea(o.outline))),
+                             .text(o.shapeSource ?? "roomplan_box"),
                              n(p.materials.material(o.materialId).attenuationDb.ghz5, 1), .text(o.detectionConfidence),
                              n(c.x, 3), n(c.y, 3), .text(o.notes ?? "")])
             }
         }
         return Schedule(id: "objects", title: "Objects and obstacles",
-                        columns: ["floor", "id", "category", "material", "length_m", "width_m", "height_m", "base_m",
-                                  "footprint_m2", "loss_5ghz_db", "scan_confidence", "x", "y", "notes"],
+                        columns: ["floor", "id", "category", "group", "material", "length_m", "width_m", "height_m", "base_m",
+                                  "footprint_m2", "shape", "loss_5ghz_db", "scan_confidence", "x", "y", "notes"],
                         rows: rows)
     }
 

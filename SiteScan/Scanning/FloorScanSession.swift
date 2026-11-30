@@ -23,9 +23,17 @@ final class FloorScanSession: ObservableObject {
 
     let projectId: String
     let floorId: String
+    let setup: ScanSetup
     let arSession = ARSession()
     /// Live guidance for the scan HUD.
     let coach = ScanCoach()
+
+    /// Blueprint alignment: pairs of (blueprint pixel, AR plan point) marked during the scan.
+    struct AlignPair: Hashable { var image: Vec2; var plan: Vec2 }
+    @Published private(set) var alignPairs: [AlignPair] = []
+    /// Blueprint point picked and waiting for its AR spot.
+    @Published var pendingImagePoint: Vec2?
+    @Published var alignMessage: String?
 
     @Published var state: State = .ready
     @Published private(set) var rooms: [CapturedRoom] = []
@@ -33,9 +41,56 @@ final class FloorScanSession: ObservableObject {
     /// Bumped to force a fresh RoomCaptureView for the next room.
     @Published var captureGeneration = 0
 
-    init(projectId: String, floorId: String) {
+    init(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) {
         self.projectId = projectId
         self.floorId = floorId
+        self.setup = setup
+        coach.setup = setup
+        coach.underlay = setup.mode == .blueprintAssisted ? underlay : nil
+    }
+
+    /// Marks the AR spot under the screen centre for the pending blueprint point. Two pairs align the blueprint.
+    func markAlignmentPoint() {
+        guard let px = pendingImagePoint else { alignMessage = "Pick a spot on the blueprint first."; return }
+        guard let plan = raycastCentre() else {
+            alignMessage = "No surface at the crosshair yet. Aim at the floor at that spot, move a little, and try again."
+            return
+        }
+        if let last = alignPairs.last, alignPairs.count % 2 == 1, last.plan.distance(to: plan) < 2 {
+            alignMessage = "That's less than 2 m from the first point. Pick two spots far apart (opposite corners work best)."
+            return
+        }
+        alignPairs.append(AlignPair(image: px, plan: plan))
+        pendingImagePoint = nil
+        guard alignPairs.count >= 2, var u = coach.underlay else {
+            alignMessage = "Point 1 marked. Now pick point 2 on the blueprint, far from the first."
+            return
+        }
+        let a = alignPairs[alignPairs.count - 2], b = alignPairs[alignPairs.count - 1]
+        let mismatch = u.align(imageA: a.image, imageB: b.image, planA: a.plan, planB: b.plan)
+        coach.underlay = u
+        if let m = mismatch, m > 0.05 {
+            alignMessage = "Aligned, but the drawing's scale and the room differ by \(Int((m * 100).rounded()))%. Check the scale step or re-mark the points."
+        } else {
+            alignMessage = "Blueprint aligned. The map now shows where you are on the drawing."
+        }
+        Haptics.success()
+    }
+
+    func resetAlignment() {
+        alignPairs = []
+        pendingImagePoint = nil
+        coach.underlay?.alignment = nil
+        alignMessage = nil
+    }
+
+    /// AR world point under the centre of the camera image, on the plan.
+    private func raycastCentre() -> Vec2? {
+        guard let frame = arSession.currentFrame else { return nil }
+        let q = frame.raycastQuery(from: CGPoint(x: 0.5, y: 0.5), allowing: .estimatedPlane, alignment: .any)
+        guard let r = arSession.raycast(q).first else { return nil }
+        let c = r.worldTransform.columns.3
+        return Vec3(Double(c.x), Double(c.y), Double(c.z)).plan
     }
 
     static var isSupported: Bool { ScanSupport.isSupported }
@@ -92,6 +147,11 @@ final class FloorScanSession: ObservableObject {
                                             floors: floors, objects: objects, capturedRooms: capturedRooms,
                                             library: project.materials)
 
+        // True object outlines and heights from the LiDAR mesh (RoomPlan only gives boxes).
+        let samples = MeshSampler.samples(from: arSession)
+        var obstacles = out.obstacles
+        let traced = ObjectShape.refine(&obstacles, samples: samples, floorY: out.floorWorldY)
+
         // Save the raw RoomPlan output next to the project (JSON + USDZ), for 3D use and re-processing.
         var files: [String] = []
         let enc = JSONEncoder()
@@ -112,10 +172,55 @@ final class FloorScanSession: ObservableObject {
             files.append(name)
         }
 
+        // Evidence: photos taken during the scan, the mesh, and object measurements.
+        var evidence: [EvidenceItem] = []
+        for (i, e) in coach.evidence.enumerated() {
+            var item = e.item
+            if let data = e.jpeg {
+                let name = "ev_\(short)_\(i + 1).jpg"
+                if (try? data.write(to: store.assetURL(projectId: projectId, file: name))) != nil { item.file = name }
+            }
+            evidence.append(item)
+        }
+        evidence = EvidencePlanner.attach(evidence, walls: out.walls, obstacles: obstacles)
+        let meshName = "scan_\(short)_mesh.obj"
+        let meshVerts = MeshSampler.writeOBJ(from: arSession, to: store.assetURL(projectId: projectId, file: meshName))
+        if meshVerts > 0 {
+            files.append(meshName)
+            evidence.append(EvidenceItem(id: "ev_mesh", kind: .mesh, file: meshName, objectType: "floor", objectId: floorId,
+                                         at: Date(), cameraPosition: nil, cameraHeadingRad: nil,
+                                         detail: "LiDAR mesh, \(meshVerts) vertices (OBJ, ARKit world metres)"))
+        }
+        for o in obstacles where o.shapeSource == "lidar_mesh" {
+            evidence.append(EvidenceItem(id: "ev_shape_\(o.id)", kind: .measurement, file: nil, objectType: "obstacle", objectId: o.id,
+                                         at: Date(), cameraPosition: nil, cameraHeadingRad: nil,
+                                         detail: String(format: "Traced outline %.2f m², height %.2f m (RoomPlan box %.2f m²)",
+                                                        abs(polygonArea(o.outline)), o.measuredHeightM ?? o.heightM,
+                                                        abs(polygonArea(o.polygon)))))
+        }
+        // Photos also listed on the wall/object they show.
+        var photoWalls = out.walls
+        for e in evidence where e.kind == .photo {
+            guard let file = e.file, let id = e.objectId else { continue }
+            if e.objectType == "wall", let i = photoWalls.firstIndex(where: { $0.id == id }) {
+                photoWalls[i].photoFiles = (photoWalls[i].photoFiles ?? []) + [file]
+            } else if e.objectType == "obstacle", let i = obstacles.firstIndex(where: { $0.id == id }) {
+                obstacles[i].photoFiles = (obstacles[i].photoFiles ?? []) + [file]
+            }
+        }
+        let finalWalls = photoWalls
+        let finalObstacles = obstacles
+        let finalEvidence = evidence
+        let finalCoverage = coach.coverage
+        let finalUnderlay = coach.underlay
+
         store.updateFloor(projectId: projectId, floorId: floorId) { f in
-            f.walls = out.walls
+            f.walls = finalWalls
             f.openings = out.openings
-            f.obstacles = out.obstacles
+            f.obstacles = finalObstacles
+            f.evidence = finalEvidence
+            f.coverage = finalCoverage
+            if let u = finalUnderlay { f.underlay = u }
             f.rooms = out.rooms
             f.floorWorldY = out.floorWorldY
             f.ceilingHeightM = out.ceilingHeightM
@@ -125,6 +230,30 @@ final class FloorScanSession: ObservableObject {
         }
         coach.stop()
 
+        // Wall thickness at door/window frames and ceiling heights from the same mesh, with a record each.
+        var meshText = ""
+        if !samples.isEmpty, let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
+            let th = MeshAnalysis.thicknessAtOpenings(samples: samples, floor: saved)
+            let ce = MeshAnalysis.ceilingHeights(samples: samples, floor: saved)
+            var applied = (walls: 0, rooms: 0)
+            let now = Date()
+            let records: [EvidenceItem] = th.map { r in
+                EvidenceItem(id: "ev_th_\(r.openingId)", kind: .measurement, file: nil, objectType: "wall",
+                             objectId: r.wallId, at: now, cameraPosition: nil, cameraHeadingRad: nil,
+                             detail: String(format: "Thickness %.0f cm from %ld mesh points, confidence %.2f", r.thicknessM * 100,
+                                            r.samples, r.confidence) + " at \(r.openingId) (\(r.note))")
+            } + ce.map { c in
+                EvidenceItem(id: "ev_ceil_\(c.roomId)", kind: .measurement, file: nil, objectType: "room",
+                             objectId: c.roomId, at: now, cameraPosition: nil, cameraHeadingRad: nil,
+                             detail: String(format: "Ceiling %.2f m from %ld mesh points", c.heightM, c.samples))
+            }
+            store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                applied = MeshAnalysis.apply(thickness: th, ceilings: ce, to: &f)
+                f.evidence = (f.evidence ?? []) + records
+            }
+            meshText = " Mesh: thickness on \(applied.walls) wall(s), ceiling in \(applied.rooms) room(s), \(traced) object outline(s) traced."
+        }
+
         var outlineText = ""
         if let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
             let o = FloorOutlineBuilder.build(floor: saved)
@@ -133,7 +262,9 @@ final class FloorScanSession: ObservableObject {
         }
         let counts = "\(out.walls.count) walls, \(out.openings.count) doors/windows/openings, \(out.obstacles.count) objects. "
         let thickness = "Thickness measured on \(out.pairsFound) wall(s) from both faces.\(mergeNote)"
-        lastSummary = counts + outlineText + thickness
+        let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
+        let coveragePct = Int((coach.coverageFraction * 100).rounded())
+        lastSummary = counts + outlineText + thickness + meshText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
         state = .finished
     }
 }
@@ -145,11 +276,11 @@ final class LiveScanSessions: ObservableObject {
     static let shared = LiveScanSessions()
     @Published private(set) var sessions: [String: FloorScanSession] = [:]   // floorId -> session
 
-    func start(projectId: String, floorId: String) -> FloorScanSession {
+    func start(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) -> FloorScanSession {
         // Only one ARSession can run at a time. Older floors' sessions are paused; ARKit tries to
         // relocalize when one is resumed, but the frame may not line up perfectly afterwards.
         for s in sessions.values { s.arSession.pause() }
-        let s = FloorScanSession(projectId: projectId, floorId: floorId)
+        let s = FloorScanSession(projectId: projectId, floorId: floorId, setup: setup, underlay: underlay)
         sessions[floorId] = s
         return s
     }

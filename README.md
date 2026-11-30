@@ -41,6 +41,7 @@ You can see the UI and the whole flow without an iPhone:
 4. Things to try:
    - Open a floor and **tap walls on the plan** to see the material, thickness source and confidence. Confirm the suggested material on the glass walls.
    - **Simulate a scan (demo)** on a floor. It plays back a room-by-room scan, then pairs wall faces to measure thickness, the same way the real scan does. The floor's walls start with unknown material. Use **Suggest material (simulated camera)** in the wall sheet, then confirm.
+   - **New scan over a blueprint (demo):** on a floor, tap *New scan*, pick *Scan over a blueprint*, tap *Use the sample drawing* (or import your own PDF or image, then set its scale), and start. It simulates the two-point alignment, then the scan draws over the drawing while coverage fills in red, amber and green, objects appear with their traced outlines, and the object-type chips hide or show furniture, storage and so on. Afterwards open *Scan evidence* on the floor and the *Objects* list.
    - Turn on **Place APs by tapping the plan** and add an AP.
    - **AP distances and walls between**, at project level, shows walls crossed and estimated loss per band.
    - **Export for NMS** builds the zip. Share it to Files on the simulator (or AirDrop to the Mac), then open the JSON, PNG, SVG and DXF.
@@ -70,21 +71,27 @@ The validator opens PNG with Pillow, PDF with pypdf, XLSX with openpyxl, DXF wit
 ## 3. Using the app
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
-2. **Scan this floor.** Walk room by room with Apple's RoomPlan scanner. Press *Done with this room*, walk through the door to the next room, then press *Scan next room*. All rooms of a floor share one AR session, so they line up. Press *Finish floor* to merge them.
+2. **New scan.** Pick how to scan:
+   - **From scratch:** no drawing; LiDAR builds the plan.
+   - **Over a blueprint:** import the floor's drawing (PDF page, image or photo), optionally set its scale (tap two ends of a known length and type the distance) and trace the building outline. At the start of the scan, tap *Align blueprint*, pick a spot on the drawing, aim the crosshair at the same spot in the room and tap *Mark*; do it twice, far apart. The drawing then sits under the live map with you on it, and coverage is measured against its outline. The prompts focus on what the drawing lacks: wall materials (a photo per wall), thickness (look through door frames) and objects (walk around them).
+   - Pick the focus (walls and rooms, materials, thickness, objects, photo evidence).
+   - **While scanning:** the camera view shows the LiDAR mesh as dots coloured by coverage (red seen once, amber fair, green good). The top bar shows coverage %, and a shutter takes extra photos. Under the map, chips hide or show object types (furniture, storage, appliances, partitions, fixtures, IT and racks, other) on the map and in the camera dots.
+   - **Evidence:** a photo is taken automatically the first time each wall or object is squarely in view, and saved with the floor with where the camera stood. At *Finish floor* the app also saves the whole LiDAR mesh (OBJ), traces every object's real outline and height from the mesh (an L-shaped desk stays L-shaped, not a box), measures thickness at door frames and ceiling heights, and records each as a measurement. See it all under *Scan evidence* on the floor.
+3. **Scan this floor.** Walk room by room with Apple's RoomPlan scanner. Press *Done with this room*, walk through the door to the next room, then press *Scan next room*. All rooms of a floor share one AR session, so they line up. Press *Finish floor* to merge them.
    - **Guidance while scanning:** a live map shows the room being scanned coloured by RoomPlan's confidence (green good, amber fair, red rescan), the rooms already finished in grey with the stitched outline, red pulsing dots at open wall ends (gaps), and where you're standing. RoomPlan's coaching (move closer, slow down, too dark…) appears as a banner. Checklists for the room (walls, closed perimeter, floor, doors and windows, scan quality) and the floor (rooms joined up, outline closed, walls measured from both sides) tell you when you're done.
    - **Wall thickness:** where you scan the rooms on both sides of a wall in one session, the app pairs the two faces and measures the thickness.
-3. **Mark in AR.** This opens straight after the scan, on the same AR session.
+4. **Mark in AR.** This opens straight after the scan, on the same AR session.
    - **Place AP:** tap the access point. LiDAR gives its 3D position and mount height. Add a name, then type or scan the MAC or serial from the label (barcode or text). That ID is how an NMS matches the AP to its live device.
    - **Material:** tap a wall. The camera and the wall's thickness suggest a material, and you confirm it or pick another.
    - **Thickness:** at a door or window, tap one face of the wall at the frame edge, then the opposite face straight across.
    - **Measure:** tap two points. The 3D distance is saved on the floor and appears on the plan, in the report and in the DXF.
    - **LiDAR auto-measure:** reads the LiDAR scene mesh and measures wall thickness at every door and window frame (the jambs span the wall's depth) and the ceiling height of every room (mesh faces ARKit classifies as ceiling).
-4. **Blueprint:** pinch to zoom around your fingers, drag to pan, and double-tap to zoom in. The buttons are fit, zoom and a layers menu (walls, doors and windows, APs, rooms, objects, dimensions, labels, grid, AP range rings, legend). Expand it to full screen for a minimap and a floor switcher. Tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
-5. **Material library:** 65 materials in 11 categories, with search and filters. Each shows dB per band (2.4, 5 and 6 GHz), its sources, the ITU-R P.2040 physics reference and any published measurement. Every value can be edited per project. See [docs/materials.md](docs/materials.md).
-6. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
-7. **Inventory and analysis** (on each floor): *Measurements* (gross and net area, footprint, perimeter, ceiling, volume, wall length interior/exterior, glazing ratio, wall area by material, area per AP, each with confidence and source), *Scan quality* (completeness score, gaps, unconfirmed or unmeasured walls, APs without MAC, rooms without a measured ceiling, each linking to the object), and lists of walls, rooms, doors and windows, APs and objects. The wall list has search, filters (unconfirmed, not measured, exterior, interior, low confidence, with notes, by material), sorting and multi-select bulk edit (set material, confirm, set thickness, tag). Every wall, room, opening and AP has a detail screen with all its measurements, relations, notes, photos and change history.
-8. **Audit log:** every change is recorded with who and when (the surveyor name from *Site details*), per object and for the whole site.
-9. **Export:** pick formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+5. **Blueprint:** pinch to zoom around your fingers, drag to pan, and double-tap to zoom in. The buttons are fit, zoom and a layers menu (walls, doors and windows, APs, rooms, objects, dimensions, labels, grid, AP range rings, legend). Expand it to full screen for a minimap and a floor switcher. Tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
+6. **Material library:** 65 materials in 11 categories, with search and filters. Each shows dB per band (2.4, 5 and 6 GHz), its sources, the ITU-R P.2040 physics reference and any published measurement. Every value can be edited per project. See [docs/materials.md](docs/materials.md).
+7. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
+8. **Inventory and analysis** (on each floor): *Measurements* (gross and net area, footprint, perimeter, ceiling, volume, wall length interior/exterior, glazing ratio, wall area by material, area per AP, each with confidence and source), *Scan quality* (completeness score, gaps, unconfirmed or unmeasured walls, APs without MAC, rooms without a measured ceiling, each linking to the object), and lists of walls, rooms, doors and windows, APs and objects. The wall list has search, filters (unconfirmed, not measured, exterior, interior, low confidence, with notes, by material), sorting and multi-select bulk edit (set material, confirm, set thickness, tag). Every wall, room, opening and AP has a detail screen with all its measurements, relations, notes, photos and change history.
+9. **Audit log:** every change is recorded with who and when (the surveyor name from *Site details*), per object and for the whole site.
+10. **Export:** pick formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
 
 | Format | Contents | Opens in |
 |---|---|---|
@@ -151,6 +158,16 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Limit]** AR marking needs the floor's scan session from the *current app run*. After the app restarts, use plan taps or re-scan. (Saving an ARWorldMap to resume later is a roadmap item.)
 - **[Limit]** Glass partitions may be missed as walls entirely, because LiDAR sees through glass. Test this early.
 - **[Limit]** APs above a false ceiling can't be seen. Tap where they are and correct the height.
+
+**New scan flows**
+- **[Guess]** Coverage: the LiDAR mesh is re-read about once a second and counted per 25 cm cell; under 4 samples is red, under 14 amber, more is green (weighted by the sampling stride). The scan's progress meter blends coverage with the room checklist (70/30 over a blueprint, 50/50 from scratch).
+- **[Guess]** Object outlines: mesh points inside each RoomPlan box (grown 8 cm, excluding wall, floor and ceiling faces) are rasterised at 4 cm, closed, traced and simplified. The traced shape is kept only if its area is 8% to 160% of the box. Height is the 97th percentile of those points.
+- **[Limit]** Blueprint alignment is a two-point similarity (scale, rotation, offset). A drawing that isn't to scale, or is skewed by a photo taken at an angle, won't line up everywhere; import the PDF where you can.
+- **[Limit]** Automatic photos are half-resolution camera frames taken only while tracking is normal, at most 150 per floor, and kept in memory until *Finish floor*.
+- **[Verify]** `ARCamera.projectPoint(_:orientation:viewportSize:)` and `viewMatrix(for: .portrait)` for the coloured mesh dots over RoomCaptureView. If the dots drift from the surfaces, the viewport crop differs from ARSCNView's.
+- **[Verify]** Whether RoomPlan's ARSession exposes `ARMeshAnchor`s while capturing. If it doesn't, coverage falls back to where the camera has been plus RoomPlan's walls by confidence, the camera dots stay empty, and object outlines, mesh thickness and ceilings are taken later by *LiDAR auto-measure* in *Mark in AR* (which runs the mesh).
+- **[Verify]** `ARFrame.raycastQuery(from:allowing:alignment:)` with the image centre (0.5, 0.5) for the alignment crosshair.
+- **[Verify]** `CIContext.jpegRepresentation` with `.oriented(.right)` for upright portrait photos.
 
 **Thickness**
 - **[Limit]** RoomPlan reports zero-thickness walls. Thickness is measured by face pairing (both rooms scanned in one session), by AR reveal taps, or by LiDAR auto-measure at door and window frames. Otherwise it's the material's typical value, marked `material_default` with low confidence.

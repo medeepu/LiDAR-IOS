@@ -1,6 +1,8 @@
 import Foundation
 import ARKit
 import RoomPlan
+import CoreImage
+import ImageIO
 
 /// What RoomPlan has seen so far in the room being scanned, as plan-frame values.
 struct LiveRoomSnapshot {
@@ -11,6 +13,8 @@ struct LiveRoomSnapshot {
     var openingCount: Int
     var objects: Int
     var hasFloor: Bool
+    /// Objects as RoomPlan boxes, for the live map and the object filter.
+    var objectShapes: [Obstacle] = []
 
     init(room: CapturedRoom) {
         walls = room.walls.enumerated().map { i, s in
@@ -32,6 +36,11 @@ struct LiveRoomSnapshot {
         openingCount = room.openings.count
         objects = room.objects.count
         hasFloor = !room.floors.isEmpty
+        objectShapes = room.objects.enumerated().map { i, o in
+            Obstacle(id: "lo\(i)", category: RoomPlanConverter.categoryName(o.category), materialId: MaterialLibrary.unknownId,
+                     materialSource: .none, polygon: RoomPlanConverter.boxPolygon(of: o), heightM: Double(o.dimensions.y),
+                     baseM: 0, detectionConfidence: RoomPlanConverter.confidenceString(o.confidence))
+        }
     }
 }
 
@@ -52,6 +61,38 @@ final class ScanCoach: ObservableObject {
     private let startedAt = Date()
     private var timer: Timer?
     weak var arSession: ARSession?
+
+    // MARK: New scan flows: coverage, camera overlay, blueprint, evidence, filters
+
+    /// A mesh point for the camera overlay, coloured by the coverage of its cell.
+    struct OverlayPoint {
+        var world: SIMD3<Float>
+        var quality: CoverageGrid.Quality
+        var cls: MeshClass
+    }
+
+    var setup = ScanSetup()
+    /// The floor's blueprint; gets its alignment during the scan.
+    @Published var underlay: BlueprintUnderlay?
+    @Published private(set) var coverage = CoverageGrid()
+    /// Share of the target area (aligned blueprint outline, else the outline scanned so far) at fair or better.
+    @Published private(set) var coverageFraction: Double = 0
+    @Published private(set) var overlayPoints: [OverlayPoint] = []
+    @Published var filter = ObjectFilter()
+    @Published private(set) var evidenceCount = 0
+    @Published private(set) var prompt: String?
+    @Published private(set) var lastCaptureNote: String?
+    /// Photos taken so far (JPEG in memory until the floor is saved).
+    private(set) var evidence: [(item: EvidenceItem, jpeg: Data?)] = []
+    private var photographed: Set<String> = []
+    private var ticks = 0
+    /// Camera-path coverage, used when the session exposes no LiDAR mesh anchors.
+    private var walkedGrid = CoverageGrid()
+    /// False until mesh anchors show up (RoomPlan may not expose them on every iOS version).
+    @Published private(set) var meshAvailable = false
+    private static let ciContext = CIContext()
+    /// Upper bound for automatic photos, so a long scan doesn't fill memory.
+    let maxAutoPhotos = 150
 
     var roomChecklist: [ScanCheckItem] {
         ScanCompleteness.room(walls: live.walls, doors: live.doors, windows: live.windows, openings: live.openingCount,
@@ -88,6 +129,9 @@ final class ScanCoach: ObservableObject {
 
     private func tick() {
         elapsed = Date().timeIntervalSince(startedAt)
+        ticks += 1
+        if ticks % 4 == 0 { refreshCoverage() }
+        if ticks % 6 == 3 { autoEvidence() }
         guard let t = arSession?.currentFrame?.camera.transform else { return }
         let pos = Vec3(Double(t.columns.3.x), Double(t.columns.3.y), Double(t.columns.3.z)).plan
         let fwd = Vec3(Double(-t.columns.2.x), Double(-t.columns.2.y), Double(-t.columns.2.z)).plan
@@ -119,7 +163,139 @@ final class ScanCoach: ObservableObject {
         let all = finishedWalls
         let high = all.isEmpty ? 0 : Double(all.filter { $0.detectionConfidence == "high" }.count) / Double(all.count)
         return ScanStats(rooms: finishedRooms, durationS: Date().timeIntervalSince(startedAt).rounded(),
-                         instructions: instructionCounts, highConfidenceShare: high.rounded(toPlaces: 2))
+                         instructions: instructionCounts, highConfidenceShare: high.rounded(toPlaces: 2),
+                         mode: setup.mode.rawValue, coverage: coverageFraction.rounded(toPlaces: 3),
+                         photos: evidence.filter { $0.jpeg != nil }.count)
+    }
+
+    /// The area coverage is measured against.
+    var targetPolygon: [Vec2] {
+        if setup.mode == .blueprintAssisted, let u = underlay, u.isAligned { return u.targetPolygon }
+        guard finishedWalls.count + live.walls.count >= 3 else { return [] }
+        return FloorOutlineBuilder.build(floor: floorSoFar).polygon
+    }
+
+    /// Rebuilds coverage from the current LiDAR mesh (about once a second) and picks the overlay points.
+    private func refreshCoverage() {
+        guard let s = arSession else { return }
+        let (samples, step) = MeshSampler.samplesWithStep(from: s, maxSamples: 60_000)
+        guard !samples.isEmpty else {
+            // Fallback without mesh: floor within 1.5 m of where the camera has been, plus RoomPlan's
+            // walls weighted by their confidence.
+            if let cam = camera {
+                var y = -1.5
+                while y <= 1.5 {
+                    var x = -1.5
+                    while x <= 1.5 {
+                        if x * x + y * y <= 2.25 { walkedGrid.add(cam.position + Vec2(x, y), weight: 3) }
+                        x += walkedGrid.cellM
+                    }
+                    y += walkedGrid.cellM
+                }
+            }
+            var g = walkedGrid
+            for w in finishedWalls + live.walls {
+                let weight: UInt16 = w.detectionConfidence == "high" ? 20 : (w.detectionConfidence == "medium" ? 8 : 2)
+                let n = max(1, Int(w.length / 0.1))
+                for k in 0...n { g.add(w.start + (w.end - w.start) * (Double(k) / Double(n)), weight: weight) }
+            }
+            coverage = g
+            overlayPoints = []
+            coverageFraction = g.fraction(inside: targetPolygon)
+            prompt = nextPrompt()
+            return
+        }
+        meshAvailable = true
+        var g = CoverageGrid()
+        let w = UInt16(min(step, 200))
+        for sm in samples where sm.cls != .ceiling { g.add(sm.p.plan, weight: w) }
+        let k = max(1, samples.count / 5000)
+        overlayPoints = stride(from: 0, to: samples.count, by: k).map { i in
+            let sm = samples[i]
+            return OverlayPoint(world: SIMD3<Float>(Float(sm.p.x), Float(sm.p.y), Float(sm.p.z)),
+                                quality: g.quality(at: sm.p.plan), cls: sm.cls)
+        }
+        coverage = g
+        coverageFraction = g.fraction(inside: targetPolygon)
+        prompt = nextPrompt()
+    }
+
+    /// Rotates through what still needs doing, most important first.
+    private func nextPrompt() -> String? {
+        var list: [String] = []
+        if setup.mode == .blueprintAssisted, underlay?.isAligned != true {
+            list.append("Align the blueprint: tap Align, pick a spot on the drawing, then aim at it and tap Mark. Twice.")
+        }
+        if coverageFraction < 0.85 {
+            list.append("\(Int(coverageFraction * 100))% covered. Walk the red and grey areas; hold the camera at chest height, pointing slightly down.")
+        }
+        if setup.focus.contains(.materials) || setup.focus.contains(.evidence) {
+            let missing = live.walls.filter { !photographed.contains(key(wall: $0.id)) }.count
+            if missing > 0 { list.append("Hold the camera on \(missing) more wall(s) for a second each: a photo is taken for its material.") }
+        }
+        if setup.focus.contains(.thickness), live.doors + live.openingCount > 0 {
+            list.append("Look straight through each door frame from both sides: the jamb depth gives the wall thickness.")
+        }
+        if setup.focus.contains(.obstacles), !live.objectShapes.isEmpty {
+            list.append("Walk around large objects so their real outline is captured, not just a box.")
+        }
+        guard !list.isEmpty else { return nil }
+        return list[(ticks / 24) % list.count]
+    }
+
+    private func key(wall id: String) -> String { "r\(finishedRooms)-\(id)" }
+    private func key(object id: String) -> String { "r\(finishedRooms)-\(id)" }
+
+    /// Takes a photo of the wall or object in front of the camera the first time it is in view.
+    private func autoEvidence() {
+        guard setup.focus.contains(.evidence) || setup.focus.contains(.materials),
+              evidence.count < maxAutoPhotos, let frame = arSession?.currentFrame, let cam = camera else { return }
+        guard case .normal = frame.camera.trackingState else { return }
+        if let i = EvidencePlanner.wallInView(position: cam.position, heading: cam.heading, walls: live.walls, maxRange: 4) {
+            let w = live.walls[i]
+            let k = key(wall: w.id)
+            if !photographed.contains(k), w.detectionConfidence != "low" {
+                photographed.insert(k)
+                capture(frame, cam: cam, objectType: "wall", objectId: k,
+                        detail: String(format: "Wall, %.1f m long", w.length), source: "auto")
+                return
+            }
+        }
+        if setup.focus.contains(.obstacles) || setup.focus.contains(.evidence),
+           let j = EvidencePlanner.objectInView(position: cam.position, heading: cam.heading, objects: live.objectShapes, maxRange: 3) {
+            let o = live.objectShapes[j]
+            let k = key(object: o.id)
+            if !photographed.contains(k) {
+                photographed.insert(k)
+                capture(frame, cam: cam, objectType: "obstacle", objectId: k, detail: o.category, source: "auto")
+            }
+        }
+    }
+
+    /// Shutter button: photo of whatever is in view, tied to the wall in front if there is one.
+    func captureManual() {
+        guard let frame = arSession?.currentFrame, let cam = camera else { return }
+        let wall = EvidencePlanner.wallInView(position: cam.position, heading: cam.heading, walls: live.walls, maxRange: 5)
+        capture(frame, cam: cam, objectType: wall == nil ? "floor" : "wall", objectId: wall.map { key(wall: live.walls[$0].id) },
+                detail: "Manual photo", source: "manual")
+    }
+
+    private func capture(_ frame: ARFrame, cam: CameraPose, objectType: String, objectId: String?, detail: String, source: String) {
+        let jpeg = Self.jpeg(frame)
+        let item = EvidenceItem(id: "ev\(evidence.count + 1)", kind: .photo, file: nil, objectType: objectType, objectId: objectId,
+                                at: Date(), cameraPosition: cam.position, cameraHeadingRad: cam.heading, detail: detail, source: source)
+        evidence.append((item, jpeg))
+        evidenceCount = evidence.count
+        lastCaptureNote = objectType == "floor" ? "Photo saved" : "Photo saved for this \(objectType == "obstacle" ? "object" : "wall")"
+    }
+
+    /// Camera image, upright for portrait, half size, as JPEG.
+    static func jpeg(_ frame: ARFrame) -> Data? {
+        let img = CIImage(cvPixelBuffer: frame.capturedImage).oriented(.right)
+        let small = img.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return ciContext.jpegRepresentation(of: small, colorSpace: cs,
+                                            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.7])
     }
 
     static func instructionId(_ i: RoomCaptureSession.Instruction) -> String {
@@ -138,8 +314,10 @@ final class ScanCoach: ObservableObject {
 extension LiveRoomSnapshot {
     static let empty = LiveRoomSnapshot(walls: [], openings: [], doors: 0, windows: 0, openingCount: 0, objects: 0, hasFloor: false)
 
-    init(walls: [Wall], openings: [LiveScanMap.Segment], doors: Int, windows: Int, openingCount: Int, objects: Int, hasFloor: Bool) {
+    init(walls: [Wall], openings: [LiveScanMap.Segment], doors: Int, windows: Int, openingCount: Int, objects: Int, hasFloor: Bool,
+         objectShapes: [Obstacle] = []) {
         self.walls = walls; self.openings = openings; self.doors = doors; self.windows = windows
         self.openingCount = openingCount; self.objects = objects; self.hasFloor = hasFloor
+        self.objectShapes = objectShapes
     }
 }

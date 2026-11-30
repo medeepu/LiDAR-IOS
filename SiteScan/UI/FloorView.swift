@@ -14,7 +14,9 @@ struct FloorView: View {
     @State private var editAP: AccessPoint?
     @State private var newPlanAP: AccessPoint?
     @State private var selectedId: String?
-    @State private var showDemoScan = false
+    @State private var showNewScan = false
+    @State private var demoRun: DemoRun?
+    @State private var showEvidence = false
     @State private var showFloorSettings = false
     @State private var showFullBlueprint = false
     @State private var showAllWalls = false
@@ -32,16 +34,10 @@ struct FloorView: View {
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                        if ScanSupport.isSupported {
-                            ActionTile(symbol: "camera.metering.matrix", title: floor.hasGeometry ? "Re-scan floor" : "Scan floor",
-                                       subtitle: "LiDAR, room by room", highlighted: !floor.hasGeometry) {
-                                if floor.hasGeometry { confirmRescan = true } else { startScan() }
-                            }
-                        } else {
-                            ActionTile(symbol: "play.circle.fill", title: "Simulate a scan",
-                                       subtitle: "Demo playback with real thickness pairing", highlighted: !floor.hasGeometry) {
-                                showDemoScan = true
-                            }
+                        ActionTile(symbol: ScanSupport.isSupported ? "camera.metering.matrix" : "play.circle.fill",
+                                   title: floor.hasGeometry ? "New scan" : (ScanSupport.isSupported ? "Scan floor" : "Simulate a scan"),
+                                   subtitle: "From scratch or over a blueprint", highlighted: !floor.hasGeometry) {
+                            if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
                         }
                         ActionTile(symbol: "arkit", title: "Mark in AR", subtitle: arSubtitle(floor),
                                    enabled: live.session(for: floorId) != nil) {
@@ -104,7 +100,7 @@ struct FloorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
                                 isPresented: $confirmRescan, titleVisibility: .visible) {
-                Button("Re-scan", role: .destructive) { startScan() }
+                Button("Re-scan", role: .destructive) { showNewScan = true }
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
@@ -117,7 +113,11 @@ struct FloorView: View {
             .fullScreenCover(isPresented: $showFullBlueprint) {
                 BlueprintScreen(projectId: projectId, initialFloorId: floorId)
             }
-            .sheet(isPresented: $showDemoScan) { DemoScanView(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showNewScan) {
+                NewScanSheet(projectId: projectId, floorId: floorId) { setup in startScan(setup) }
+            }
+            .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
+            .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
             .sheet(isPresented: $showFloorSettings) {
                 FloorSettingsView(projectId: projectId, floorId: floorId).presentationDetents([.medium])
             }
@@ -148,13 +148,14 @@ struct FloorView: View {
 
     private func blueprintCard(_ floor: Floor, _ project: SiteProject) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if floor.hasGeometry || !floor.accessPoints.isEmpty {
+            if floor.hasGeometry || !floor.accessPoints.isEmpty || floor.underlay?.isScaled == true {
                 BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
                                 showsMinimap: false,
                                 onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
                                 onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil,
-                                onExpand: { showFullBlueprint = true })
+                                onExpand: { showFullBlueprint = true },
+                                underlayImage: underlayImage)
                     .frame(height: 400)
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
@@ -223,12 +224,26 @@ struct FloorView: View {
                 }
                 Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.objects)) {
-                    InventoryRow(symbol: "cabinet", title: "Objects", value: "\(floor.obstacles.count)")
+                    InventoryRow(symbol: "cabinet", title: "Objects", value: "\(floor.obstacles.count)",
+                                 warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                Button { showEvidence = true } label: {
+                    InventoryRow(symbol: "camera.on.rectangle", title: "Scan evidence",
+                                 value: evidenceSummary(floor),
+                                 warning: floor.evidence == nil && floor.hasGeometry ? "No evidence from this scan" : nil)
                 }
             }
             .buttonStyle(TactileStyle(scale: 0.98))
             .softSurface(padding: 6)
         }
+    }
+
+    private func evidenceSummary(_ floor: Floor) -> String {
+        let ev = floor.evidence ?? []
+        let photos = ev.filter { $0.kind == .photo }.count
+        let cov = floor.scanStats?.coverage.map { " · \(Int(($0 * 100).rounded()))% covered" } ?? ""
+        return "\(photos) photos\(cov)"
     }
 
     private func statsCard(_ floor: Floor) -> some View {
@@ -288,8 +303,22 @@ struct FloorView: View {
         return "APs, materials, thickness"
     }
 
-    private func startScan() {
-        scanSession = live.start(projectId: projectId, floorId: floorId)
+    private func startScan(_ setup: ScanSetup) {
+        if ScanSupport.isSupported {
+            scanSession = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+        } else {
+            demoRun = DemoRun(setup: setup)
+        }
+    }
+
+    /// One simulated scan run (sheet item).
+    struct DemoRun: Identifiable {
+        let id = UUID()
+        var setup: ScanSetup
+    }
+
+    private var underlayImage: UIImage? {
+        BlueprintImporter.image(for: floor?.underlay, store: store, projectId: projectId)
     }
 
     private func addPlanAP(at p: Vec2, floor: Floor, project: SiteProject) {
@@ -378,7 +407,8 @@ struct BlueprintScreen: View {
             if let project, let floor = project.floors.first(where: { $0.id == floorId }) {
                 BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
                                 onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
-                                onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } })
+                                onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
+                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId))
                     .id(floor.id)   // refit when switching floors
                     .padding(.top, 70)
             }

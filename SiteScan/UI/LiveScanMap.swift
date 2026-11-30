@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Top-down live map for scanning: finished rooms in soft grey with the stitched outline,
 /// the room being scanned coloured by RoomPlan confidence (green high, amber medium, red low),
@@ -16,15 +17,45 @@ struct LiveScanMap: View {
     var openEnds: [Vec2] = []
     var outline: [Vec2] = []
     var camera: ScanCoach.CameraPose? = nil
+    /// LiDAR coverage cells (red, amber, green).
+    var coverage: CoverageGrid? = nil
+    /// Objects seen so far (RoomPlan boxes or traced outlines), already filtered.
+    var objects: [Obstacle] = []
+    /// Aligned blueprint drawn under everything.
+    var underlay: BlueprintUnderlay? = nil
+    var underlayImage: UIImage? = nil
 
     @State private var pulse = false
+
+    private var aligned: Bool { underlay?.isAligned == true && underlayImage != nil }
 
     var body: some View {
         GeometryReader { geo in
             let pts = (finished + live).flatMap { [$0.start, $0.end] } + (camera.map { [$0.position] } ?? []) + outline
+                + (aligned ? (underlay?.targetPolygon ?? []) : [])
             let fit = Fit(points: pts, size: geo.size)
             ZStack {
                 Canvas { ctx, _ in
+                    if aligned, let img = underlayImage, let u = underlay {
+                        drawUnderlay(&ctx, image: Image(uiImage: img), underlay: u, scale: fit.scale, offset: fit.offset, opacity: 0.5)
+                    }
+                    if let cov = coverage {
+                        let side = max(1, CGFloat(cov.cellM) * fit.scale)
+                        var paths: [CoverageGrid.Quality: Path] = [:]
+                        for cell in cov.cells() {
+                            let c = fit.pt(cell.center)
+                            paths[cell.quality, default: Path()].addRect(CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side))
+                        }
+                        for (q, p) in paths { ctx.fill(p, with: .color(Color(hex: CoverageGrid.hex(q)).opacity(0.35))) }
+                    }
+                    for o in objects where o.outline.count >= 3 {
+                        var p = Path()
+                        p.move(to: fit.pt(o.outline[0]))
+                        for q in o.outline.dropFirst() { p.addLine(to: fit.pt(q)) }
+                        p.closeSubpath()
+                        ctx.fill(p, with: .color(.white.opacity(0.12)))
+                        ctx.stroke(p, with: .color(.white.opacity(0.55)), lineWidth: 1)
+                    }
                     // Grid every metre
                     if let b = fit.bounds {
                         var grid = Path()

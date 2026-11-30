@@ -80,8 +80,8 @@ enum DXFExporter {
             let mid = (dim.a + dim.b) / 2 + (dim.b - dim.a).normalized.perpendicular * 0.15
             e.text("\(dim.label.isEmpty ? "" : dim.label + " ")\(String(format: "%.2f", dim.distance3dM)) m", at: mid, height: 0.15, layer: "DIMENSION")
         }
-        for o in floor.obstacles where o.polygon.count >= 3 {
-            e.polyline(o.polygon, layer: "OBSTACLE", closed: true)
+        for o in floor.obstacles where o.outline.count >= 3 {
+            e.polyline(o.outline, layer: "OBSTACLE", closed: true)
         }
         for ap in floor.accessPoints {
             e.circle(ap.position, radius: 0.2, layer: "AP")
