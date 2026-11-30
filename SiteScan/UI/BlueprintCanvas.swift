@@ -74,9 +74,18 @@ enum BlueprintRenderer {
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         var taken: [CGRect] = []
         if layers.dimensions && !compact { taken += drawDimensions(&ctx, floor: floor, vp: vp) }
-        if layers.aps { taken += apFootprints(&ctx, floor: floor, vp: vp, labels: layers.labels && !compact) }
-        if layers.labels && !compact { drawRoomLabels(&ctx, floor: floor, vp: vp, avoid: taken) }
-        if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact) }
+        var badges: [String: CGRect] = [:]
+        if layers.aps {
+            // AP dots and badges claim space first; badges move off dimension tags. The soft glow
+            // doesn't count, so room labels may sit under it.
+            taken += floor.accessPoints.map { apDotBox(vp.toView($0.position)) }
+            if layers.labels && !compact {
+                badges = layoutAPBadges(&ctx, floor: floor, vp: vp, avoid: taken)
+                taken += badges.values
+            }
+        }
+        if layers.labels && !compact { drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken) }
+        if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
     }
 
     static func polygonPath(_ pts: [Vec2], _ vp: BlueprintViewport) -> Path {
@@ -224,34 +233,48 @@ enum BlueprintRenderer {
         return boxes
     }
 
-    /// On-screen boxes covered by AP markers (glow + name pill), matching drawAPs.
-    static func apFootprints(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, labels: Bool) -> [CGRect] {
-        var boxes: [CGRect] = []
-        for ap in floor.accessPoints {
-            let c = vp.toView(ap.position)
-            boxes.append(CGRect(x: c.x - 16, y: c.y - 16, width: 32, height: 32))
-            if labels {
-                let sz = ctx.resolve(Text(ap.name).font(.system(size: 10, weight: .bold))).measure(in: CGSize(width: 200, height: 30))
-                boxes.append(CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6))
-            }
-        }
-        return boxes
+    static func apDotBox(_ c: CGPoint) -> CGRect { CGRect(x: c.x - 11, y: c.y - 11, width: 22, height: 22) }
+
+    static func apBadgeText(_ ctx: inout GraphicsContext, _ name: String) -> GraphicsContext.ResolvedText {
+        ctx.resolve(Text(name).font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
     }
 
-    /// Room name (and area) placed inside the room, clear of dimension tags, AP markers and other labels.
-    static func drawRoomLabels(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect] = []) {
+    /// Picks each AP's name-badge spot (below, above, right, left of the dot), the first that is clear.
+    static func layoutAPBadges(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect]) -> [String: CGRect] {
         var taken = avoid
+        var out: [String: CGRect] = [:]
+        for ap in floor.accessPoints {
+            let c = vp.toView(ap.position)
+            let sz = apBadgeText(&ctx, ap.name).measure(in: CGSize(width: 200, height: 30))
+            let pw = sz.width + 14, ph = sz.height + 6
+            let options = [
+                CGRect(x: c.x - pw / 2, y: c.y + 13, width: pw, height: ph),
+                CGRect(x: c.x - pw / 2, y: c.y - 13 - ph, width: pw, height: ph),
+                CGRect(x: c.x + 14, y: c.y - ph / 2, width: pw, height: ph),
+                CGRect(x: c.x - 14 - pw, y: c.y - ph / 2, width: pw, height: ph),
+            ]
+            let own = apDotBox(c)
+            let pick = options.first { o in !taken.contains { $0 != own && $0.intersects(o) } } ?? options[0]
+            out[ap.id] = pick
+            taken.append(pick)
+        }
+        return out
+    }
+
+    /// Room name and area. Tries inside the room (name + area, then name only), then a callout
+    /// outside the room with a leader line. A name is never dropped.
+    static func drawRoomLabels(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, vp: BlueprintViewport, avoid: [CGRect] = []) {
+        var taken = avoid
+        let canvas = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4)
         for r in floor.rooms where r.polygon.count >= 3 && !r.name.isEmpty {
             guard let b = Bounds2D(points: r.polygon) else { continue }
             let w = CGFloat(b.width) * vp.scale, h = CGFloat(b.height) * vp.scale
-            guard w > 64, h > 30 else { continue }
+            guard w > 20, h > 14 else { continue }
             let c = vp.toView(polygonCentroid(r.polygon))
-            let roomRect = CGRect(x: c.x, y: c.y, width: 0, height: 0)
-                .union(CGRect(origin: vp.toView(b.min), size: .zero))
-                .union(CGRect(origin: vp.toView(b.max), size: .zero))
-                .insetBy(dx: 4, dy: 4)
-            // Fit the label inside the room: one line, else two lines, else a smaller font, else skip.
-            let avail = w - 12
+            let p0 = vp.toView(b.min), p1 = vp.toView(b.max)
+            let roomBox = CGRect(x: min(p0.x, p1.x), y: min(p0.y, p1.y), width: abs(p1.x - p0.x), height: abs(p1.y - p0.y))
+            let inner = roomBox.insetBy(dx: 4, dy: 4)
+
             let upper = r.name.uppercased()
             let words = upper.split(separator: " ")
             let twoLines: String? = words.count > 1
@@ -260,56 +283,98 @@ enum BlueprintRenderer {
             func label(_ s: String, _ size: CGFloat) -> GraphicsContext.ResolvedText {
                 ctx.resolve(Text(s).font(.system(size: size, weight: .bold)).tracking(size * 0.1).foregroundColor(Theme.textDim))
             }
-            var candidates: [(String, CGFloat)] = [(upper, 10)]
-            if let t = twoLines { candidates.append((t, 10)) }
-            candidates.append((twoLines ?? upper, 8))
+            var fonts: [(String, CGFloat)] = [(upper, 10)]
+            if let t = twoLines { fonts.append((t, 10)) }
+            fonts.append((upper, 8))
+            if let t = twoLines { fonts.append((t, 8)) }
             let area = ctx.resolve(Text(String(format: "%.1f m²", abs(polygonArea(r.polygon))))
                 .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
             let areaSz = area.measure(in: CGSize(width: 300, height: 40))
 
-            // Candidate centres: the centroid first, then shifts across the room, nearest first.
-            let fx: [CGFloat] = [0, -0.18, 0.18, -0.32, 0.32]
-            let fy: [CGFloat] = [0, -0.2, 0.2, -0.34, 0.34]
+            func blockSize(_ sz: CGSize, _ withArea: Bool) -> CGSize {
+                CGSize(width: max(sz.width, withArea ? areaSz.width : 0) + 6,
+                       height: sz.height + (withArea ? areaSz.height + 2 : 0) + 4)
+            }
+            func clear(_ box: CGRect) -> Bool { !taken.contains { $0.intersects(box) } }
+
+            // Inside spots: centroid first, then shifts across the room, nearest first.
             var spots: [CGPoint] = []
-            for x in fx { for y in fy { spots.append(CGPoint(x: c.x + x * w, y: c.y + y * h)) } }
+            for fx in [0, -0.15, 0.15, -0.3, 0.3] as [CGFloat] {
+                for fy in [0, -0.15, 0.15, -0.3, 0.3] as [CGFloat] { spots.append(CGPoint(x: c.x + fx * w, y: c.y + fy * h)) }
+            }
             spots.sort { hypot($0.x - c.x, $0.y - c.y) < hypot($1.x - c.x, $1.y - c.y) }
 
-            var placed: (GraphicsContext.ResolvedText, CGSize, CGPoint, Bool)?
-            search: for (s, size) in candidates {
-                let resolved = label(s, size)
-                let sz = resolved.measure(in: CGSize(width: 1000, height: 100))
-                guard sz.width <= avail, sz.height <= h - 10 else { continue }
-                for withArea in [true, false] {
-                    if withArea && h <= sz.height + 30 { continue }
-                    let bw = max(sz.width, withArea ? areaSz.width : 0) + 6
-                    let bh = sz.height + (withArea ? areaSz.height + 4 : 0) + 4
+            var placed: (GraphicsContext.ResolvedText, CGSize, CGRect, Bool)?
+            inside: for withArea in [true, false] {
+                for (s, fs) in fonts {
+                    let t = label(s, fs)
+                    let sz = t.measure(in: CGSize(width: 1000, height: 100))
+                    let bs = blockSize(sz, withArea)
+                    guard bs.width <= inner.width, bs.height <= inner.height else { continue }
                     for p in spots {
-                        let box = CGRect(x: p.x - bw / 2, y: p.y - bh / 2, width: bw, height: bh)
-                        guard roomRect.contains(box), pointInPolygon(vp.toPlan(p), r.polygon),
-                              !taken.contains(where: { $0.intersects(box) }) else { continue }
-                        placed = (resolved, sz, p, withArea)
-                        taken.append(box)
-                        break search
+                        let box = CGRect(x: p.x - bs.width / 2, y: p.y - bs.height / 2, width: bs.width, height: bs.height)
+                        guard inner.contains(box), pointInPolygon(vp.toPlan(p), r.polygon), clear(box) else { continue }
+                        placed = (t, sz, box, withArea); break inside
                     }
                 }
             }
-            guard let (resolved, sz, p, withArea) = placed else { continue }
-            let block = sz.height + (withArea ? areaSz.height + 4 : 0)
-            let nameY = p.y - block / 2 + sz.height / 2
-            ctx.draw(resolved, at: CGPoint(x: p.x, y: nameY), anchor: .center)
+
+            var callout = false
+            if placed == nil {
+                // Callout outside the room: name over area on a dark tag, leader line to the room centre.
+                let t = label(upper, 10)
+                let sz = t.measure(in: CGSize(width: 1000, height: 100))
+                let bs = blockSize(sz, true)
+                let g: CGFloat = 14
+                let centres = [
+                    CGPoint(x: roomBox.midX, y: roomBox.minY - g - bs.height / 2),
+                    CGPoint(x: roomBox.midX, y: roomBox.maxY + g + bs.height / 2),
+                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.midY),
+                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.midY),
+                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.minY - g - bs.height / 2),
+                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.minY - g - bs.height / 2),
+                    CGPoint(x: roomBox.maxX + g + bs.width / 2, y: roomBox.maxY + g + bs.height / 2),
+                    CGPoint(x: roomBox.minX - g - bs.width / 2, y: roomBox.maxY + g + bs.height / 2),
+                ]
+                let boxes = centres.map { CGRect(x: $0.x - bs.width / 2, y: $0.y - bs.height / 2, width: bs.width, height: bs.height) }
+                if let box = boxes.first(where: { canvas.contains($0) && clear($0) }) ?? boxes.first(where: { canvas.contains($0) }) {
+                    placed = (t, sz, box, true); callout = true
+                } else {
+                    // Last resort: smallest name at the centroid, even if it touches something.
+                    let t8 = label(twoLines ?? upper, 8)
+                    let s8 = t8.measure(in: CGSize(width: 1000, height: 100))
+                    let bs8 = blockSize(s8, false)
+                    placed = (t8, s8, CGRect(x: c.x - bs8.width / 2, y: c.y - bs8.height / 2, width: bs8.width, height: bs8.height), false)
+                }
+            }
+
+            guard let (t, sz, box, withArea) = placed else { continue }
+            taken.append(box)
+            if callout {
+                // Leader from the tag edge nearest the room to the room centre.
+                let from = CGPoint(x: min(max(c.x, box.minX), box.maxX), y: min(max(c.y, box.minY), box.maxY))
+                var leader = Path(); leader.move(to: from); leader.addLine(to: c)
+                ctx.stroke(leader, with: .color(Theme.textFaint), lineWidth: 0.8)
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2, y: c.y - 2, width: 4, height: 4)), with: .color(Theme.textDim))
+                ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(paper.opacity(0.92)))
+                ctx.stroke(Path(roundedRect: box, cornerRadius: 4), with: .color(Theme.textFaint.opacity(0.6)), lineWidth: 0.6)
+            }
+            let nameY = box.minY + 2 + sz.height / 2
+            ctx.draw(t, at: CGPoint(x: box.midX, y: nameY), anchor: .center)
             if withArea {
-                ctx.draw(area, at: CGPoint(x: p.x, y: nameY + sz.height / 2 + 4 + areaSz.height / 2), anchor: .center)
+                ctx.draw(area, at: CGPoint(x: box.midX, y: nameY + sz.height / 2 + 2 + areaSz.height / 2), anchor: .center)
             }
         }
     }
 
-    static func drawAPs(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) {
+    static func drawAPs(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool,
+                        badges: [String: CGRect] = [:]) {
         for ap in floor.accessPoints {
             let c = vp.toView(ap.position)
             let selected = ap.id == selectedId
             let glow: CGFloat = selected ? 22 : 16
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
-                     with: .radialGradient(Gradient(colors: [Theme.ap.opacity(0.45), Theme.ap.opacity(0)]),
+                     with: .radialGradient(Gradient(colors: [Theme.ap.opacity(0.3), Theme.ap.opacity(0)]),
                                            center: c, startRadius: 0, endRadius: glow))
             let r: CGFloat = selected ? 8 : 6
             let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
@@ -317,9 +382,9 @@ enum BlueprintRenderer {
             ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(selected ? Theme.accent : Theme.ap.opacity(0.6)),
                        lineWidth: selected ? 2 : 1.2)
             if labels {
-                let t = ctx.resolve(Text(ap.name).font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
+                let t = apBadgeText(&ctx, ap.name)
                 let sz = t.measure(in: CGSize(width: 200, height: 30))
-                let pill = CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6)
+                let pill = badges[ap.id] ?? CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6)
                 ctx.fill(Path(roundedRect: pill, cornerRadius: pill.height / 2), with: .color(Theme.ap))
                 ctx.draw(t, at: CGPoint(x: pill.midX, y: pill.midY), anchor: .center)
             }
