@@ -72,8 +72,10 @@ enum BlueprintRenderer {
         }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
-        if layers.dimensions && !compact { drawDimensions(&ctx, floor: floor, vp: vp) }
-        if layers.labels && !compact { drawRoomLabels(&ctx, floor: floor, vp: vp) }
+        var taken: [CGRect] = []
+        if layers.dimensions && !compact { taken += drawDimensions(&ctx, floor: floor, vp: vp) }
+        if layers.aps { taken += apFootprints(&ctx, floor: floor, vp: vp, labels: layers.labels && !compact) }
+        if layers.labels && !compact { drawRoomLabels(&ctx, floor: floor, vp: vp, avoid: taken) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact) }
     }
 
@@ -177,7 +179,10 @@ enum BlueprintRenderer {
         }
     }
 
-    static func drawDimensions(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) {
+    /// Draws wall-length tags and returns their on-screen boxes, so room labels can avoid them.
+    @discardableResult
+    static func drawDimensions(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) -> [CGRect] {
+        var boxes: [CGRect] = []
         let centre = polygonCentroid(floor.walls.flatMap { [$0.start, $0.end] })
         for w in floor.walls {
             let screenLen = CGFloat(w.length) * vp.scale
@@ -211,15 +216,40 @@ enum BlueprintRenderer {
             let bgRect = CGRect(x: -sz.width / 2 - 4, y: -sz.height / 2 - 1, width: sz.width + 8, height: sz.height + 2)
             layer.fill(Path(roundedRect: bgRect, cornerRadius: 4), with: .color(paper))
             layer.draw(resolved, at: .zero, anchor: .center)
+            // Axis-aligned box around the rotated tag.
+            let cs = abs(CGFloat(cos(angle))), sn = abs(CGFloat(sin(angle)))
+            let bw = bgRect.width * cs + bgRect.height * sn, bh = bgRect.width * sn + bgRect.height * cs
+            boxes.append(CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh))
         }
+        return boxes
     }
 
-    static func drawRoomLabels(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) {
+    /// On-screen boxes covered by AP markers (glow + name pill), matching drawAPs.
+    static func apFootprints(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, labels: Bool) -> [CGRect] {
+        var boxes: [CGRect] = []
+        for ap in floor.accessPoints {
+            let c = vp.toView(ap.position)
+            boxes.append(CGRect(x: c.x - 16, y: c.y - 16, width: 32, height: 32))
+            if labels {
+                let sz = ctx.resolve(Text(ap.name).font(.system(size: 10, weight: .bold))).measure(in: CGSize(width: 200, height: 30))
+                boxes.append(CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6))
+            }
+        }
+        return boxes
+    }
+
+    /// Room name (and area) placed inside the room, clear of dimension tags, AP markers and other labels.
+    static func drawRoomLabels(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect] = []) {
+        var taken = avoid
         for r in floor.rooms where r.polygon.count >= 3 && !r.name.isEmpty {
             guard let b = Bounds2D(points: r.polygon) else { continue }
             let w = CGFloat(b.width) * vp.scale, h = CGFloat(b.height) * vp.scale
             guard w > 64, h > 30 else { continue }
             let c = vp.toView(polygonCentroid(r.polygon))
+            let roomRect = CGRect(x: c.x, y: c.y, width: 0, height: 0)
+                .union(CGRect(origin: vp.toView(b.min), size: .zero))
+                .union(CGRect(origin: vp.toView(b.max), size: .zero))
+                .insetBy(dx: 4, dy: 4)
             // Fit the label inside the room: one line, else two lines, else a smaller font, else skip.
             let avail = w - 12
             let upper = r.name.uppercased()
@@ -233,20 +263,42 @@ enum BlueprintRenderer {
             var candidates: [(String, CGFloat)] = [(upper, 10)]
             if let t = twoLines { candidates.append((t, 10)) }
             candidates.append((twoLines ?? upper, 8))
-            var chosen: (GraphicsContext.ResolvedText, CGSize)?
-            for (s, size) in candidates {
+            let area = ctx.resolve(Text(String(format: "%.1f m²", abs(polygonArea(r.polygon))))
+                .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
+            let areaSz = area.measure(in: CGSize(width: 300, height: 40))
+
+            // Candidate centres: the centroid first, then shifts across the room, nearest first.
+            let fx: [CGFloat] = [0, -0.18, 0.18, -0.32, 0.32]
+            let fy: [CGFloat] = [0, -0.2, 0.2, -0.34, 0.34]
+            var spots: [CGPoint] = []
+            for x in fx { for y in fy { spots.append(CGPoint(x: c.x + x * w, y: c.y + y * h)) } }
+            spots.sort { hypot($0.x - c.x, $0.y - c.y) < hypot($1.x - c.x, $1.y - c.y) }
+
+            var placed: (GraphicsContext.ResolvedText, CGSize, CGPoint, Bool)?
+            search: for (s, size) in candidates {
                 let resolved = label(s, size)
                 let sz = resolved.measure(in: CGSize(width: 1000, height: 100))
-                if sz.width <= avail && sz.height <= h - 10 { chosen = (resolved, sz); break }
+                guard sz.width <= avail, sz.height <= h - 10 else { continue }
+                for withArea in [true, false] {
+                    if withArea && h <= sz.height + 30 { continue }
+                    let bw = max(sz.width, withArea ? areaSz.width : 0) + 6
+                    let bh = sz.height + (withArea ? areaSz.height + 4 : 0) + 4
+                    for p in spots {
+                        let box = CGRect(x: p.x - bw / 2, y: p.y - bh / 2, width: bw, height: bh)
+                        guard roomRect.contains(box), pointInPolygon(vp.toPlan(p), r.polygon),
+                              !taken.contains(where: { $0.intersects(box) }) else { continue }
+                        placed = (resolved, sz, p, withArea)
+                        taken.append(box)
+                        break search
+                    }
+                }
             }
-            guard let (resolved, sz) = chosen else { continue }
-            let showArea = h > sz.height + 30
-            let nameY = showArea ? c.y - 7 : c.y
-            ctx.draw(resolved, at: CGPoint(x: c.x, y: nameY), anchor: .center)
-            if showArea {
-                let area = abs(polygonArea(r.polygon))
-                ctx.draw(Text(String(format: "%.1f m²", area)).font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundColor(Theme.textFaint), at: CGPoint(x: c.x, y: nameY + sz.height / 2 + 8), anchor: .center)
+            guard let (resolved, sz, p, withArea) = placed else { continue }
+            let block = sz.height + (withArea ? areaSz.height + 4 : 0)
+            let nameY = p.y - block / 2 + sz.height / 2
+            ctx.draw(resolved, at: CGPoint(x: p.x, y: nameY), anchor: .center)
+            if withArea {
+                ctx.draw(area, at: CGPoint(x: p.x, y: nameY + sz.height / 2 + 4 + areaSz.height / 2), anchor: .center)
             }
         }
     }
