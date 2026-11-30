@@ -57,6 +57,7 @@ struct ExportView: View {
                     }
                 }
             }
+            .themedForm()
             .navigationTitle("Export")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -76,4 +77,11 @@ struct ExportView: View {
         if p.floors.allSatisfy({ !$0.hasGeometry }) { out.append("No floor has been scanned yet.") }
         return out
     }
+}
+
+#Preview("Export") {
+    let store = ProjectStore.preview
+    return ExportView(projectId: store.projects[0].id)
+        .environmentObject(store)
+        .preferredColorScheme(.dark)
 }

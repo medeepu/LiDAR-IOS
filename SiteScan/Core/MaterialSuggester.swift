@@ -109,8 +109,11 @@ enum MaterialSuggester {
     /// Material guess for a RoomPlan object category. GUESS: appliances are mostly metal.
     static func obstacleMaterial(forCategory category: String) -> String {
         switch category.lowercased() {
-        case "refrigerator", "stove", "oven", "dishwasher", "washerdryer", "television", "server_rack", "metal_cabinet":
+        case "server_rack": return "server_rack"
+        case "refrigerator": return "refrigerator"
+        case "stove", "oven", "dishwasher", "washerdryer", "television", "metal_cabinet":
             return "metal_furniture"
+        case "bookshelf", "storage": return "bookshelf"
         default:
             return "furniture_light"
         }

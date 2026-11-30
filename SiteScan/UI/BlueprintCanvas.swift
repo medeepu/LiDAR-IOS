@@ -1,0 +1,513 @@
+import SwiftUI
+
+// Interactive vector blueprint. Everything is drawn from the floor model in metres on
+// every frame, so it stays crisp at any zoom. Pinch zooms around your fingers, drag pans
+// with a little inertia, double-tap zooms in, and there's a fit button and a minimap.
+
+struct BlueprintLayers: Equatable {
+    var grid = true
+    var rooms = true
+    var walls = true
+    var openings = true
+    var obstacles = true
+    var aps = true
+    var dimensions = true
+    var labels = true
+    var rings = false
+    var legend = false
+}
+
+/// Plan metres <-> view points. view.x = offset.x + x * scale; view.y = offset.y - y * scale.
+struct BlueprintViewport: Equatable {
+    var scale: CGFloat = 30          // points per metre
+    var offset: CGPoint = .zero
+
+    func toView(_ p: Vec2) -> CGPoint { CGPoint(x: offset.x + CGFloat(p.x) * scale, y: offset.y - CGFloat(p.y) * scale) }
+    func toPlan(_ v: CGPoint) -> Vec2 { Vec2(Double((v.x - offset.x) / scale), Double((offset.y - v.y) / scale)) }
+
+    static func fit(_ b: Bounds2D, in size: CGSize, padding: CGFloat = 28) -> BlueprintViewport {
+        let w = max(b.width, 1), h = max(b.height, 1)
+        let s = min((size.width - padding * 2) / CGFloat(w), (size.height - padding * 2) / CGFloat(h))
+        let scale = max(2, s)
+        let cx = CGFloat(b.min.x + b.width / 2), cy = CGFloat(b.min.y + b.height / 2)
+        return BlueprintViewport(scale: scale, offset: CGPoint(x: size.width / 2 - cx * scale, y: size.height / 2 + cy * scale))
+    }
+}
+
+// MARK: Renderer
+
+enum BlueprintRenderer {
+    static let paper = Color(hex: "#0C0D10")
+
+    static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
+                     vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false) {
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
+        if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
+
+        if layers.rooms {
+            for r in floor.rooms where r.polygon.count >= 3 {
+                let path = polygonPath(r.polygon, vp)
+                ctx.fill(path, with: .color(.white.opacity(0.035)))
+            }
+        }
+        if layers.rings {
+            for ap in floor.accessPoints {
+                let c = vp.toView(ap.position)
+                for (i, m) in [5.0, 10.0, 15.0].enumerated() {
+                    let r = CGFloat(m) * vp.scale
+                    let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(Theme.ap.opacity(0.22 - Double(i) * 0.06)),
+                               style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
+                }
+            }
+        }
+        if layers.obstacles {
+            for o in floor.obstacles where o.polygon.count >= 3 {
+                let m = library.material(o.materialId)
+                let path = polygonPath(o.polygon, vp)
+                ctx.fill(path, with: .color(Color(hex: m.colorHex).opacity(0.22)))
+                ctx.stroke(path, with: .color(Color(hex: m.colorHex).opacity(0.7)), lineWidth: 1)
+                if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
+            }
+        }
+        if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
+        if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
+        if layers.dimensions && !compact { drawDimensions(&ctx, floor: floor, vp: vp) }
+        if layers.labels && !compact { drawRoomLabels(&ctx, floor: floor, vp: vp) }
+        if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact) }
+    }
+
+    static func polygonPath(_ pts: [Vec2], _ vp: BlueprintViewport) -> Path {
+        var p = Path()
+        p.move(to: vp.toView(pts[0]))
+        for q in pts.dropFirst() { p.addLine(to: vp.toView(q)) }
+        p.closeSubpath()
+        return p
+    }
+
+    static func drawGrid(_ ctx: inout GraphicsContext, size: CGSize, vp: BlueprintViewport) {
+        let minor: Double = vp.scale >= 22 ? 1 : (vp.scale >= 6 ? 5 : 10)
+        let major = minor * 5
+        let tl = vp.toPlan(.zero), br = vp.toPlan(CGPoint(x: size.width, y: size.height))
+        var minorPath = Path(), majorPath = Path()
+        var x = floor(tl.x / minor) * minor
+        while x <= br.x {
+            let vx = vp.toView(Vec2(x, 0)).x
+            let isMajor = abs(x.truncatingRemainder(dividingBy: major)) < 1e-6
+            var path = isMajor ? majorPath : minorPath
+            path.move(to: CGPoint(x: vx, y: 0)); path.addLine(to: CGPoint(x: vx, y: size.height))
+            if isMajor { majorPath = path } else { minorPath = path }
+            x += minor
+        }
+        var y = floor(br.y / minor) * minor
+        while y <= tl.y {
+            let vy = vp.toView(Vec2(0, y)).y
+            let isMajor = abs(y.truncatingRemainder(dividingBy: major)) < 1e-6
+            var path = isMajor ? majorPath : minorPath
+            path.move(to: CGPoint(x: 0, y: vy)); path.addLine(to: CGPoint(x: size.width, y: vy))
+            if isMajor { majorPath = path } else { minorPath = path }
+            y += minor
+        }
+        ctx.stroke(minorPath, with: .color(.white.opacity(0.035)), lineWidth: 0.5)
+        ctx.stroke(majorPath, with: .color(.white.opacity(0.075)), lineWidth: 0.8)
+    }
+
+    static func drawWalls(_ ctx: inout GraphicsContext, floor: Floor, library: MaterialLibrary, vp: BlueprintViewport, selectedId: String?) {
+        // Selection glow first, underneath.
+        if let sel = floor.walls.first(where: { $0.id == selectedId }) {
+            var p = Path(); p.move(to: vp.toView(sel.start)); p.addLine(to: vp.toView(sel.end))
+            let w = max(2, CGFloat(sel.thicknessM) * vp.scale) + 10
+            ctx.stroke(p, with: .color(Theme.accent.opacity(0.28)), style: StrokeStyle(lineWidth: w, lineCap: .round))
+        }
+        for w in floor.walls {
+            let m = library.material(w.materialId)
+            var p = Path(); p.move(to: vp.toView(w.start)); p.addLine(to: vp.toView(w.end))
+            let width = max(1.8, CGFloat(w.thicknessM) * vp.scale)
+            let color = w.id == selectedId ? Theme.accent : Color(hex: m.colorHex)
+            ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .square))
+            if w.materialSource != .confirmed {
+                // Unconfirmed material: a dashed centre line.
+                ctx.stroke(p, with: .color(paper.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: max(0.8, min(2, width * 0.3)), dash: [4, 4]))
+            }
+        }
+    }
+
+    static func drawOpenings(_ ctx: inout GraphicsContext, floor: Floor, library: MaterialLibrary, vp: BlueprintViewport, selectedId: String?) {
+        for o in floor.openings {
+            guard let w = floor.wall(o.wallId) else { continue }
+            let d = w.segment.direction
+            let n = d.perpendicular
+            let c = w.start + d * o.offsetM
+            let a = c - d * (o.widthM / 2), b = c + d * (o.widthM / 2)
+            let thick = max(1.8, CGFloat(w.thicknessM) * vp.scale)
+            let color = o.id == selectedId ? Theme.accent : Color(hex: library.material(o.materialId).colorHex)
+
+            // Cut the wall.
+            var cut = Path(); cut.move(to: vp.toView(a)); cut.addLine(to: vp.toView(b))
+            ctx.stroke(cut, with: .color(paper), style: StrokeStyle(lineWidth: thick + 1.5, lineCap: .butt))
+
+            switch o.kind {
+            case .door:
+                let leafEnd = a + n * o.widthM
+                var leaf = Path(); leaf.move(to: vp.toView(a)); leaf.addLine(to: vp.toView(leafEnd))
+                ctx.stroke(leaf, with: .color(color.opacity(0.95)), lineWidth: 1.6)
+                // Swing arc from the open leaf back to the far jamb.
+                var arc = Path()
+                let steps = 16
+                for i in 0...steps {
+                    let t = Double(i) / Double(steps) * Double.pi / 2
+                    let p = a + (n * cos(t) + d * sin(t)) * o.widthM
+                    if i == 0 { arc.move(to: vp.toView(p)) } else { arc.addLine(to: vp.toView(p)) }
+                }
+                ctx.stroke(arc, with: .color(color.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            case .window:
+                let off = n * (w.thicknessM / 2)
+                for s in [-1.0, 0.0, 1.0] {
+                    var p = Path(); p.move(to: vp.toView(a + off * s)); p.addLine(to: vp.toView(b + off * s))
+                    ctx.stroke(p, with: .color(color.opacity(s == 0 ? 0.6 : 1)), lineWidth: s == 0 ? 0.8 : 1.4)
+                }
+            case .opening:
+                let off = n * (w.thicknessM / 2 + 0.05)
+                for e in [a, b] {
+                    var p = Path(); p.move(to: vp.toView(e - off)); p.addLine(to: vp.toView(e + off))
+                    ctx.stroke(p, with: .color(Theme.textDim), lineWidth: 1.2)
+                }
+            }
+        }
+    }
+
+    static func drawDimensions(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) {
+        let centre = polygonCentroid(floor.walls.flatMap { [$0.start, $0.end] })
+        for w in floor.walls {
+            let screenLen = CGFloat(w.length) * vp.scale
+            guard screenLen > 74 else { continue }
+            let d = w.segment.direction
+            var n = d.perpendicular
+            // Put the dimension on the side facing away from the floor's centre.
+            if (w.segment.midpoint - centre).dot(n) < 0 { n = n * -1 }
+            let gap = (w.thicknessM / 2) + Double(14 / vp.scale)
+            let a = w.start + n * gap, b = w.end + n * gap
+            let va = vp.toView(a), vb = vp.toView(b)
+
+            var line = Path(); line.move(to: va); line.addLine(to: vb)
+            let tick = n * Double(4 / vp.scale)
+            for e in [a, b] {
+                line.move(to: vp.toView(e - tick)); line.addLine(to: vp.toView(e + tick))
+            }
+            ctx.stroke(line, with: .color(Theme.accent.opacity(0.45)), lineWidth: 0.8)
+
+            var angle = atan2(Double(vb.y - va.y), Double(vb.x - va.x))
+            if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
+            let mid = CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2)
+            let label = Text(String(format: "%.2f m", w.length))
+                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundColor(Theme.accent)
+            var layer = ctx
+            layer.translateBy(x: mid.x, y: mid.y)
+            layer.rotate(by: .radians(angle))
+            let resolved = layer.resolve(label)
+            let sz = resolved.measure(in: CGSize(width: 200, height: 40))
+            let bgRect = CGRect(x: -sz.width / 2 - 4, y: -sz.height / 2 - 1, width: sz.width + 8, height: sz.height + 2)
+            layer.fill(Path(roundedRect: bgRect, cornerRadius: 4), with: .color(paper))
+            layer.draw(resolved, at: .zero, anchor: .center)
+        }
+    }
+
+    static func drawRoomLabels(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport) {
+        for r in floor.rooms where r.polygon.count >= 3 && !r.name.isEmpty {
+            guard let b = Bounds2D(points: r.polygon) else { continue }
+            let w = CGFloat(b.width) * vp.scale, h = CGFloat(b.height) * vp.scale
+            guard w > 64, h > 30 else { continue }
+            let c = vp.toView(polygonCentroid(r.polygon))
+            let name = Text(r.name.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.2)
+                .foregroundColor(Theme.textDim)
+            ctx.draw(name, at: CGPoint(x: c.x, y: c.y - 6), anchor: .center)
+            if h > 46 {
+                let area = abs(polygonArea(r.polygon))
+                ctx.draw(Text(String(format: "%.1f m²", area)).font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundColor(Theme.textFaint), at: CGPoint(x: c.x, y: c.y + 8), anchor: .center)
+            }
+        }
+    }
+
+    static func drawAPs(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) {
+        for ap in floor.accessPoints {
+            let c = vp.toView(ap.position)
+            let selected = ap.id == selectedId
+            let glow: CGFloat = selected ? 22 : 16
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
+                     with: .radialGradient(Gradient(colors: [Theme.ap.opacity(0.45), Theme.ap.opacity(0)]),
+                                           center: c, startRadius: 0, endRadius: glow))
+            let r: CGFloat = selected ? 8 : 6
+            let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+            ctx.fill(Path(ellipseIn: rect), with: .color(Theme.ap))
+            ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(selected ? Theme.accent : Theme.ap.opacity(0.6)),
+                       lineWidth: selected ? 2 : 1.2)
+            if labels {
+                let t = ctx.resolve(Text(ap.name).font(.system(size: 10, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
+                let sz = t.measure(in: CGSize(width: 200, height: 30))
+                let pill = CGRect(x: c.x - sz.width / 2 - 7, y: c.y + 13, width: sz.width + 14, height: sz.height + 6)
+                ctx.fill(Path(roundedRect: pill, cornerRadius: pill.height / 2), with: .color(Theme.ap))
+                ctx.draw(t, at: CGPoint(x: pill.midX, y: pill.midY), anchor: .center)
+            }
+        }
+    }
+}
+
+// MARK: Interactive canvas
+
+struct BlueprintCanvas: View {
+    let floor: Floor
+    let library: MaterialLibrary
+    var selectedId: String? = nil
+    @Binding var layers: BlueprintLayers
+    var showsControls = true
+    var showsMinimap = true
+    var onTapWall: (String) -> Void = { _ in }
+    var onTapAP: (String) -> Void = { _ in }
+    var onTapEmpty: ((Vec2) -> Void)? = nil
+    var onExpand: (() -> Void)? = nil
+
+    @State private var vp = BlueprintViewport()
+    @State private var size: CGSize = .zero
+    @State private var fitted = false
+    @State private var pinchStart: BlueprintViewport?
+    @State private var dragStart: CGPoint?
+
+    private var bounds: Bounds2D {
+        Bounds2D(points: floor.allPoints) ?? Bounds2D(points: [Vec2(0, 0), Vec2(10, 8)])!
+    }
+
+    private var fitViewport: BlueprintViewport { BlueprintViewport.fit(bounds, in: size) }
+
+    var body: some View {
+        GeometryReader { geo in
+            Canvas { ctx, sz in
+                BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
+                                       layers: layers, selectedId: selectedId)
+            }
+            .contentShape(Rectangle())
+            .gesture(SimultaneousGesture(magnify, pan))
+            .gesture(taps)
+            .onAppear { size = geo.size; fitIfNeeded(force: true) }
+            .onChange(of: geo.size) { _, s in size = s; fitIfNeeded(force: !fitted) }
+            .overlay(alignment: .topTrailing) { if showsControls { controls } }
+            .overlay(alignment: .bottomLeading) { if showsControls { scaleBar } }
+            .overlay(alignment: .bottomTrailing) { if showsMinimap && showsControls && size.width > 260 { minimap.padding(12) } }
+            .overlay(alignment: .topLeading) { if layers.legend { legend.padding(12) } }
+        }
+        .background(BlueprintRenderer.paper)
+    }
+
+    // MARK: Gestures
+
+    private var magnify: some Gesture {
+        MagnifyGesture()
+            .onChanged { v in
+                if pinchStart == nil { pinchStart = vp }
+                guard let base = pinchStart else { return }
+                let newScale = clampScale(base.scale * v.magnification)
+                let anchor = v.startLocation
+                let p = base.toPlan(anchor)
+                vp.scale = newScale
+                vp.offset = CGPoint(x: anchor.x - CGFloat(p.x) * newScale, y: anchor.y + CGFloat(p.y) * newScale)
+                fitted = true
+            }
+            .onEnded { _ in pinchStart = nil; Haptics.select() }
+    }
+
+    private var pan: some Gesture {
+        DragGesture(minimumDistance: 3)
+            .onChanged { v in
+                if dragStart == nil { dragStart = vp.offset }
+                guard let s = dragStart else { return }
+                vp.offset = CGPoint(x: s.x + v.translation.width, y: s.y + v.translation.height)
+            }
+            .onEnded { v in
+                dragStart = nil
+                // A little inertia from the predicted end of the drag.
+                let dx = (v.predictedEndTranslation.width - v.translation.width) * 0.35
+                let dy = (v.predictedEndTranslation.height - v.translation.height) * 0.35
+                withAnimation(.interpolatingSpring(stiffness: 120, damping: 20)) {
+                    vp.offset = CGPoint(x: vp.offset.x + dx, y: vp.offset.y + dy)
+                }
+            }
+    }
+
+    private var taps: some Gesture {
+        ExclusiveGesture(SpatialTapGesture(count: 2), SpatialTapGesture(count: 1))
+            .onEnded { value in
+                switch value {
+                case .first(let e): zoom(by: 2, at: e.location)
+                case .second(let e): handleTap(at: e.location)
+                }
+            }
+    }
+
+    private func clampScale(_ s: CGFloat) -> CGFloat {
+        let fit = fitViewport.scale
+        return min(max(s, fit * 0.5), 400)
+    }
+
+    private func zoom(by factor: CGFloat, at anchor: CGPoint) {
+        let p = vp.toPlan(anchor)
+        let newScale = clampScale(vp.scale * factor)
+        Haptics.tap()
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            vp.scale = newScale
+            vp.offset = CGPoint(x: anchor.x - CGFloat(p.x) * newScale, y: anchor.y + CGFloat(p.y) * newScale)
+        }
+    }
+
+    private func fitIfNeeded(force: Bool) {
+        guard size.width > 0, size.height > 0, force else { return }
+        vp = fitViewport
+        fitted = true
+    }
+
+    private func handleTap(at v: CGPoint) {
+        let p = vp.toPlan(v)
+        let metresPerPoint = 1 / Double(vp.scale)
+        if let ap = floor.accessPoints.min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
+           ap.position.distance(to: p) < 24 * metresPerPoint {
+            Haptics.select(); onTapAP(ap.id); return
+        }
+        if let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
+        if let w = floor.walls.min(by: { $0.segment.distance(to: p) < $1.segment.distance(to: p) }),
+           w.segment.distance(to: p) < max(0.12, 18 * metresPerPoint) {
+            Haptics.select(); onTapWall(w.id)
+        }
+    }
+
+    // MARK: Overlays
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            if let onExpand {
+                roundButton("arrow.up.left.and.arrow.down.right") { onExpand() }
+            }
+            roundButton("scope") {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { vp = fitViewport }
+            }
+            Menu {
+                Toggle("Walls", isOn: $layers.walls)
+                Toggle("Doors & windows", isOn: $layers.openings)
+                Toggle("Access points", isOn: $layers.aps)
+                Toggle("Rooms", isOn: $layers.rooms)
+                Toggle("Objects", isOn: $layers.obstacles)
+                Toggle("Dimensions", isOn: $layers.dimensions)
+                Toggle("Labels", isOn: $layers.labels)
+                Toggle("Grid", isOn: $layers.grid)
+                Toggle("AP range rings (5/10/15 m)", isOn: $layers.rings)
+                Toggle("Material legend", isOn: $layers.legend)
+            } label: {
+                roundIcon("square.3.layers.3d")
+            }
+            roundButton("plus.magnifyingglass") { zoom(by: 1.6, at: CGPoint(x: size.width / 2, y: size.height / 2)) }
+            roundButton("minus.magnifyingglass") { zoom(by: 1 / 1.6, at: CGPoint(x: size.width / 2, y: size.height / 2)) }
+        }
+        .padding(12)
+    }
+
+    private func roundButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: { roundIcon(symbol) }
+            .buttonStyle(TactileStyle(scale: 0.9))
+    }
+
+    private func roundIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(width: 38, height: 38)
+            .background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
+            .overlay(Circle().strokeBorder(Theme.hairline))
+            .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+    }
+
+    private var scaleBar: some View {
+        let targetPts: CGFloat = 90
+        let metres = PlanDrawing.niceScaleLength(widthM: Double(targetPts / vp.scale) * 5)
+        let width = CGFloat(metres) * vp.scale
+        let zoomPct = Int((vp.scale / max(fitViewport.scale, 0.001)) * 100)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Text(PlanDrawing.formatMetres(metres)).font(.system(size: 11, weight: .bold, design: .rounded))
+                Text("\(zoomPct)%").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textFaint)
+            }
+            .foregroundStyle(Theme.text)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Theme.text).frame(width: width, height: 2)
+                HStack { Rectangle().frame(width: 2, height: 8); Spacer(minLength: 0); Rectangle().frame(width: 2, height: 8) }
+                    .frame(width: width).foregroundStyle(Theme.text)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surface.opacity(0.85)))
+        .padding(12)
+        .allowsHitTesting(false)
+    }
+
+    private var minimap: some View {
+        let mapSize = CGSize(width: 116, height: 84)
+        let mvp = BlueprintViewport.fit(bounds, in: mapSize, padding: 8)
+        var miniLayers = BlueprintLayers()
+        miniLayers.grid = false; miniLayers.dimensions = false; miniLayers.labels = false; miniLayers.obstacles = false
+        return Canvas { ctx, sz in
+            BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: mvp,
+                                   layers: miniLayers, selectedId: nil, compact: true)
+            // Viewport rectangle.
+            let tl = vp.toPlan(.zero), br = vp.toPlan(CGPoint(x: size.width, y: size.height))
+            let a = mvp.toView(tl), b = mvp.toView(br)
+            let rect = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
+            ctx.stroke(Path(roundedRect: rect, cornerRadius: 3), with: .color(Theme.accent), lineWidth: 1.5)
+        }
+        .frame(width: mapSize.width, height: mapSize.height)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.5), radius: 10, y: 6)
+        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            // Centre the main view on the touched point.
+            let p = mvp.toPlan(v.location)
+            vp.offset = CGPoint(x: size.width / 2 - CGFloat(p.x) * vp.scale, y: size.height / 2 + CGFloat(p.y) * vp.scale)
+        })
+    }
+
+    private var legend: some View {
+        let ids = Array(Set(floor.walls.map { $0.materialId } + floor.openings.map { $0.materialId })).sorted()
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(ids.filter { $0 != "air" }, id: \.self) { id in
+                let m = library.material(id)
+                HStack(spacing: 8) {
+                    Swatch(hex: m.colorHex, size: 10)
+                    Text(m.name).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface.opacity(0.9)))
+        .frame(maxWidth: 220, alignment: .leading)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Non-interactive thumbnail for cards.
+struct BlueprintThumbnail: View {
+    let floor: Floor
+    let library: MaterialLibrary
+
+    var body: some View {
+        Canvas { ctx, sz in
+            guard let b = Bounds2D(points: floor.allPoints) else {
+                ctx.fill(Path(CGRect(origin: .zero, size: sz)), with: .color(BlueprintRenderer.paper))
+                return
+            }
+            var layers = BlueprintLayers()
+            layers.dimensions = false; layers.labels = false
+            BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library,
+                                   vp: BlueprintViewport.fit(b, in: sz, padding: 12), layers: layers,
+                                   selectedId: nil, compact: true)
+        }
+        .allowsHitTesting(false)
+    }
+}

@@ -84,11 +84,39 @@ final class MaterialTests: XCTestCase {
 
     func testThicknessScaling() {
         let brick = MaterialLibrary.defaults.material("brick")
-        XCTAssertEqual(brick.attenuation(thicknessM: 0.23).ghz5, 12, accuracy: 1e-9)
-        XCTAssertEqual(brick.attenuation(thicknessM: 0.46).ghz5, 24, accuracy: 1e-9)
-        XCTAssertEqual(brick.attenuation(thicknessM: 2.0).ghz5, 24, accuracy: 1e-9, "capped at 2x")
+        let ref = brick.referenceThicknessM
+        XCTAssertEqual(brick.attenuation(thicknessM: ref).ghz5, brick.attenuationDb.ghz5, accuracy: 1e-9)
+        XCTAssertEqual(brick.attenuation(thicknessM: ref * 2).ghz5, brick.attenuationDb.ghz5 * 2, accuracy: 1e-9)
+        XCTAssertEqual(brick.attenuation(thicknessM: 2.0).ghz5, brick.attenuationDb.ghz5 * 2, accuracy: 1e-9, "capped at 2x")
         let drywall = MaterialLibrary.defaults.material("drywall")
-        XCTAssertEqual(drywall.attenuation(thicknessM: 0.3).ghz2_4, 3, "drywall does not scale")
+        XCTAssertEqual(drywall.attenuation(thicknessM: 0.3).ghz2_4, drywall.attenuationDb.ghz2_4, "drywall does not scale")
+    }
+
+    func testCatalogIsLargeAndConsistent() {
+        let lib = MaterialLibrary.defaults
+        XCTAssertGreaterThan(lib.materials.count, 60)
+        XCTAssertEqual(Set(lib.materials.map { $0.id }).count, lib.materials.count, "ids are unique")
+        for m in lib.materials where m.id != "air" {
+            XCTAssertNotNil(m.category, m.id)
+            XCTAssertFalse(m.references?.isEmpty ?? true, m.id)
+            XCTAssertGreaterThan(m.attenuationDb.ghz5, 0, m.id)
+        }
+        // Anchors from tool documentation.
+        XCTAssertEqual(lib.material("drywall").attenuationDb.ghz5, 3)
+        XCTAssertEqual(lib.material("concrete").attenuationDb.ghz5, 15)
+    }
+
+    func testITUModelBehaves() {
+        // Loss grows with frequency and thickness for concrete; metal is opaque.
+        let c10 = ITUP2040.slabLoss(.concrete, thicknessM: 0.10)
+        let c20 = ITUP2040.slabLoss(.concrete, thicknessM: 0.20)
+        XCTAssertLessThan(c10.ghz2_4, c10.ghz5)
+        XCTAssertLessThan(c10.ghz5, c20.ghz5)
+        XCTAssertEqual(c20.ghz5, 26.5, accuracy: 1.0) // matches an independent Python check of the same model
+        XCTAssertEqual(ITUP2040.slabLossDb(.metal, thicknessM: 0.001, ghz: 5), 80)
+        // Thin glass loss is dominated by reflection, so it is nearly flat across bands.
+        let g = ITUP2040.slabLoss(.glass, thicknessM: 0.006)
+        XCTAssertEqual(g.ghz2_4, g.ghz6, accuracy: 0.5)
     }
 
     func testSuggesterUsesThicknessAsTieBreaker() {
@@ -133,7 +161,8 @@ final class APAnalysisTests: XCTestCase {
         XCTAssertEqual(ab.distance2dM, 6, accuracy: 1e-9)
         XCTAssertEqual(ab.crossings.count, 1)
         XCTAssertEqual(ab.crossings[0].through, .wall)
-        XCTAssertEqual(ab.obstructionDb.ghz5, 12, accuracy: 1e-9)
+        let brickLoss = p.materials.material("brick").attenuation(thicknessM: 0.23).ghz5
+        XCTAssertEqual(ab.obstructionDb.ghz5, brickLoss, accuracy: 1e-9)
 
         // ap1 -> ap3 passes x = 5 at y = 4 - (2.55 * 3/6) = 2.725: wall, not the door.
         // ap3 is level with the door, so a line from (2, 1.45) would go through it:

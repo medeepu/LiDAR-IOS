@@ -71,6 +71,7 @@ struct APEditorView: View {
                     }
                 }
             }
+            .themedForm()
             .navigationTitle(ap.name.isEmpty ? "Access point" : ap.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -171,4 +172,11 @@ struct LabelScannerView: UIViewControllerRepresentable {
             }
         }
     }
+}
+
+#Preview("Access point") {
+    APEditorView(ap: AccessPoint(id: "ap1", name: "AP-L0-01", mac: "02:00:00:00:00:01", position: Vec2(5, 6),
+                                 mountHeightM: 2.7, mounting: .ceiling, placement: .planTap),
+                 photo: nil, onSave: { _ in })
+        .preferredColorScheme(.dark)
 }

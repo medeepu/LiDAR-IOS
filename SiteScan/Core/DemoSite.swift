@@ -69,9 +69,9 @@ enum DemoSite {
             ("Kitchen", rect(11, 7, 20, 12)),
         ]
         var obstacles: [(String, String, [Vec2], Double)] = [
-            ("server_rack", "metal_furniture", rect(0.6, 10.6, 1.2, 11.6), 2.0),
-            ("server_rack", "metal_furniture", rect(1.4, 10.6, 2.0, 11.6), 2.0),
-            ("refrigerator", "metal_furniture", rect(18.9, 11.1, 19.7, 11.8), 1.8),
+            ("server_rack", "server_rack", rect(0.6, 10.6, 1.2, 11.6), 2.0),
+            ("server_rack", "server_rack", rect(1.4, 10.6, 2.0, 11.6), 2.0),
+            ("refrigerator", "refrigerator", rect(18.9, 11.1, 19.7, 11.8), 1.8),
             ("table", "furniture_light", rect(6.5, 8.8, 9.5, 10.2), 0.75),
         ]
         var aps: [(String, Vec2)]

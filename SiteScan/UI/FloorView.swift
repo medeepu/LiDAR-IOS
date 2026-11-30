@@ -1,5 +1,4 @@
 import SwiftUI
-import RoomPlan
 
 struct FloorView: View {
     @EnvironmentObject var store: ProjectStore
@@ -16,122 +15,107 @@ struct FloorView: View {
     @State private var newPlanAP: AccessPoint?
     @State private var selectedId: String?
     @State private var showDemoScan = false
+    @State private var showFloorSettings = false
+    @State private var showFullBlueprint = false
+    @State private var showAllWalls = false
+    @State private var layers = BlueprintLayers()
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
 
     var body: some View {
         if let project, let floor {
-            List {
-                Section {
-                    if floor.hasGeometry || !floor.accessPoints.isEmpty {
-                        PlanCanvasView(floor: floor, library: project.materials, selectedId: selectedId,
-                                       onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
-                                       onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
-                                       onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil)
-                            .frame(height: 360)
-                            .listRowInsets(EdgeInsets())
-                        if placeAPOnPlan {
-                            Text("Tap the plan where the AP is. Plan taps are approximate; AR taps are better.")
-                                .font(.caption).foregroundStyle(.orange)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    blueprintCard(floor, project)
+                    statsCard(floor)
+
+                    SectionTitle(title: "Capture")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                        if ScanSupport.isSupported {
+                            ActionTile(symbol: "camera.metering.matrix", title: floor.hasGeometry ? "Re-scan floor" : "Scan floor",
+                                       subtitle: "LiDAR, room by room", highlighted: !floor.hasGeometry) {
+                                if floor.hasGeometry { confirmRescan = true } else { startScan() }
+                            }
+                        } else {
+                            ActionTile(symbol: "play.circle.fill", title: "Simulate a scan",
+                                       subtitle: "Demo playback with real thickness pairing", highlighted: !floor.hasGeometry) {
+                                showDemoScan = true
+                            }
                         }
-                    } else {
-                        Text("Not scanned yet. Tap \"Scan this floor\" and walk room by room.")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Capture") {
-                    Button {
-                        if floor.hasGeometry { confirmRescan = true } else { startScan() }
-                    } label: {
-                        Label(floor.hasGeometry ? "Re-scan this floor" : "Scan this floor", systemImage: "camera.metering.matrix")
-                    }
-                    .disabled(!ScanSupport.isSupported)
-
-                    if !ScanSupport.isSupported {
-                        Button { showDemoScan = true } label: {
-                            Label("Simulate a scan (demo)", systemImage: "play.circle")
+                        ActionTile(symbol: "arkit", title: "Mark in AR", subtitle: arSubtitle(floor),
+                                   enabled: live.session(for: floorId) != nil) {
+                            annotateSession = live.session(for: floorId)
                         }
-                        Text("Demo: plays back a made-up office scan, then pairs wall faces to measure thickness, like the real scan. Replaces this floor's walls.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        ActionTile(symbol: placeAPOnPlan ? "checkmark.circle.fill" : "wifi.router",
+                                   title: placeAPOnPlan ? "Tap the plan…" : "Place AP on plan",
+                                   subtitle: placeAPOnPlan ? "Tap here again to stop" : "Approximate position",
+                                   highlighted: placeAPOnPlan, enabled: floor.hasGeometry) {
+                            withAnimation(.spring(response: 0.3)) { placeAPOnPlan.toggle() }
+                        }
+                        ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
+                                   subtitle: "Level \(floor.level) · \(String(format: "%.1f", floor.elevationM)) m") {
+                            showFloorSettings = true
+                        }
                     }
 
-                    Button {
-                        annotateSession = live.session(for: floorId)
-                    } label: {
-                        Label("Mark APs, materials, thickness in AR", systemImage: "arkit")
+                    if !floor.accessPoints.isEmpty {
+                        SectionTitle(title: "Access points", trailing: "\(floor.accessPoints.count)")
+                        VStack(spacing: 0) {
+                            ForEach(Array(floor.accessPoints.enumerated()), id: \.element.id) { i, ap in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                Button { editAP = ap } label: { apRow(ap) }.buttonStyle(TactileStyle(scale: 0.98))
+                            }
+                        }
+                        .softSurface(padding: 6)
                     }
-                    .disabled(live.session(for: floorId) == nil)
 
-                    if floor.hasGeometry && live.session(for: floorId) == nil && ScanSupport.isSupported {
-                        Text("AR marking needs the scan session from this app run (it shares the scan's coordinates). After an app restart, use plan taps or re-scan.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-
-                    Toggle(isOn: $placeAPOnPlan) { Label("Place APs by tapping the plan", systemImage: "hand.tap") }
-                        .disabled(!floor.hasGeometry)
-                }
-
-                Section("Floor") {
-                    TextField("Name", text: floorBinding(\.name))
-                    Stepper("Level \(floor.level)", value: floorBinding(\.level), in: -5...150)
-                    HStack {
-                        Text("Elevation")
-                        Spacer()
-                        TextField("m", value: floorBinding(\.elevationM), format: .number.precision(.fractionLength(2)))
-                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
-                        Text("m")
-                    }
-                    if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
-                }
-
-                if !floor.accessPoints.isEmpty {
-                    Section("Access points (\(floor.accessPoints.count))") {
-                        ForEach(floor.accessPoints) { ap in
-                            Button { editAP = ap } label: {
-                                HStack {
-                                    Image(systemName: "wifi.router").foregroundStyle(.green)
-                                    VStack(alignment: .leading) {
-                                        Text(ap.name).foregroundStyle(.primary)
-                                        Text("\(ap.mac.isEmpty ? "no MAC" : ap.mac) · \(ap.mountHeightM.metres) · \(ap.mounting.label)")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
+                    if floor.hasGeometry {
+                        SectionTitle(title: "Walls", trailing: "\(floor.walls.count)")
+                        VStack(spacing: 0) {
+                            let shown = showAllWalls ? floor.walls : Array(floor.walls.prefix(6))
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { i, w in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                Button { selectedId = w.id; inspectWall = IdentifiedString(id: w.id) } label: {
+                                    wallRow(w, library: project.materials)
+                                }.buttonStyle(TactileStyle(scale: 0.98))
+                            }
+                            if floor.walls.count > 6 {
+                                Divider().overlay(Theme.hairline)
+                                Button { withAnimation { showAllWalls.toggle() } } label: {
+                                    Text(showAllWalls ? "Show fewer" : "Show all \(floor.walls.count) walls")
+                                        .font(Theme.bodyBold).foregroundStyle(Theme.accent)
+                                        .frame(maxWidth: .infinity).padding(.vertical, 14)
                                 }
                             }
                         }
+                        .softSurface(padding: 6)
                     }
                 }
-
-                if floor.hasGeometry {
-                    Section {
-                        ForEach(floor.walls) { w in
-                            Button { selectedId = w.id; inspectWall = IdentifiedString(id: w.id) } label: { wallRow(w, library: project.materials) }
-                        }
-                    } header: {
-                        Text("Walls (\(floor.walls.count))")
-                    } footer: {
-                        Text("Dashed grey walls on the plan still have an unknown material.")
-                    }
-                }
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, 40)
             }
+            .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up with the new one.",
+            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
                                 isPresented: $confirmRescan, titleVisibility: .visible) {
                 Button("Re-scan", role: .destructive) { startScan() }
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
-                    // Go straight to AR marking with the same session.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { annotateSession = s }
                 }
             }
             .fullScreenCover(item: $annotateSession) { s in
                 ARAnnotateView(projectId: projectId, floorId: floorId, session: s)
             }
-            .sheet(isPresented: $showDemoScan) {
-                DemoScanView(projectId: projectId, floorId: floorId)
+            .fullScreenCover(isPresented: $showFullBlueprint) {
+                BlueprintScreen(projectId: projectId, initialFloorId: floorId)
+            }
+            .sheet(isPresented: $showDemoScan) { DemoScanView(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showFloorSettings) {
+                FloorSettingsView(projectId: projectId, floorId: floorId).presentationDetents([.medium])
             }
             .sheet(item: $inspectWall) { w in
                 WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id)
@@ -148,22 +132,110 @@ struct FloorView: View {
             .sheet(item: $newPlanAP) { ap in
                 APEditorView(ap: ap, photo: nil, onSave: { saved in
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in f.accessPoints.append(saved) }
+                    Haptics.success()
                 })
             }
         } else {
-            Text("Floor not found")
+            Text("Floor not found").foregroundStyle(Theme.textDim)
         }
     }
 
-    private func wallRow(_ w: Wall, library: MaterialLibrary) -> some View {
-        HStack {
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: library.material(w.materialId).colorHex)).frame(width: 6, height: 30)
-            VStack(alignment: .leading) {
-                Text("\(w.id) · \(library.material(w.materialId).name)").foregroundStyle(.primary)
-                Text("\(w.length.metres) long · \(w.thicknessM.cm) (\(w.thicknessSource == .materialDefault ? "default" : "measured")) · \(w.materialSource == .confirmed ? "confirmed" : "unconfirmed")")
-                    .font(.caption).foregroundStyle(.secondary)
+    // MARK: Sections
+
+    private func blueprintCard(_ floor: Floor, _ project: SiteProject) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if floor.hasGeometry || !floor.accessPoints.isEmpty {
+                BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
+                                showsMinimap: false,
+                                onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
+                                onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
+                                onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil,
+                                onExpand: { showFullBlueprint = true })
+                    .frame(height: 400)
+                    .overlay(alignment: .top) {
+                        if placeAPOnPlan {
+                            Text("Tap where the AP is")
+                                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(Capsule().fill(Theme.accent))
+                                .padding(.top, 12)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "viewfinder").font(.system(size: 44, weight: .ultraLight)).foregroundStyle(Theme.accent)
+                    Text("Not scanned yet").font(Theme.title()).foregroundStyle(Theme.text)
+                    Text(ScanSupport.isSupported ? "Scan the floor room by room. Walls, doors and windows appear here."
+                                                 : "Simulate a scan to see how the blueprint builds up.")
+                        .font(Theme.body).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, minHeight: 300)
+                .padding(24)
+                .background(BlueprintRenderer.paper)
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.6), radius: 20, y: 12)
+        .padding(.top, 8)
+    }
+
+    private func statsCard(_ floor: Floor) -> some View {
+        let confirmed = floor.walls.filter { $0.materialSource == .confirmed }.count
+        let measured = floor.walls.filter { $0.thicknessSource != .materialDefault }.count
+        return HStack {
+            StatTile(value: "\(floor.walls.count)", label: "Walls")
+            StatTile(value: "\(measured)", label: "Measured", tint: Theme.accent)
+            StatTile(value: "\(confirmed)", label: "Confirmed", tint: Theme.good)
+            StatTile(value: "\(floor.accessPoints.count)", label: "APs", tint: Theme.ap)
+        }
+        .softSurface()
+    }
+
+    private func apRow(_ ap: AccessPoint) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Theme.ap.opacity(0.14)).frame(width: 40, height: 40)
+                Image(systemName: "wifi.router.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ap)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(ap.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                Text("\(ap.mac.isEmpty ? "No MAC yet" : ap.mac) · \(ap.mountHeightM.metres) · \(ap.mounting.label)")
+                    .font(Theme.caption).foregroundStyle(ap.mac.isEmpty ? Theme.warn : Theme.textDim)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+        }
+        .padding(12)
+        .contentShape(Rectangle())
+    }
+
+    private func wallRow(_ w: Wall, library: MaterialLibrary) -> some View {
+        let m = library.material(w.materialId)
+        return HStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 3).fill(Color(hex: m.colorHex)).frame(width: 6, height: 38)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(m.name).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                HStack(spacing: 6) {
+                    Text("\(w.id) · \(w.length.metres) · \(w.thicknessM.cm)").font(Theme.caption).foregroundStyle(Theme.textDim)
+                    if w.thicknessSource != .materialDefault { Chip(text: "MEASURED", color: Theme.accent) }
+                    if w.materialSource != .confirmed { Chip(text: "UNCONFIRMED", color: Theme.warn) }
+                }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+        }
+        .padding(12)
+        .contentShape(Rectangle())
+    }
+
+    private func arSubtitle(_ floor: Floor) -> String {
+        if !ScanSupport.isSupported { return "Needs a LiDAR iPhone" }
+        if live.session(for: floorId) == nil { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
+        return "APs, materials, thickness"
     }
 
     private func startScan() {
@@ -171,24 +243,152 @@ struct FloorView: View {
     }
 
     private func addPlanAP(at p: Vec2, floor: Floor, project: SiteProject) {
-        let ap = AccessPoint(
+        newPlanAP = AccessPoint(
             id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
             name: String(format: "AP-L%d-%02d", floor.level, floor.accessPoints.count + 1),
             position: p, mountHeightM: floor.ceilingHeightM ?? 2.7, mounting: .ceiling, placement: .planTap)
-        newPlanAP = ap
     }
 
     private func photo(for ap: AccessPoint) -> UIImage? {
         guard let f = ap.photoFile else { return nil }
         return UIImage(contentsOfFile: store.assetURL(projectId: projectId, file: f).path)
     }
-
-    private func floorBinding<T>(_ key: WritableKeyPath<Floor, T>) -> Binding<T> {
-        Binding(get: { floor![keyPath: key] },
-                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0[keyPath: key] = v } })
-    }
 }
 
 extension FloorScanSession: Identifiable {
     nonisolated var id: String { floorId }
+}
+
+// MARK: Floor settings
+
+struct FloorSettingsView: View {
+    @EnvironmentObject var store: ProjectStore
+    @Environment(\.dismiss) private var dismiss
+    let projectId: String
+    let floorId: String
+
+    private var floor: Floor? { store.project(projectId)?.floors.first { $0.id == floorId } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let floor {
+                    Section {
+                        TextField("Name", text: binding(\.name, floor.name))
+                        Stepper("Level \(floor.level)", value: binding(\.level, floor.level), in: -5...150)
+                        HStack {
+                            Text("Elevation")
+                            Spacer()
+                            TextField("m", value: binding(\.elevationM, floor.elevationM), format: .number.precision(.fractionLength(2)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text("m").foregroundStyle(Theme.textDim)
+                        }
+                        if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
+                    } footer: {
+                        Text("Elevation stacks floors for cross-floor AP distances. A scan can't measure it, so enter it from drawings or by level.")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
+            .themedForm()
+            .navigationTitle("Floor settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func binding<T>(_ key: WritableKeyPath<Floor, T>, _ fallback: T) -> Binding<T> {
+        Binding(get: { floor?[keyPath: key] ?? fallback },
+                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0[keyPath: key] = v } })
+    }
+}
+
+// MARK: Full-screen blueprint
+
+struct BlueprintScreen: View {
+    @EnvironmentObject var store: ProjectStore
+    @Environment(\.dismiss) private var dismiss
+    let projectId: String
+    let initialFloorId: String
+
+    @State private var floorId: String = ""
+    @State private var layers = BlueprintLayers()
+    @State private var selectedId: String?
+    @State private var inspectWall: IdentifiedString?
+    @State private var editAP: AccessPoint?
+
+    private var project: SiteProject? { store.project(projectId) }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let project, let floor = project.floors.first(where: { $0.id == floorId }) {
+                BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
+                                onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
+                                onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } })
+                    .id(floor.id)   // refit when switching floors
+                    .padding(.top, 70)
+            }
+            topBar
+        }
+        .background(BlueprintRenderer.paper.ignoresSafeArea())
+        .onAppear { if floorId.isEmpty { floorId = initialFloorId } }
+        .sheet(item: $inspectWall) { w in WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id) }
+        .sheet(item: $editAP) { ap in
+            APEditorView(ap: ap, photo: nil, onSave: { saved in
+                store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                    if let i = f.accessPoints.firstIndex(where: { $0.id == saved.id }) { f.accessPoints[i] = saved }
+                }
+            })
+        }
+    }
+
+    private var topBar: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                        .frame(width: 38, height: 38).background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
+                }
+                .buttonStyle(TactileStyle(scale: 0.9))
+                VStack(alignment: .leading, spacing: 2) {
+                    Eyebrow(project?.name ?? "", color: Theme.accent)
+                    Text(project?.floors.first { $0.id == floorId }?.name ?? "")
+                        .font(Theme.title(17)).foregroundStyle(Theme.text)
+                }
+                Spacer()
+            }
+            if let floors = project?.floors.sorted(by: { $0.level < $1.level }), floors.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(floors) { f in
+                            FilterChip(text: "L\(f.level) · \(f.name)", selected: f.id == floorId) {
+                                selectedId = nil
+                                floorId = f.id
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.trailing, 50)   // leave room for the canvas controls
+    }
+}
+
+#Preview("Floor") {
+    let store = ProjectStore.preview
+    let p = store.projects[0]
+    return NavigationStack { FloorView(projectId: p.id, floorId: p.floors[0].id) }
+        .environmentObject(store)
+        .environmentObject(LiveScanSessions.shared)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Blueprint") {
+    let store = ProjectStore.preview
+    let p = store.projects[0]
+    return BlueprintScreen(projectId: p.id, initialFloorId: p.floors[0].id)
+        .environmentObject(store)
+        .preferredColorScheme(.dark)
 }

@@ -9,13 +9,24 @@ final class ProjectStore: ObservableObject {
     @Published var lastError: String?
 
     private let root: URL
+    private let persists: Bool
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         root = docs.appendingPathComponent("Projects", isDirectory: true)
+        persists = true
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         load()
     }
+
+    /// In-memory store for SwiftUI previews: holds the demo site, never touches disk.
+    init(preview projects: [SiteProject]) {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("PreviewProjects", isDirectory: true)
+        persists = false
+        self.projects = projects
+    }
+
+    static var preview: ProjectStore { ProjectStore(preview: [DemoSite.project()]) }
 
     // MARK: Paths
 
@@ -50,6 +61,7 @@ final class ProjectStore: ObservableObject {
         p.updatedAt = Date()
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
         projects.sort { $0.updatedAt > $1.updatedAt }
+        guard persists else { return }
         do {
             let dir = folder(for: p.id)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -87,7 +99,9 @@ final class ProjectStore: ObservableObject {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         projects = dirs.compactMap { dir in
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("project.json")) else { return nil }
-            return try? dec.decode(SiteProject.self, from: data)
+            guard var p = try? dec.decode(SiteProject.self, from: data) else { return nil }
+            p.materials.mergeMissingDefaults()   // older projects get the full catalog
+            return p
         }.sorted { $0.updatedAt > $1.updatedAt }
     }
 }

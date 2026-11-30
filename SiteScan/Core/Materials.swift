@@ -95,6 +95,22 @@ struct Material: Codable, Hashable, Identifiable {
     var colorHex: String
     /// Where the numbers came from. Shown in the app and exported.
     var source: String
+    /// Catalog grouping (MaterialCategory raw value). Optional so older saved projects still load.
+    var category: String? = nil
+    /// ITU-R P.2040 material class used for band scaling and the physics reference value.
+    var ituClass: ITUMaterialClass? = nil
+    /// Keys into MaterialReferences.all.
+    var references: [String]? = nil
+    /// A published measurement to compare against, if one exists.
+    var measuredNote: String? = nil
+
+    var categoryValue: MaterialCategory { category.flatMap(MaterialCategory.init(rawValue:)) ?? .other }
+
+    /// ITU-R P.2040 slab-model loss at the typical thickness (a physics reference, not the planning value).
+    var ituReferenceDb: BandValues? {
+        guard let c = ituClass, typicalThicknessM > 0 else { return nil }
+        return ITUP2040.slabLoss(c, thicknessM: typicalThicknessM)
+    }
 
     /// Effective attenuation for a wall of the given thickness.
     /// GUESS: linear scaling with thickness is a planning simplification, not physics.
@@ -130,69 +146,27 @@ struct MaterialLibrary: Codable, Hashable {
     static let unknown = Material(
         id: unknownId, name: "Unknown (unconfirmed)", use: .wall,
         attenuationDb: BandValues(6, 8, 10), referenceThicknessM: 0.12, typicalThicknessM: 0.12,
-        scalesWithThickness: false, colorHex: "#9E9E9E", source: placeholder)
+        scalesWithThickness: false, colorHex: "#8A8A8E",
+        source: "Neutral guess for an unidentified interior wall, between drywall and block.",
+        category: MaterialCategory.other.rawValue, references: ["IND"])
 
-    /// IMPORTANT: these are rough planning values in the range commonly quoted by Wi-Fi
-    /// planning tools and vendor design guides. They are NOT lab-measured or sourced per
-    /// product. Real loss varies a lot (rebar, moisture, coatings). The calibration walk on
-    /// the roadmap exists to replace them with measured values.
-    static let placeholder = "Typical planning value (approximate, not lab-verified). Calibrate on site."
+    static let placeholder = "Planning value. Calibrate on site for best accuracy."
 
-    static let defaults = MaterialLibrary(materials: [
-        unknown,
-        Material(id: "drywall", name: "Drywall / gypsum partition", use: .wall,
-                 attenuationDb: BandValues(3, 4, 5), referenceThicknessM: 0.10, typicalThicknessM: 0.10,
-                 scalesWithThickness: false, colorHex: "#B0BEC5", source: placeholder),
-        Material(id: "cubicle", name: "Cubicle / office partition", use: .wall,
-                 attenuationDb: BandValues(1, 2, 2), referenceThicknessM: 0.05, typicalThicknessM: 0.05,
-                 scalesWithThickness: false, colorHex: "#CFD8DC", source: placeholder),
-        Material(id: "wood_wall", name: "Wooden wall", use: .wall,
-                 attenuationDb: BandValues(4, 6, 7), referenceThicknessM: 0.10, typicalThicknessM: 0.10,
-                 scalesWithThickness: true, colorHex: "#A1887F", source: placeholder),
-        Material(id: "brick", name: "Brick", use: .wall,
-                 attenuationDb: BandValues(8, 12, 14), referenceThicknessM: 0.23, typicalThicknessM: 0.23,
-                 scalesWithThickness: true, colorHex: "#D84315", source: placeholder),
-        Material(id: "block", name: "Concrete block (hollow)", use: .wall,
-                 attenuationDb: BandValues(7, 10, 12), referenceThicknessM: 0.20, typicalThicknessM: 0.20,
-                 scalesWithThickness: true, colorHex: "#8D6E63", source: placeholder),
-        Material(id: "concrete", name: "Concrete (solid / reinforced)", use: .wall,
-                 attenuationDb: BandValues(12, 17, 20), referenceThicknessM: 0.20, typicalThicknessM: 0.20,
-                 scalesWithThickness: true, colorHex: "#546E7A", source: placeholder),
-        Material(id: "glass", name: "Glass (plain)", use: .wall,
-                 attenuationDb: BandValues(2, 3, 3), referenceThicknessM: 0.01, typicalThicknessM: 0.012,
-                 scalesWithThickness: false, colorHex: "#4FC3F7", source: placeholder),
-        Material(id: "glass_coated", name: "Glass (low-E / metal coated)", use: .wall,
-                 attenuationDb: BandValues(15, 20, 22), referenceThicknessM: 0.02, typicalThicknessM: 0.024,
-                 scalesWithThickness: false, colorHex: "#0277BD", source: placeholder),
-        Material(id: "metal", name: "Metal wall / shaft / lift", use: .wall,
-                 attenuationDb: BandValues(25, 30, 32), referenceThicknessM: 0.05, typicalThicknessM: 0.05,
-                 scalesWithThickness: false, colorHex: "#37474F", source: placeholder),
-        Material(id: "door_wood", name: "Wooden door", use: .door,
-                 attenuationDb: BandValues(3, 4, 5), referenceThicknessM: 0.04, typicalThicknessM: 0.04,
-                 scalesWithThickness: false, colorHex: "#8D6E63", source: placeholder),
-        Material(id: "door_glass", name: "Glass door", use: .door,
-                 attenuationDb: BandValues(2, 3, 3), referenceThicknessM: 0.01, typicalThicknessM: 0.012,
-                 scalesWithThickness: false, colorHex: "#4FC3F7", source: placeholder),
-        Material(id: "door_metal", name: "Metal / fire door", use: .door,
-                 attenuationDb: BandValues(12, 16, 18), referenceThicknessM: 0.05, typicalThicknessM: 0.05,
-                 scalesWithThickness: false, colorHex: "#455A64", source: placeholder),
-        Material(id: "window_glass", name: "Window (plain glass)", use: .window,
-                 attenuationDb: BandValues(2, 3, 3), referenceThicknessM: 0.01, typicalThicknessM: 0.012,
-                 scalesWithThickness: false, colorHex: "#29B6F6", source: placeholder),
-        Material(id: "window_coated", name: "Window (low-E / tinted)", use: .window,
-                 attenuationDb: BandValues(15, 20, 22), referenceThicknessM: 0.02, typicalThicknessM: 0.024,
-                 scalesWithThickness: false, colorHex: "#01579B", source: placeholder),
-        Material(id: "air", name: "Open passage (no material)", use: .opening,
-                 attenuationDb: .zero, referenceThicknessM: 0, typicalThicknessM: 0,
-                 scalesWithThickness: false, colorHex: "#FFFFFF", source: "No material in the opening."),
-        Material(id: "furniture_light", name: "Furniture (wood, fabric)", use: .obstacle,
-                 attenuationDb: BandValues(2, 3, 3), referenceThicknessM: 0.5, typicalThicknessM: 0.5,
-                 scalesWithThickness: false, colorHex: "#BCAAA4", source: placeholder),
-        Material(id: "metal_furniture", name: "Metal cabinet / appliance / rack", use: .obstacle,
-                 attenuationDb: BandValues(10, 15, 16), referenceThicknessM: 0.6, typicalThicknessM: 0.6,
-                 scalesWithThickness: false, colorHex: "#607D8B", source: placeholder),
-        Material(id: "slab", name: "Floor slab (concrete)", use: .slab,
-                 attenuationDb: BandValues(15, 20, 23), referenceThicknessM: 0.20, typicalThicknessM: 0.20,
-                 scalesWithThickness: true, colorHex: "#455A64", source: placeholder),
-    ])
+    /// The built-in catalog (see MaterialCatalog.swift and docs/materials.md).
+    static let defaults = MaterialLibrary(materials: [unknown] + MaterialCatalog.all)
+
+    /// Adds catalog materials a saved project doesn't have yet (older projects had a short list).
+    mutating func mergeMissingDefaults() {
+        let have = Set(materials.map { $0.id })
+        for m in MaterialLibrary.defaults.materials where !have.contains(m.id) { materials.append(m) }
+        // Fill catalog metadata on old copies of built-in materials, keeping the user's dB values.
+        for i in materials.indices where materials[i].category == nil {
+            if let d = MaterialLibrary.defaults.materials.first(where: { $0.id == materials[i].id }) {
+                materials[i].category = d.category
+                materials[i].ituClass = d.ituClass
+                materials[i].references = d.references
+                materials[i].measuredNote = d.measuredNote
+            }
+        }
+    }
 }

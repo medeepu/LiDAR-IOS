@@ -22,12 +22,12 @@ struct DemoScanView: View {
         NavigationStack {
             VStack(spacing: 16) {
                 if let floor, let project {
-                    PlanCanvasView(floor: phase == .scanning || phase == .merging ? preview(of: floor) : floor,
-                                   library: project.materials, selectedId: nil,
-                                   onTapWall: { _ in }, onTapAP: { _ in }, onTapEmpty: nil)
+                    BlueprintCanvas(floor: phase == .scanning || phase == .merging ? preview(of: floor) : floor,
+                                    library: project.materials, layers: .constant(BlueprintLayers()),
+                                    showsControls: phase != .scanning && phase != .merging, showsMinimap: false)
                         .frame(height: 380)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
                 }
 
                 switch phase {
@@ -49,6 +49,7 @@ struct DemoScanView: View {
                 Spacer()
             }
             .padding()
+            .themedBackground()
             .navigationTitle("Simulated scan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -94,4 +95,12 @@ struct DemoScanView: View {
         let wallCount = self.floor?.walls.count ?? 0
         phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces; the rest use a default until you measure or confirm them.")
     }
+}
+
+#Preview("Simulated scan") {
+    let store = ProjectStore.preview
+    let p = store.projects[0]
+    return DemoScanView(projectId: p.id, floorId: p.floors[0].id)
+        .environmentObject(store)
+        .preferredColorScheme(.dark)
 }

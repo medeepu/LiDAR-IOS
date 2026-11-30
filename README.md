@@ -64,8 +64,8 @@ swift test        # from this folder, on a Mac (or Linux with a Swift toolchain)
    - **Place AP:** tap the access point. LiDAR gives its 3D position and mount height. Add a name, then type or scan the MAC or serial from the label (barcode or text). That ID is how an NMS matches the AP to its live device.
    - **Material:** tap a wall. The camera and the wall's thickness suggest a material, and you confirm it or pick another.
    - **Thickness:** at a door or window, tap one face of the wall at the frame edge, then the opposite face straight across.
-4. **On the plan:** tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
-5. **Material library:** per project, edit the dB loss per band (2.4, 5 and 6 GHz) for each material.
+4. **Blueprint:** pinch to zoom around your fingers, drag to pan, and double-tap to zoom in. The buttons are fit, zoom and a layers menu (walls, doors and windows, APs, rooms, objects, dimensions, labels, grid, AP range rings, legend). Expand it to full screen for a minimap and a floor switcher. Tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
+5. **Material library:** 65 materials in 11 categories, with search and filters. Each shows dB per band (2.4, 5 and 6 GHz), its sources, the ITU-R P.2040 physics reference and any published measurement. Every value can be edited per project. See [docs/materials.md](docs/materials.md).
 6. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
 7. **Export for NMS:** builds one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
 
@@ -119,7 +119,7 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Guess]** Pairing thresholds: within 4° parallel, 4 to 60 cm apart, at least 30 cm overlap. Confidence values (0.8, 0.6, 0.85 and so on) are hand-picked.
 
 **Materials and attenuation**
-- **[Guess]** All dB values in the material library are rough planning numbers in the range Wi-Fi planning tools commonly use. They aren't lab-verified. Real loss varies a lot (rebar, moisture, coatings). The calibration walk on the roadmap exists to replace them.
+- **[Guess]** The material catalog ([docs/materials.md](docs/materials.md)) has 65 materials. Its 5 GHz values follow published planning-tool defaults (Hamina, Ekahau) and 3GPP TR 38.901 where those exist. Elsewhere it uses industry-typical values, marked `IND`. 2.4 and 6 GHz are scaled with ITU-R P.2040 curves. They're planning numbers, not measurements of your building. Calibrate on site.
 - **[Guess]** Linear scaling of loss with thickness (capped at 0.5× to 2×) is a planning simplification.
 - **[Limit]** The default camera hint uses Apple's general image classifier, not a material model, so expect weak suggestions. Thickness is the main tie-breaker (painted concrete and painted drywall look the same). For a better hint, add a Core ML model named `MaterialClassifier` (e.g. trained on the MINC materials dataset) to the app, and it's used automatically.
 - **[Guess]** "Low LiDAR confidence means glass" is a heuristic.

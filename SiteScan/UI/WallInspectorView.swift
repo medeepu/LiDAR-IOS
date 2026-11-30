@@ -64,10 +64,16 @@ struct WallInspectorView: View {
                         Picker("Material", selection: Binding(
                             get: { wall.materialId },
                             set: { setMaterial($0, confidence: 1) })) {
-                            ForEach(library.materials(for: .wall)) { m in
-                                Text(m.name).tag(m.id)
+                            ForEach(MaterialCategory.allCases) { c in
+                                let items = library.materials(for: .wall).filter { $0.categoryValue == c }
+                                if !items.isEmpty {
+                                    Section(c.label) {
+                                        ForEach(items) { m in Text(m.name).tag(m.id) }
+                                    }
+                                }
                             }
                         }
+                        .pickerStyle(.navigationLink)
                         LabeledContent("Status", value: statusText(wall))
                         let att = library.material(wall.materialId).attenuation(thicknessM: wall.thicknessM)
                         LabeledContent("Loss per pass", value: WiFiBand.allCases.map { "\($0.rawValue): \(att[$0].dB)" }.joined(separator: "  "))
@@ -102,6 +108,7 @@ struct WallInspectorView: View {
                         }
                     }
                 }
+                .themedForm()
                 .navigationTitle("Wall")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -178,4 +185,12 @@ struct WallInspectorView: View {
         }
         thicknessText = ""
     }
+}
+
+#Preview("Wall inspector") {
+    let store = ProjectStore.preview
+    let p = store.projects[0]
+    return WallInspectorView(projectId: p.id, floorId: p.floors[0].id, wallId: p.floors[0].walls[5].id)
+        .environmentObject(store)
+        .preferredColorScheme(.dark)
 }
