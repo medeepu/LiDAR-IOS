@@ -1,0 +1,132 @@
+# SiteScan: iPhone LiDAR blueprints for Wi-Fi planning
+
+SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. Everything exports as a vendor-neutral JSON model (`sitemodel/0.1`) plus a PNG, SVG and DXF plan per floor, ready for an NMS such as ManageEngine OpManager.
+
+The phone does **not** measure Wi-Fi, because iOS gives apps no RSSI access. Signal measurement (the Android walk app) is later on the roadmap.
+
+> **Status: first version, untested on a device.** I wrote this without a Mac, so it has never been compiled or run. Expect a few compile fixes the first time you build it. Apple's RoomPlan/ARKit APIs can't be checked off-device. Section 6 lists the places most likely to need attention.
+
+---
+
+## 1. What you need
+
+| | |
+|---|---|
+| Mac | macOS 14.5 or later with **Xcode 16 or later**. The project uses Xcode 16's folder-synced project format. |
+| Device | iPhone 12 Pro or later Pro/Pro Max, or an iPad Pro with LiDAR, on **iOS 17 or later**. The Simulator has no LiDAR, so scanning won't run there. |
+| Apple ID | A free Apple ID works for running on your own phone (the app expires after 7 days). A paid developer account ($99/yr) gives 1-year installs and TestFlight. |
+
+## 2. Build and run
+
+1. Copy this folder to the Mac and open `SiteScan.xcodeproj` in Xcode.
+2. Select the **SiteScan** target, open **Signing & Capabilities**, choose your **Team**, and change the **Bundle Identifier** from `com.example.sitescan` to something unique, such as `com.yourname.sitescan`.
+3. Connect the iPhone by cable. On the phone, turn on **Settings › Privacy & Security › Developer Mode** (it asks you to restart).
+4. Pick the phone as the run destination at the top of Xcode and press **⌘R**.
+5. The first time, the phone may say "Untrusted Developer". Go to **Settings › General › VPN & Device Management**, trust your Apple ID, and run again.
+
+If the project won't open (for example, in an older Xcode), regenerate it with XcodeGen:
+
+```bash
+brew install xcodegen
+xcodegen          # reads project.yml and writes SiteScan.xcodeproj
+```
+
+### Testing the core logic without a phone
+
+The platform-independent code (geometry, thickness pairing, material suggestion, AP analysis, JSON/SVG/DXF export) also builds as a Swift package with unit tests:
+
+```bash
+swift test        # from this folder, on a Mac (or Linux with a Swift toolchain)
+```
+
+## 3. Using the app
+
+1. **Create a site**, then add floors (level number and elevation).
+2. **Scan this floor.** Walk room by room with Apple's RoomPlan scanner. Press *Done with this room*, walk through the door to the next room, then press *Scan next room*. All rooms of a floor share one AR session, so they line up. Press *Finish floor* to merge them.
+   - **Wall thickness:** where you scan the rooms on both sides of a wall in one session, the app pairs the two faces and measures the thickness.
+3. **Mark in AR.** This opens straight after the scan, on the same AR session.
+   - **Place AP:** tap the access point. LiDAR gives its 3D position and mount height. Add a name, then type or scan the MAC or serial from the label (barcode or text). That ID is how an NMS matches the AP to its live device.
+   - **Material:** tap a wall. The camera and the wall's thickness suggest a material, and you confirm it or pick another.
+   - **Thickness:** at a door or window, tap one face of the wall at the frame edge, then the opposite face straight across.
+4. **On the plan:** tap any wall to set its material or thickness by hand. Turn on *Place APs by tapping the plan* to add APs without AR (less precise).
+5. **Material library:** per project, edit the dB loss per band (2.4, 5 and 6 GHz) for each material.
+6. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
+7. **Export for NMS:** builds one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+
+## 4. Importing into an NMS
+
+| Target | How |
+|---|---|
+| **OpManager** (and any tool that takes only a background image) | Upload the PNG. Set the scale from `px_per_m` (or the scale bar). Place APs at the pixel positions computed from `sitemodel.json` (formula in the schema doc). OpManager has no public Wi-Fi floor or heatmap import, so a proper integration means a plugin or companion that reads `sitemodel.json` plus OpManager's live AP data. That's the next roadmap step. |
+| **SolarWinds, Zabbix** | Same as above: PNG plus scale, and APs at x/y. Zabbix can be scripted through its API. |
+| **CAD-based planners (e.g. TP-Link Omada)** | Import the DXF in **metres**. Map each `WALL_<MATERIAL>` layer to a wall type. |
+| **Your own tools / heatmap engine** | Read `sitemodel.json` directly. It has walls with per-band loss, openings, APs, and precomputed AP pairs. |
+
+## 5. Project layout
+
+```
+SiteScan.xcodeproj        Xcode 16 project (folder-synced: new files in SiteScan/ are picked up automatically)
+project.yml               XcodeGen fallback
+Package.swift             Swift package for the Core folder + unit tests
+SiteScan/
+  App/                    App entry point
+  Core/                   Foundation-only logic, shared with the Swift package
+    Geometry.swift          Vec2/Vec3, segments, plan frame
+    SiteModel.swift         Floor, Wall, Opening, Obstacle, Room, AccessPoint, SiteProject
+    Materials.swift         Material library, per-band dB, thickness scaling
+    WallThickness.swift     Two-face pairing, reveal measurement
+    MaterialSuggester.swift Camera labels + thickness -> ranked material guesses
+    APAnalysis.swift        AP pairs, walls crossed, free-space + wall loss
+    Export/                 PlanDrawing (shared renderer input), SVG, DXF, sitemodel JSON
+  Scanning/               RoomPlan capture on a shared ARSession, multi-room merge, RoomPlan -> model
+  Annotate/               AR view (ARKit + SceneKit), AP / material / thickness taps, Vision classifier
+  UI/                     SwiftUI screens (projects, floors, plan canvas, inspectors, materials, export)
+  Store/                  JSON persistence in the app's Documents folder
+  Export/                 PNG renderer, zip bundle
+Tests/SiteScanCoreTests/  Unit tests for Core
+docs/sitemodel-0.1.md     Export format
+```
+
+## 6. Limitations, guesses and things to verify
+
+Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen by reasoning (not measured or verified), **[Verify]** an API detail I couldn't compile-check.
+
+**Accuracy and scanning**
+- **[Limit]** RoomPlan is tuned for homes (roughly up to 186 m² per scan, per Apple). Large offices need several rooms per floor, and drift grows on long corridors. Check one tape-measured line per floor.
+- **[Limit]** Each floor is a separate scan with its own origin. Floor elevations are typed in, and floors aren't aligned to each other horizontally.
+- **[Limit]** AR marking needs the floor's scan session from the *current app run*. After the app restarts, use plan taps or re-scan. (Saving an ARWorldMap to resume later is a roadmap item.)
+- **[Limit]** Glass partitions may be missed as walls entirely, because LiDAR sees through glass. Test this early.
+- **[Limit]** APs above a false ceiling can't be seen. Tap where they are and correct the height.
+
+**Thickness**
+- **[Limit]** RoomPlan reports zero-thickness walls. Thickness is measured only by face pairing (both rooms scanned in one session) or by AR reveal taps. Otherwise it's the material's typical value, marked `material_default` with low confidence.
+- **[Guess]** Pairing thresholds: within 4° parallel, 4 to 60 cm apart, at least 30 cm overlap. Confidence values (0.8, 0.6, 0.85 and so on) are hand-picked.
+
+**Materials and attenuation**
+- **[Guess]** All dB values in the material library are rough planning numbers in the range Wi-Fi planning tools commonly use. They aren't lab-verified. Real loss varies a lot (rebar, moisture, coatings). The calibration walk on the roadmap exists to replace them.
+- **[Guess]** Linear scaling of loss with thickness (capped at 0.5× to 2×) is a planning simplification.
+- **[Limit]** The default camera hint uses Apple's general image classifier, not a material model, so expect weak suggestions. Thickness is the main tie-breaker (painted concrete and painted drywall look the same). For a better hint, add a Core ML model named `MaterialClassifier` (e.g. trained on the MINC materials dataset) to the app, and it's used automatically.
+- **[Guess]** "Low LiDAR confidence means glass" is a heuristic.
+
+**AP analysis**
+- **[Limit]** Walls crossed are found in 2D. Height is ignored, so a line over a low window sill still counts as crossing the wall. Cross-floor pairs count slabs only.
+- **[Limit]** Estimated path loss = free-space loss + wall loss. It has no antenna pattern, transmit power or multipath. It's a planning estimate for the NMS to refine.
+
+**Export**
+- **[Limit]** DXF is R12 ASCII with no units header, so tell the importer "metres".
+- **[Verify]** Export zipping uses `NSFileCoordinator`'s `.forUploading` option, the standard iOS trick for zipping without a library.
+
+**APIs to check on first build** (most likely compile or runtime issues)
+- **[Verify]** `RoomCaptureView(frame:arSession:)` and `captureSession.stop(pauseARSession: false)` (iOS 17 multi-room APIs).
+- **[Verify]** `StructureBuilder(options: [.beautifyObjects]).capturedStructure(from:)` and the `CapturedStructure` properties (`walls`, `doors`, `windows`, `openings`, `floors`, `objects`, `rooms`). There's a fallback if merging fails at runtime.
+- **[Verify]** `CapturedRoom.Section.Label` cases used for room names.
+- **[Verify]** Re-running the shared ARSession with an `ARWorldTrackingConfiguration` (mesh + depth) *without* reset options keeps the scan's world origin. If AP spheres don't sit where you tapped relative to the wall overlay, this is the place to look.
+
+## 7. Roadmap
+
+1. Field test on one real office floor against a tape measure or an existing CAD plan.
+2. Save and restore ARWorldMap, so AR marking can resume after an app restart.
+3. Automatic thickness from door and window reveals, using the LiDAR mesh.
+4. A trained material model (Core ML).
+5. NMS adapters: an OpManager companion (floor map + heatmap layer joined by AP MAC), the Zabbix API, and an Ekahau `.esx` writer.
+6. An Android signal-walk app to calibrate wall losses from measurements.

@@ -1,0 +1,163 @@
+import Foundation
+
+// A floor plan as a flat list of drawing primitives in plan metres. The SVG
+// exporter, the PNG renderer (CoreGraphics, app side) and the in-app plan view
+// all draw from this, so they always match.
+
+enum TextAnchor: String { case start, middle, end }
+
+enum PlanPrimitive {
+    case polygon(points: [Vec2], fill: String, fillOpacity: Double, stroke: String?, strokeWidthPx: Double)
+    /// widthM is the real-world width (wall thickness); minWidthPx keeps thin walls visible.
+    case line(a: Vec2, b: Vec2, color: String, widthM: Double, minWidthPx: Double, dashed: Bool)
+    case circle(center: Vec2, radiusPx: Double, fill: String, stroke: String, strokeWidthPx: Double)
+    case text(at: Vec2, text: String, sizePx: Double, color: String, anchor: TextAnchor, bold: Bool)
+}
+
+struct PlanStyle {
+    var pxPerM: Double = 50
+    var marginM: Double = 1.0
+    var showWallLabels: Bool = false
+    var showRoomNames: Bool = true
+    var showLegend: Bool = true
+    var title: String? = nil
+}
+
+/// Maps plan metres to image pixels (y flipped). px = originPx.x + x * pxPerM, py = originPx.y - y * pxPerM.
+struct ImageMapping {
+    var pxPerM: Double
+    var originPx: Vec2
+    var widthPx: Int
+    var heightPx: Int
+
+    func toPixels(_ p: Vec2) -> (x: Double, y: Double) {
+        (originPx.x + p.x * pxPerM, originPx.y - p.y * pxPerM)
+    }
+}
+
+struct PlanDrawing {
+    var mapping: ImageMapping
+    var primitives: [PlanPrimitive]
+    /// Plan-metre bounds of the floor content (without margins and footer).
+    var contentBounds: Bounds2D?
+
+    static func build(floor: Floor, library: MaterialLibrary, style: PlanStyle = .init(), selectedId: String? = nil) -> PlanDrawing {
+        let ppm = style.pxPerM
+        let content = Bounds2D(points: floor.allPoints) ?? Bounds2D(points: [Vec2(0, 0), Vec2(5, 5)])!
+
+        // Footer (scale bar + legend) lives below the content, sized in pixels.
+        let usedMaterials = Array(Set(floor.walls.map { $0.materialId } + floor.openings.map { $0.materialId }))
+            .sorted()
+            .map { library.material($0) }
+            .filter { $0.id != "air" }
+        let legendRows = style.showLegend ? Int(ceil(Double(usedMaterials.count) / 3.0)) : 0
+        let footerPx = 40.0 + Double(legendRows) * 20.0 + (style.title != nil ? 24 : 0)
+        let footerM = footerPx / ppm
+
+        let minX = content.min.x - style.marginM
+        let maxX = content.max.x + style.marginM
+        let maxY = content.max.y + style.marginM
+        let minY = content.min.y - style.marginM - footerM
+        let widthPx = max(320, Int(ceil((maxX - minX) * ppm)))
+        let heightPx = Int(ceil((maxY - minY) * ppm))
+        let mapping = ImageMapping(pxPerM: ppm, originPx: Vec2(-minX * ppm, maxY * ppm),
+                                   widthPx: widthPx, heightPx: heightPx)
+
+        var prims: [PlanPrimitive] = []
+
+        // Rooms
+        for room in floor.rooms where room.polygon.count >= 3 {
+            prims.append(.polygon(points: room.polygon, fill: "#F5F5F5", fillOpacity: 1, stroke: nil, strokeWidthPx: 0))
+        }
+        // Obstacles
+        for o in floor.obstacles where o.polygon.count >= 3 {
+            let m = library.material(o.materialId)
+            prims.append(.polygon(points: o.polygon, fill: m.colorHex, fillOpacity: 0.35, stroke: m.colorHex, strokeWidthPx: 1))
+        }
+        // Walls (centreline, drawn at real thickness)
+        for w in floor.walls {
+            let m = library.material(w.materialId)
+            let selected = w.id == selectedId
+            prims.append(.line(a: w.start, b: w.end, color: selected ? "#FF1744" : m.colorHex,
+                               widthM: w.thicknessM, minWidthPx: selected ? 5 : 3,
+                               dashed: w.materialSource != .confirmed && w.materialId == MaterialLibrary.unknownId))
+        }
+        // Openings, drawn over their wall
+        for o in floor.openings {
+            guard let w = floor.wall(o.wallId) else { continue }
+            let d = w.segment.direction
+            let c = w.start + d * o.offsetM
+            let a = c - d * (o.widthM / 2), b = c + d * (o.widthM / 2)
+            let color: String
+            switch o.kind {
+            case .door: color = library.material(o.materialId).colorHex
+            case .window: color = library.material(o.materialId).colorHex
+            case .opening: color = "#FFFFFF"
+            }
+            let selected = o.id == selectedId
+            prims.append(.line(a: a, b: b, color: selected ? "#FF1744" : color, widthM: w.thicknessM + 0.04,
+                               minWidthPx: 5, dashed: false))
+            if o.kind == .door {
+                // Simple door swing marker: a short perpendicular tick at the hinge.
+                let n = d.perpendicular * o.widthM * 0.6
+                prims.append(.line(a: a, b: a + n, color: "#795548", widthM: 0, minWidthPx: 1, dashed: true))
+            }
+        }
+        // Room names
+        if style.showRoomNames {
+            for room in floor.rooms where room.polygon.count >= 3 && !room.name.isEmpty {
+                prims.append(.text(at: polygonCentroid(room.polygon), text: room.name, sizePx: 12,
+                                   color: "#757575", anchor: .middle, bold: false))
+            }
+        }
+        if style.showWallLabels {
+            for w in floor.walls {
+                prims.append(.text(at: w.segment.midpoint, text: w.id, sizePx: 9, color: "#424242", anchor: .middle, bold: false))
+            }
+        }
+        // Access points
+        for ap in floor.accessPoints {
+            let selected = ap.id == selectedId
+            prims.append(.circle(center: ap.position, radiusPx: selected ? 10 : 8, fill: "#00C853",
+                                 stroke: selected ? "#FF1744" : "#1B5E20", strokeWidthPx: 2))
+            prims.append(.text(at: ap.position + Vec2(0, 14 / ppm), text: ap.name, sizePx: 11,
+                               color: "#1B5E20", anchor: .middle, bold: true))
+        }
+
+        // Footer: title, scale bar, legend.
+        var y = content.min.y - style.marginM - 16 / ppm
+        let x0 = minX + 16 / ppm
+        if let title = style.title {
+            prims.append(.text(at: Vec2(x0, y), text: title, sizePx: 14, color: "#212121", anchor: .start, bold: true))
+            y -= 24 / ppm
+        }
+        let barM = niceScaleLength(widthM: maxX - minX)
+        prims.append(.line(a: Vec2(x0, y), b: Vec2(x0 + barM, y), color: "#212121", widthM: 0, minWidthPx: 3, dashed: false))
+        prims.append(.line(a: Vec2(x0, y - 4 / ppm), b: Vec2(x0, y + 4 / ppm), color: "#212121", widthM: 0, minWidthPx: 2, dashed: false))
+        prims.append(.line(a: Vec2(x0 + barM, y - 4 / ppm), b: Vec2(x0 + barM, y + 4 / ppm), color: "#212121", widthM: 0, minWidthPx: 2, dashed: false))
+        prims.append(.text(at: Vec2(x0 + barM + 8 / ppm, y - 4 / ppm), text: "\(formatMetres(barM))  (\(Int(ppm)) px/m)",
+                           sizePx: 11, color: "#212121", anchor: .start, bold: false))
+        y -= 24 / ppm
+        if style.showLegend {
+            let colW = (maxX - minX - 32 / ppm) / 3
+            for (i, m) in usedMaterials.enumerated() {
+                let cx = x0 + Double(i % 3) * colW
+                let cy = y - Double(i / 3) * 20 / ppm
+                prims.append(.line(a: Vec2(cx, cy), b: Vec2(cx + 18 / ppm, cy), color: m.colorHex, widthM: 0, minWidthPx: 6, dashed: false))
+                prims.append(.text(at: Vec2(cx + 24 / ppm, cy - 4 / ppm), text: m.name, sizePx: 10, color: "#424242", anchor: .start, bold: false))
+            }
+        }
+
+        return PlanDrawing(mapping: mapping, primitives: prims, contentBounds: Bounds2D(points: floor.allPoints))
+    }
+
+    static func niceScaleLength(widthM: Double) -> Double {
+        let target = widthM / 5
+        for c in [0.5, 1, 2, 5, 10, 20, 50, 100] where c >= target { return c }
+        return 100
+    }
+
+    static func formatMetres(_ m: Double) -> String {
+        m < 1 ? "\(Int(m * 100)) cm" : (m == m.rounded() ? "\(Int(m)) m" : String(format: "%.1f m", m))
+    }
+}

@@ -1,0 +1,93 @@
+import Foundation
+import SwiftUI
+
+/// Keeps projects on disk under Documents/Projects/<id>/project.json, with an
+/// assets folder per project for photos and raw RoomPlan files.
+@MainActor
+final class ProjectStore: ObservableObject {
+    @Published private(set) var projects: [SiteProject] = []
+    @Published var lastError: String?
+
+    private let root: URL
+
+    init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        root = docs.appendingPathComponent("Projects", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        load()
+    }
+
+    // MARK: Paths
+
+    func folder(for projectId: String) -> URL {
+        root.appendingPathComponent(projectId, isDirectory: true)
+    }
+
+    func assetsFolder(for projectId: String) -> URL {
+        let url = folder(for: projectId).appendingPathComponent("assets", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func assetURL(projectId: String, file: String) -> URL {
+        assetsFolder(for: projectId).appendingPathComponent(file)
+    }
+
+    // MARK: CRUD
+
+    func project(_ id: String) -> SiteProject? { projects.first { $0.id == id } }
+
+    @discardableResult
+    func create(name: String) -> SiteProject {
+        var p = SiteProject.new(name: name.isEmpty ? "New site" : name)
+        p.floors = [Floor(id: UUID().uuidString, name: "Ground floor", level: 0, elevationM: 0, ceilingHeightM: nil)]
+        save(p)
+        return p
+    }
+
+    func save(_ project: SiteProject) {
+        var p = project
+        p.updatedAt = Date()
+        if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
+        projects.sort { $0.updatedAt > $1.updatedAt }
+        do {
+            let dir = folder(for: p.id)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            enc.dateEncodingStrategy = .iso8601
+            try enc.encode(p).write(to: dir.appendingPathComponent("project.json"), options: .atomic)
+        } catch {
+            lastError = "Could not save project: \(error.localizedDescription)"
+        }
+    }
+
+    /// Convenience: mutate one project in place and save.
+    func update(_ id: String, _ change: (inout SiteProject) -> Void) {
+        guard var p = project(id) else { return }
+        change(&p)
+        save(p)
+    }
+
+    func updateFloor(projectId: String, floorId: String, _ change: (inout Floor) -> Void) {
+        update(projectId) { p in
+            guard let i = p.floors.firstIndex(where: { $0.id == floorId }) else { return }
+            change(&p.floors[i])
+        }
+    }
+
+    func delete(_ id: String) {
+        projects.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: folder(for: id))
+    }
+
+    private func load() {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        projects = dirs.compactMap { dir in
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("project.json")) else { return nil }
+            return try? dec.decode(SiteProject.self, from: data)
+        }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+}
