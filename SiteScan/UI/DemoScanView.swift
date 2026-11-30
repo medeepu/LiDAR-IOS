@@ -169,10 +169,8 @@ struct DemoScanView: View {
         f.rooms = []
         f.accessPoints = []
         f.coverage = coverage
-        if f.walls.isEmpty && !(isBlueprint && floor.underlay?.isAligned == true) {
-            // Keep the canvas framed on the building while nothing is visible yet.
-            f.rooms = [Room(id: "frame", name: "", polygon: DemoSite.rect(0, 0, 20, 12))]
-        }
+        // Keep the canvas framed on the whole building from the first frame (no label, faint fill).
+        f.rooms = [Room(id: "frame", name: "", polygon: DemoSite.rect(0, 0, 20, 12))]
         if !isBlueprint { f.underlay = nil }
         return f
     }

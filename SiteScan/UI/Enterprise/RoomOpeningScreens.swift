@@ -301,11 +301,25 @@ struct ObjectListView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Objects RoomPlan recognised. Large metal objects (racks, fridges, cabinets) block Wi-Fi like a wall. \"Traced\" objects have their real outline from the LiDAR mesh, not just a box.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
-                    ObjectFilterBar(filter: filters.binding(floorId),
-                                    counts: Dictionary(grouping: floor.obstacles, by: { $0.group }).mapValues { $0.count })
+                    let filter = filters.byFloor[floorId] ?? ObjectFilter()
+                    let counts = Dictionary(grouping: floor.obstacles, by: { $0.group }).mapValues { $0.count }
+                    let shown = floor.obstacles.filter { filter.shows($0) }
+                    // Wrapping grid of tap targets (no nested horizontal scroll view).
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(ObjectGroup.allCases.filter { (counts[$0] ?? 0) > 0 }) { g in
+                            groupChip(g, count: counts[g] ?? 0, on: filter.shows(g))
+                        }
+                    }
+                    HStack {
+                        Text("Showing \(shown.count) of \(floor.obstacles.count)").font(Theme.caption).foregroundStyle(Theme.textDim)
+                        Spacer()
+                        if !filter.hidden.isEmpty {
+                            Button("Show all") { filters.byFloor[floorId] = ObjectFilter() }
+                                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.accent)
+                        }
+                    }
                     VStack(spacing: 0) {
-                        let filter = filters.byFloor[floorId] ?? ObjectFilter()
-                        ForEach(Array(floor.obstacles.filter { filter.shows($0) }.enumerated()), id: \.element.id) { i, o in
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, o in
                             if i > 0 { Divider().overlay(Theme.hairline) }
                             objectRow(o, project.materials)
                         }
@@ -318,7 +332,43 @@ struct ObjectListView: View {
             .themedBackground()
             .navigationTitle("Objects")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        ForEach(ObjectGroup.allCases) { g in
+                            Toggle(g.title, isOn: Binding(
+                                get: { (filters.byFloor[floorId] ?? ObjectFilter()).shows(g) },
+                                set: { _ in toggle(g) }))
+                        }
+                    } label: {
+                        Image(systemName: (filters.byFloor[floorId]?.hidden.isEmpty ?? true)
+                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                }
+            }
         }
+    }
+
+    private func toggle(_ g: ObjectGroup) {
+        var f = filters.byFloor[floorId] ?? ObjectFilter()
+        f.toggle(g)
+        filters.byFloor[floorId] = f
+        Haptics.select()
+    }
+
+    private func groupChip(_ g: ObjectGroup, count: Int, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: on ? "checkmark" : g.symbol).font(.system(size: 10, weight: .bold))
+            Text(g.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+            Text("\(count)").font(.system(size: 10, weight: .bold)).opacity(0.7)
+        }
+        .foregroundStyle(on ? Color(hex: "#141414") : Theme.textDim)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .frame(maxWidth: .infinity)
+        .background(Capsule().fill(on ? Theme.accent.opacity(0.9) : Theme.surfaceHigh))
+        .contentShape(Capsule())
+        .onTapGesture { toggle(g) }
+        .accessibilityAddTraits(.isButton)
     }
 
     private func objectRow(_ o: Obstacle, _ lib: MaterialLibrary) -> some View {

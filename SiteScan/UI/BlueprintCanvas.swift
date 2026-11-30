@@ -129,7 +129,11 @@ enum BlueprintRenderer {
             // doesn't count, so room labels may sit under it.
             taken += floor.accessPoints.map { apDotBox(vp.toView($0.position)) }
             if layers.labels && !compact {
-                badges = layoutAPBadges(&ctx, floor: floor, vp: vp, avoid: taken)
+                let objectBoxes = layers.obstacles
+                    ? floor.obstacles.filter { $0.outline.count >= 3 && !layers.hiddenGroups.contains($0.group) }
+                        .map { polygonPath($0.outline, vp).boundingRect }
+                    : []
+                badges = layoutAPBadges(&ctx, floor: floor, vp: vp, avoid: taken, prefer: objectBoxes)
                 taken += badges.values
             }
         }
@@ -306,7 +310,9 @@ enum BlueprintRenderer {
     }
 
     /// Picks each AP's name-badge spot (below, above, right, left of the dot), the first that is clear.
-    static func layoutAPBadges(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect]) -> [String: CGRect] {
+    /// `avoid` must stay clear (tags, dots, other badges); `prefer` is avoided when some option allows it (objects).
+    static func layoutAPBadges(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, avoid: [CGRect],
+                               prefer: [CGRect] = []) -> [String: CGRect] {
         var taken = avoid
         var out: [String: CGRect] = [:]
         for ap in floor.accessPoints {
@@ -320,7 +326,9 @@ enum BlueprintRenderer {
                 CGRect(x: c.x - 14 - pw, y: c.y - ph / 2, width: pw, height: ph),
             ]
             let own = apDotBox(c)
-            let pick = options.first { o in !taken.contains { $0 != own && $0.intersects(o) } } ?? options[0]
+            func hard(_ o: CGRect) -> Bool { taken.contains { $0 != own && $0.intersects(o) } }
+            func soft(_ o: CGRect) -> Bool { prefer.contains { $0.intersects(o) } }
+            let pick = options.first { !hard($0) && !soft($0) } ?? options.first { !hard($0) } ?? options[0]
             out[ap.id] = pick
             taken.append(pick)
         }
