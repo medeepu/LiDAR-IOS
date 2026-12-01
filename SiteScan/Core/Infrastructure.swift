@@ -98,20 +98,28 @@ struct CableEstimate: Hashable {
     var warning: String? {
         switch status {
         case .ok: return nil
-        case .near: return String(format: "%.0f m permanent link, close to the 90 m limit.", permanentLinkM)
+        case .near: return String(format: "%.0f m permanent link, close to the %.0f m limit.", permanentLinkM, CablePlanner.permanentLinkLimitM)
         case .over:
             return channelM > CablePlanner.channelLimitM
-                ? String(format: "%.0f m channel, over the 100 m Ethernet limit. Add a closet nearer this AP, or a PoE extender.", channelM)
-                : String(format: "%.0f m permanent link, over the 90 m limit.", permanentLinkM)
+                ? String(format: "%.0f m channel, over the %.0f m limit. Add a closet nearer this AP, or a PoE extender.", channelM, CablePlanner.channelLimitM)
+                : String(format: "%.0f m permanent link, over the %.0f m limit.", permanentLinkM, CablePlanner.permanentLinkLimitM)
         }
     }
 }
 
 enum CablePlanner {
-    static let channelLimitM = 100.0
-    static let permanentLinkLimitM = 90.0
+    // Settings › Cabling (defaults: TIA-568 / ISO 11801). Set by the app from settings.
+    private(set) static var channelLimitM = 100.0
+    private(set) static var permanentLinkLimitM = 90.0
     /// Warn from this permanent link length.
-    static let nearLimitM = 80.0
+    private(set) static var nearLimitM = 80.0
+
+    /// Sets the length rules, keeping warn ≤ link ≤ channel.
+    static func setLimits(warnM: Double, linkM: Double, channelM: Double) {
+        channelLimitM = max(10, channelM)
+        permanentLinkLimitM = min(max(10, linkM), channelLimitM)
+        nearLimitM = min(max(0, warnM), permanentLinkLimitM)
+    }
     static let defaultTrayHeightM = 3.0
 
     /// Right-angle route from `a` to `b`, along the longer axis first.

@@ -120,7 +120,7 @@ struct VersionRow: View {
                     Text(version.label).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
                     if isCurrent { Chip(text: "Current", color: Theme.good) }
                 }
-                Text("\(version.author) · \(version.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                Text("\(version.author) · \(DisplayDates.dateTime(version.createdAt))")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
                 Text(version.changes.prefix(3).joined(separator: " · "))
                     .font(Theme.caption).foregroundStyle(Theme.textFaint).lineLimit(2).multilineTextAlignment(.leading)
@@ -178,7 +178,7 @@ struct VersionDetailView: View {
                     }
 
                     DetailCard(title: v.title + " · " + v.label) {
-                        ValueRow(label: "Saved", value: v.createdAt.formatted(date: .abbreviated, time: .shortened))
+                        ValueRow(label: "Saved", value: DisplayDates.dateTime(v.createdAt))
                         ValueRow(label: "By", value: v.author)
                         ValueRow(label: "Kind", value: v.kind.label)
                         if let r = v.restoredFrom { ValueRow(label: "Restored from", value: "v\(r)") }

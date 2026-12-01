@@ -71,6 +71,98 @@ enum DisplayUnits {
     static func fromMetres(_ m: Double) -> Double { system == .metric ? m : m * feetPerMetre }
 }
 
+enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
+    case system, dark, light
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "Match iPhone"
+        case .dark: return "Dark"
+        case .light: return "Light"
+        }
+    }
+}
+
+enum DateFormatChoice: String, Codable, CaseIterable, Identifiable {
+    case system, iso, dayMonthYear = "dmy", monthDayYear = "mdy"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "Match iPhone"
+        case .iso: return "2026-12-31"
+        case .dayMonthYear: return "31/12/2026"
+        case .monthDayYear: return "12/31/2026"
+        }
+    }
+}
+
+/// Formats dates for screens and reports in the chosen style. Data files always use ISO 8601.
+enum DisplayDates {
+    /// Set by the app from settings at launch and whenever the setting changes.
+    static var choice: DateFormatChoice = .system
+
+    private static func formatter(_ pattern: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = pattern
+        return f
+    }
+
+    private static var datePattern: String? {
+        switch choice {
+        case .system: return nil
+        case .iso: return "yyyy-MM-dd"
+        case .dayMonthYear: return "dd/MM/yyyy"
+        case .monthDayYear: return "MM/dd/yyyy"
+        }
+    }
+
+    /// "1 Dec 2026" or "2026-12-01".
+    static func date(_ d: Date) -> String {
+        guard let p = datePattern else {
+            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .none
+            return f.string(from: d)
+        }
+        return formatter(p).string(from: d)
+    }
+
+    /// Date and time: "1 Dec 2026 at 16:20" or "2026-12-01 16:20".
+    static func dateTime(_ d: Date) -> String {
+        guard let p = datePattern else {
+            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
+            return f.string(from: d)
+        }
+        return formatter(p + " HH:mm").string(from: d)
+    }
+
+    static func time(_ d: Date) -> String {
+        let f = DateFormatter(); f.dateStyle = .none; f.timeStyle = .short
+        return f.string(from: d)
+    }
+}
+
+enum PhotoSize: Int, Codable, CaseIterable, Identifiable {
+    /// Longest edge in pixels; 0 keeps the camera's full size.
+    case original = 0, large = 3024, medium = 2048, small = 1280
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .original: return "Full size"
+        case .large: return "Large (3024 px)"
+        case .medium: return "Medium (2048 px)"
+        case .small: return "Small (1280 px)"
+        }
+    }
+    /// Size of the image scaled to fit this setting, or nil when it already fits.
+    func fitted(width: Double, height: Double) -> (Double, Double)? {
+        let edge = Double(rawValue)
+        let longest = max(width, height)
+        guard edge > 0, longest > edge else { return nil }
+        let k = edge / longest
+        return ((width * k).rounded(), (height * k).rounded())
+    }
+}
+
 enum AutoBackup: String, Codable, CaseIterable, Identifiable {
     case off, afterEachVersion = "after_each_version", daily
     var id: String { rawValue }
@@ -88,6 +180,8 @@ struct AppSettings: Codable, Hashable {
     var surveyorName: String = ""
     var company: String = ""
     var units: UnitSystem = .metric
+    var dateFormat: DateFormatChoice = .system
+    var appearance: AppearanceMode = .dark
 
     // Scanning
     var defaultScanMode: ScanMode = .fromScratch
@@ -117,6 +211,10 @@ struct AppSettings: Codable, Hashable {
     /// Photos and meshes are kept for the newest N versions of each floor; older versions keep
     /// their plan data only. 0 keeps everything.
     var keepMediaVersions: Int = 0
+    /// Longest edge of photos saved into a site; smaller photos make smaller backups.
+    var photoSize: PhotoSize = .medium
+    /// JPEG quality for saved photos, 0.5 to 1.
+    var photoQuality: Double = 0.8
 
     // Phase 2: RF, catalogue, cabling, export presets
     /// Country for new sites' RF settings.
@@ -128,6 +226,10 @@ struct AppSettings: Codable, Hashable {
     /// Tray height when a floor has no ceiling height.
     var cableTrayHeightM: Double = 3
     var cableType: String = "Cat6A"
+    /// Cable length rules (TIA-568 / ISO 11801 defaults): warn from, permanent link limit, channel limit.
+    var cableWarnM: Double = 80
+    var cableLinkLimitM: Double = 90
+    var cableChannelLimitM: Double = 100
     var customExportPresets: [ExportPreset] = []
     var defaultExportPresetId: String? = nil
 
@@ -143,6 +245,8 @@ struct AppSettings: Codable, Hashable {
         surveyorName = (try? c.decode(String.self, forKey: .surveyorName)) ?? d.surveyorName
         company = (try? c.decode(String.self, forKey: .company)) ?? d.company
         units = (try? c.decode(UnitSystem.self, forKey: .units)) ?? d.units
+        dateFormat = (try? c.decode(DateFormatChoice.self, forKey: .dateFormat)) ?? d.dateFormat
+        appearance = (try? c.decode(AppearanceMode.self, forKey: .appearance)) ?? d.appearance
         defaultScanMode = (try? c.decode(ScanMode.self, forKey: .defaultScanMode)) ?? d.defaultScanMode
         defaultFocus = (try? c.decode(Set<ScanFocus>.self, forKey: .defaultFocus)) ?? d.defaultFocus
         autoVersionOnScan = (try? c.decode(Bool.self, forKey: .autoVersionOnScan)) ?? d.autoVersionOnScan
@@ -160,12 +264,17 @@ struct AppSettings: Codable, Hashable {
         autoBackup = (try? c.decode(AutoBackup.self, forKey: .autoBackup)) ?? d.autoBackup
         keepBackupsPerSite = (try? c.decode(Int.self, forKey: .keepBackupsPerSite)) ?? d.keepBackupsPerSite
         keepMediaVersions = (try? c.decode(Int.self, forKey: .keepMediaVersions)) ?? d.keepMediaVersions
+        photoSize = (try? c.decode(PhotoSize.self, forKey: .photoSize)) ?? d.photoSize
+        photoQuality = (try? c.decode(Double.self, forKey: .photoQuality)) ?? d.photoQuality
         defaultCountry = (try? c.decode(String.self, forKey: .defaultCountry)) ?? d.defaultCountry
         favouriteModels = (try? c.decode([String].self, forKey: .favouriteModels)) ?? d.favouriteModels
         cableSlackM = (try? c.decode(Double.self, forKey: .cableSlackM)) ?? d.cableSlackM
         cablePatchAllowanceM = (try? c.decode(Double.self, forKey: .cablePatchAllowanceM)) ?? d.cablePatchAllowanceM
         cableTrayHeightM = (try? c.decode(Double.self, forKey: .cableTrayHeightM)) ?? d.cableTrayHeightM
         cableType = (try? c.decode(String.self, forKey: .cableType)) ?? d.cableType
+        cableWarnM = (try? c.decode(Double.self, forKey: .cableWarnM)) ?? d.cableWarnM
+        cableLinkLimitM = (try? c.decode(Double.self, forKey: .cableLinkLimitM)) ?? d.cableLinkLimitM
+        cableChannelLimitM = (try? c.decode(Double.self, forKey: .cableChannelLimitM)) ?? d.cableChannelLimitM
         customExportPresets = (try? c.decode([ExportPreset].self, forKey: .customExportPresets)) ?? d.customExportPresets
         defaultExportPresetId = try? c.decode(String.self, forKey: .defaultExportPresetId)
         // Settings saved before onboarding existed belong to someone who already set the app up.
@@ -181,6 +290,13 @@ struct AppSettings: Codable, Hashable {
     }
 
     private static let defaultsValue = AppSettings()
+
+    /// Pushes the settings that non-view code reads into their static homes.
+    func applyGlobals() {
+        DisplayUnits.system = units
+        DisplayDates.choice = dateFormat
+        CablePlanner.setLimits(warnM: cableWarnM, linkM: cableLinkLimitM, channelM: cableChannelLimitM)
+    }
 
     /// The New Scan sheet starts with these.
     var scanSetup: ScanSetup {

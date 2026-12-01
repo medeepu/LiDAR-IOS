@@ -239,7 +239,7 @@ struct ExportView: View {
                         Image(systemName: r.allValid ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                             .font(.system(size: 12)).foregroundStyle(r.allValid ? Theme.good : Theme.warn)
                     }
-                    Text("\(r.at.formatted(date: .abbreviated, time: .shortened))" + (r.author.isEmpty ? "" : " · \(r.author)")
+                    Text("\(DisplayDates.dateTime(r.at))" + (r.author.isEmpty ? "" : " · \(r.author)")
                          + " · \(r.files) files · \(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file))")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                     Text(r.floorVersions.keys.sorted { (r.floorNames[$0] ?? "") < (r.floorNames[$1] ?? "") }
@@ -404,5 +404,5 @@ struct ExportView: View {
     let store = ProjectStore.preview
     return ExportView(projectId: store.projects[0].id)
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

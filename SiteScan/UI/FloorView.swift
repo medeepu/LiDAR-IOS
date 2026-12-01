@@ -281,7 +281,7 @@ struct FloorView: View {
                     let over = CablePlanner.statuses(project: project, floorId: floor.id).values.filter { $0 == .over }.count
                     InventoryRow(symbol: "cable.connector", title: "Closets and cables",
                                  value: "\((floor.closets ?? []).count) closets · \(runs.count) runs",
-                                 warning: over > 0 ? "\(over) over 90 m" : nil)
+                                 warning: over > 0 ? "\(over) over \(Int(CablePlanner.permanentLinkLimitM)) m" : nil)
                 }
                 Divider().overlay(Theme.hairline)
                 Button { showEvidence = true } label: {
@@ -663,7 +663,7 @@ struct BlueprintScreen: View {
     return NavigationStack { FloorView(projectId: p.id, floorId: p.floors[0].id) }
         .environmentObject(store)
         .environmentObject(LiveScanSessions.shared)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }
 
 #Preview("Blueprint") {
@@ -671,5 +671,5 @@ struct BlueprintScreen: View {
     let p = store.projects[0]
     return BlueprintScreen(projectId: p.id, initialFloorId: p.floors[0].id)
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

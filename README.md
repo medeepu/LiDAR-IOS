@@ -105,6 +105,13 @@ Five tabs:
 - **Channel plan:** channels and power for every radio across the site, with neighbours (including through slabs) on different channels and power stepped down where co-channel APs are loud. Apply writes them into each AP.
 - **Floors and slabs:** each floor's slab material, an offset to line it up with the floor below (shown as a faint ghost on the plan), and a warning for ceilings over about 5 m, which LiDAR can't measure reliably, so type the height in. Outdoor areas use the outdoor exponent.
 
+### Settings additions
+
+- **General:** date format (match iPhone, ISO, day/month/year, month/day/year) for screens and PDF reports, and appearance (dark, light or match iPhone). Plans and the live scan stay dark. English only for now.
+- **RF:** a *PSC channels only* option for 6 GHz, and indoor EIRP limits per country (typical values; check the regulator). Radios, the planner and the channel plan cap power so power plus antenna gain stays within the limit, and new sites start within it.
+- **Cabling:** the warning, permanent link and channel lengths are editable (standard 80, 90 and 100 m).
+- **Storage:** photo size (full, 3024, 2048 or 1280 px on the long edge) and JPEG quality for new photos.
+
 ### Scanning and editing
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).

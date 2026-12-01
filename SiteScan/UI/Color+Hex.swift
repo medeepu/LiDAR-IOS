@@ -32,3 +32,18 @@ extension Double {
     var metres: String { DisplayUnits.length(self) }
     var dB: String { String(format: "%.0f dB", self) }
 }
+
+/// Saved photos follow Settings › Storage › Photo size and quality.
+enum PhotoSizing {
+    static func jpeg(_ image: UIImage) -> Data? {
+        let s = AppSettingsStore.shared.settings
+        let q = CGFloat(min(1, max(0.5, s.photoQuality)))
+        let w = Double(image.size.width * image.scale), h = Double(image.size.height * image.scale)
+        guard let fit = s.photoSize.fitted(width: w, height: h) else { return image.jpegData(compressionQuality: q) }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let size = CGSize(width: fit.0, height: fit.1)
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        return resized.jpegData(compressionQuality: q)
+    }
+}

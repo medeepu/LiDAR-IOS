@@ -89,7 +89,7 @@ struct NewScanSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appColorScheme()
     }
 
     private var canStart: Bool { setup.mode == .fromScratch || underlay != nil }
@@ -308,7 +308,7 @@ struct BlueprintScaleView: View {
                 if let d = underlay.scaleDistanceM { distanceText = String(format: "%.2f", DisplayUnits.fromMetres(d)) }
             }
         }
-        .preferredColorScheme(.dark)
+        .appColorScheme()
     }
 
     /// The typed distance, in metres.

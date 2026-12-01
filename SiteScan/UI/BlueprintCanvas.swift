@@ -679,7 +679,10 @@ struct BlueprintCanvas: View {
 
     private var fitViewport: BlueprintViewport { BlueprintViewport.fit(bounds, in: size) }
 
-    var body: some View {
+    /// The plan is a drawing: it stays dark in light mode too.
+    var body: some View { canvasBody.environment(\.colorScheme, .dark) }
+
+    @ViewBuilder private var canvasBody: some View {
         GeometryReader { geo in
             Canvas { ctx, sz in
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
@@ -939,7 +942,10 @@ struct BlueprintThumbnail: View {
     let floor: Floor
     let library: MaterialLibrary
 
-    var body: some View {
+    /// The plan is a drawing: it stays dark in light mode too.
+    var body: some View { thumbBody.environment(\.colorScheme, .dark) }
+
+    @ViewBuilder private var thumbBody: some View {
         Canvas { ctx, sz in
             guard let b = Bounds2D(points: floor.allPoints) else {
                 ctx.fill(Path(CGRect(origin: .zero, size: sz)), with: .color(BlueprintRenderer.paper))

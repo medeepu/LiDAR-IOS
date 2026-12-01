@@ -260,7 +260,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             let image = info[.originalImage] as? UIImage
-            onDone(image?.jpegData(compressionQuality: 0.8))
+            onDone(image.flatMap { PhotoSizing.jpeg($0) })
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onDone(nil) }
@@ -314,5 +314,5 @@ struct LabelScannerView: UIViewControllerRepresentable {
                                  mountHeightM: 2.7, mounting: .ceiling, placement: .planTap),
                  photo: nil, onSave: { _ in })
         .environmentObject(ProjectStore.preview)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

@@ -295,8 +295,12 @@ struct CoverageModel {
         let plan = rf[band]
         guard plan.enabled else { return nil }
         let modelMax = m.map { $0.maxTxDbm[band] } ?? plan.maxTxDbm
-        let tx = ap.radios?.first(where: { $0.band == band })?.txPowerDbm ?? min(plan.maxTxDbm, modelMax > 0 ? modelMax : plan.maxTxDbm)
         let pattern = m?.pattern(for: band) ?? AntennaPattern.genericOmni(gainDbi: band == .ghz2_4 ? 3 : 4, frequencyMHz: band.centreMHz, name: "Generic")
+        let radio = ap.radios?.first(where: { $0.band == band })
+        // Within the country's EIRP limit for the radio's width.
+        let eirpCap = rf.allowedTxDbm(band, gainDbi: pattern.peakGainDbi, widthMHz: radio?.widthMHz)
+        let tx = min(radio?.txPowerDbm ?? min(plan.maxTxDbm, modelMax > 0 ? modelMax : plan.maxTxDbm),
+                     max(eirpCap, plan.minTxDbm))
         let offset = floor.alignOffset ?? .zero
         return RadioSource(apId: ap.id, floorId: floor.id, level: floor.level, position: ap.position + offset,
                            z: floor.elevationM + ap.mountHeightM, txDbm: tx, pattern: pattern,
@@ -799,9 +803,10 @@ enum ChannelPlanner {
                 let worst = co.map { hear[i][$0] }.max()
                 // Power: start at the site maximum; step down where a co-channel neighbour is loud.
                 let plan = rf[band]
-                var power = min(plan.maxTxDbm, sources[i].0.txDbm)
+                var power = min(plan.maxTxDbm, sources[i].0.txDbm,
+                                rf.allowedTxDbm(band, gainDbi: sources[i].0.pattern.peakGainDbi, widthMHz: blk.widthMHz))
                 if let w = worst, w > -72 { power = max(plan.minTxDbm, power - 6) } else if let w = worst, w > -78 { power = max(plan.minTxDbm, power - 3) }
-                out.append(RadioAssignment(apId: sources[i].0.apId, apName: sources[i].1, band: band, channel: blk.channels.first ?? 0,
+                out.append(RadioAssignment(apId: sources[i].0.apId, apName: sources[i].1, band: band, channel: blk.primaryChannel,
                                            widthMHz: blk.widthMHz, blockLabel: blk.label, txPowerDbm: power,
                                            coChannelAPs: co.count, worstCoChannelDbm: worst?.rounded(toPlaces: 1)))
             }

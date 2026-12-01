@@ -126,6 +126,9 @@ struct SiteRFSettingsView: View {
                 Picker("Channel width", selection: Binding(get: { rf[band].widthMHz }, set: { rf[band].widthMHz = $0 })) {
                     ForEach(ChannelPlan.widths(for: band), id: \.self) { Text("\($0) MHz").tag($0) }
                 }
+                if band == .ghz6 {
+                    Toggle("PSC channels only", isOn: Binding(get: { rf.pscOnly6 == true }, set: { rf.pscOnly6 = $0 ? true : nil }))
+                }
                 channelGrid(band)
                 Stepper(value: Binding(get: { rf[band].minTxDbm }, set: { rf[band].minTxDbm = $0 }), in: 0...30) {
                     ValueRow(label: "Min power", value: "\(Int(rf[band].minTxDbm)) dBm")
@@ -133,9 +136,15 @@ struct SiteRFSettingsView: View {
                 Stepper(value: Binding(get: { rf[band].maxTxDbm }, set: { rf[band].maxTxDbm = $0 }), in: 0...30) {
                     ValueRow(label: "Max power", value: "\(Int(rf[band].maxTxDbm)) dBm")
                 }
+                if let e = rf.maxEIRP(band) {
+                    ValueRow(label: "EIRP limit (\(rf.domain.code))", value: String(format: "%.0f dBm", e))
+                    Text(String(format: "Radios are capped so power plus antenna gain stays within this: about %.0f dBm with a 4 dBi antenna. Typical indoor values; check the regulator.",
+                                rf.allowedTxDbm(band, gainDbi: 4)))
+                        .font(Theme.caption).foregroundStyle(Theme.textDim)
+                }
                 let blocks = rf.usableBlocks(band)
                 Text("\(blocks.count) usable \(rf[band].widthMHz) MHz channel\(blocks.count == 1 ? "" : "s"): "
-                     + blocks.prefix(12).map { $0.label }.joined(separator: ", ") + (blocks.count > 12 ? "…" : ""))
+                     + blocks.prefix(12).map { band == .ghz6 && rf.pscOnly6 == true && $0.widthMHz > 20 ? "\($0.label) PSC \($0.primaryChannel)" : $0.label }.joined(separator: ", ") + (blocks.count > 12 ? "…" : ""))
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
         } header: {

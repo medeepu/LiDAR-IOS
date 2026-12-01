@@ -295,7 +295,7 @@ struct PlannerView: View {
                                 Text(plan.name).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
                                 if plan.accepted { Chip(text: "Accepted", color: Theme.good) }
                             }
-                            Text("+\(plan.suggested.count) APs · \(plan.result.passingRooms)/\(plan.result.rooms.count) rooms pass · \(plan.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                            Text("+\(plan.suggested.count) APs · \(plan.result.passingRooms)/\(plan.result.rooms.count) rooms pass · \(DisplayDates.dateTime(plan.createdAt))")
                                 .font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                         Spacer()

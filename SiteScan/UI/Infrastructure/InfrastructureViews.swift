@@ -96,7 +96,7 @@ struct InfrastructureView: View {
                     }
                     .buttonStyle(TactileStyle(scale: 0.98))
                     .softSurface(padding: 6)
-                    Text("Lengths: route along the plan (right angles unless drawn), up from the rack to the tray, down to the AP, risers between floors, and the service loop. Warned at 80 m and over 90 m permanent link or 100 m channel (TIA-568).")
+                    Text("Lengths: route along the plan (right angles unless drawn), up from the rack to the tray, down to the AP, risers between floors, and the service loop. Warned at \(Int(CablePlanner.nearLimitM)) m and over \(Int(CablePlanner.permanentLinkLimitM)) m permanent link or \(Int(CablePlanner.channelLimitM)) m channel (set in Settings › Cabling).")
                         .font(Theme.caption).foregroundStyle(Theme.textFaint)
                 }
                 .padding(.horizontal, Theme.gutter)

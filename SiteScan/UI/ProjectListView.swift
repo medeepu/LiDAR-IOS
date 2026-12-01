@@ -211,5 +211,5 @@ struct ProjectCard: View {
         .environmentObject(ProjectStore.preview)
         .environmentObject(AppRouter())
         .environmentObject(LiveScanSessions.shared)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

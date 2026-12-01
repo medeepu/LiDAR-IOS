@@ -17,10 +17,18 @@ struct SettingsView: View {
                 Picker("Units", selection: app.binding(\.units)) {
                     ForEach(UnitSystem.allCases) { Text($0.label).tag($0) }
                 }
+                Picker("Date format", selection: app.binding(\.dateFormat)) {
+                    ForEach(DateFormatChoice.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Example", value: DisplayDates.dateTime(Date()))
+                Picker("Appearance", selection: app.binding(\.appearance)) {
+                    ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Language", value: "English")
             } header: {
                 Text("General")
             } footer: {
-                Text("Your name goes into every change in the audit log and every saved version. Units change what screens show; exported files always use metres, as NMS and CAD tools expect.")
+                Text("Your name goes into every change in the audit log and every saved version. Units and date format change what screens and PDF reports show; exported data files always use metres and ISO dates, as NMS and CAD tools expect. Plans stay dark in light mode, like a drawing, and so does the live scan. SiteScan is in English only for now; once it's translated, the language follows your iPhone's settings.")
             }
             .listRowBackground(Theme.surface)
 
@@ -100,6 +108,10 @@ struct SettingsView: View {
                     ForEach(AutoBackup.allCases) { Text($0.label).tag($0) }
                 }
                 Stepper("Keep \(app.settings.keepBackupsPerSite) backups per site", value: app.binding(\.keepBackupsPerSite), in: 1...50)
+                Picker("Photo size", selection: app.binding(\.photoSize)) {
+                    ForEach(PhotoSize.allCases) { Text($0.label).tag($0) }
+                }
+                Stepper("Photo quality \(Int((app.settings.photoQuality * 100).rounded()))%", value: app.binding(\.photoQuality), in: 0.5...1, step: 0.05)
                 Stepper(app.settings.keepMediaVersions == 0 ? "Photos and meshes for every version" : "Photos and meshes for the last \(app.settings.keepMediaVersions) versions",
                         value: app.binding(\.keepMediaVersions), in: 0...50)
                 NavigationLink(value: AppRoute.backups) { Text("Backups") }
@@ -107,7 +119,7 @@ struct SettingsView: View {
             } header: {
                 Text("Storage and backup")
             } footer: {
-                Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone. Older versions always keep their plan; when a limit is set, Storage can free the photos and meshes only they use.")
+                Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone. Older versions always keep their plan; when a limit is set, Storage can free the photos and meshes only they use. Photo size and quality apply to new wall, AP and object photos; medium is sharp enough for labels and serials at about a quarter of the full size.")
             }
             .listRowBackground(Theme.surface)
 
@@ -132,10 +144,20 @@ struct SettingsView: View {
                 Stepper("Service loop \(Int(app.settings.cableSlackM)) m", value: app.binding(\.cableSlackM), in: 0...20)
                 Stepper("Patch cords \(Int(app.settings.cablePatchAllowanceM)) m", value: app.binding(\.cablePatchAllowanceM), in: 0...10)
                 Stepper(String(format: "Tray height %.1f m", app.settings.cableTrayHeightM), value: app.binding(\.cableTrayHeightM), in: 2...12, step: 0.5)
+                Stepper("Warn from \(Int(app.settings.cableWarnM)) m", value: app.binding(\.cableWarnM), in: 10...max(10, app.settings.cableLinkLimitM), step: 5)
+                Stepper("Permanent link limit \(Int(app.settings.cableLinkLimitM)) m", value: app.binding(\.cableLinkLimitM),
+                        in: min(max(10, app.settings.cableWarnM), max(10, app.settings.cableChannelLimitM))...max(10, app.settings.cableChannelLimitM), step: 5)
+                Stepper("Channel limit \(Int(app.settings.cableChannelLimitM)) m", value: app.binding(\.cableChannelLimitM),
+                        in: min(max(10, app.settings.cableLinkLimitM), 150)...150, step: 5)
+                if app.settings.cableLinkLimitM != 90 || app.settings.cableChannelLimitM != 100 || app.settings.cableWarnM != 80 {
+                    Button("Use the standard 80, 90 and 100 m") {
+                        app.settings.cableWarnM = 80; app.settings.cableLinkLimitM = 90; app.settings.cableChannelLimitM = 100
+                    }
+                }
             } header: {
                 Text("Cabling")
             } footer: {
-                Text("New cable runs start with these. The permanent link (route plus service loop) must stay within 90 m and the whole channel, with patch cords, within 100 m. SiteScan warns from 80 m. Tray height is used when a floor has no ceiling height.")
+                Text("New cable runs start with these. The permanent link (route plus service loop) must stay within \(Int(app.settings.cableLinkLimitM)) m and the whole channel, with patch cords, within \(Int(app.settings.cableChannelLimitM)) m; SiteScan warns from \(Int(app.settings.cableWarnM)) m. The standard (TIA-568, ISO 11801) is 90 and 100 m; change them only for your own house rules or a different medium. Tray height is used when a floor has no ceiling height.")
             }
             .listRowBackground(Theme.surface)
 

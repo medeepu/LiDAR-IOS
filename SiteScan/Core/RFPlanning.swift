@@ -69,6 +69,48 @@ enum Regulatory {
 
     static func domain(_ code: String) -> RegulatoryDomain { domains.first { $0.code == code } ?? domains[0] }
 
+    /// 6 GHz preferred scanning channels (PSC): every fourth 20 MHz channel, 5 to 229.
+    static let psc6 = Array(stride(from: 5, through: 229, by: 16))
+
+    /// Indoor EIRP limits per country. GUESS: typical indoor (low-power indoor for 6 GHz) values from
+    /// the main rules, conservative where a band has sub-bands with different limits. Check the regulator.
+    struct EIRPLimit: Hashable {
+        /// Maximum EIRP, dBm.
+        var band24: Double
+        var band5: Double
+        /// 6 GHz: power spectral density (dBm/MHz) and a cap on the total, dBm.
+        var psd6: Double
+        var cap6: Double
+    }
+
+    static let eirp: [String: EIRPLimit] = [
+        "US": EIRPLimit(band24: 36, band5: 30, psd6: 5, cap6: 30),
+        "CA": EIRPLimit(band24: 36, band5: 30, psd6: 5, cap6: 30),
+        "EU": EIRPLimit(band24: 20, band5: 23, psd6: 10, cap6: 23),
+        "GB": EIRPLimit(band24: 20, band5: 23, psd6: 10, cap6: 24),
+        "IN": EIRPLimit(band24: 36, band5: 30, psd6: 0, cap6: 0),
+        "AU": EIRPLimit(band24: 36, band5: 23, psd6: 11, cap6: 24),
+        "SG": EIRPLimit(band24: 20, band5: 23, psd6: 10, cap6: 23),
+        "AE": EIRPLimit(band24: 20, band5: 23, psd6: 10, cap6: 23),
+        "SA": EIRPLimit(band24: 20, band5: 23, psd6: 5, cap6: 30),
+        "JP": EIRPLimit(band24: 20, band5: 23, psd6: 10, cap6: 23),
+        "KR": EIRPLimit(band24: 23, band5: 23, psd6: 2, cap6: 24),
+        "BR": EIRPLimit(band24: 36, band5: 30, psd6: 5, cap6: 30),
+        "CN": EIRPLimit(band24: 20, band5: 23, psd6: 0, cap6: 0),
+    ]
+
+    /// Maximum EIRP for a band and channel width in a country, dBm. Nil when the band isn't allowed or unknown.
+    static func maxEIRP(country: String, band: WiFiBand, widthMHz: Int) -> Double? {
+        guard let e = eirp[country] else { return nil }
+        switch band {
+        case .ghz2_4: return e.band24
+        case .ghz5: return e.band5
+        case .ghz6:
+            guard e.cap6 > 0 else { return nil }
+            return min(e.cap6, e.psd6 + 10 * log10(Double(max(20, widthMHz))))
+        }
+    }
+
     static let caveat = "Channel lists are a planning guide. Check the local regulator and your vendor's country code before deployment."
 }
 
@@ -80,8 +122,11 @@ struct ChannelBlock: Hashable, Identifiable {
     var widthMHz: Int
     var channels: [Int]
     var dfs: Bool
+    /// The channel radios are set to, when it isn't the first (6 GHz PSC).
+    var primary: Int? = nil
 
     var id: String { "\(band.rawValue)-\(widthMHz)-\(channels.first ?? 0)" }
+    var primaryChannel: Int { primary ?? channels.first ?? 0 }
     /// The centre channel number, as configured on most controllers for wide channels.
     var centre: Int { channels.isEmpty ? 0 : (channels.first! + channels.last!) / 2 }
     var label: String {
@@ -167,6 +212,8 @@ struct RFSettings: Codable, Hashable {
     var notes: String?
     /// Phase 3: propagation model and pass rules for the planner. Nil uses the defaults.
     var propagation: PropagationSettings?
+    /// Settings: use only 6 GHz preferred scanning channels (PSC) as primaries. Nil means off.
+    var pscOnly6: Bool?
 
     init() {}
 
@@ -208,6 +255,11 @@ struct RFSettings: Codable, Hashable {
             let allowed = Set(d.channels(band))
             p.channels = p.channels.filter { allowed.contains($0) }
             if allowed.isEmpty { p.enabled = false }
+            // Start within the country's EIRP limit with a typical 4 dBi antenna.
+            if let e = Regulatory.maxEIRP(country: code, band: band, widthMHz: p.widthMHz) {
+                p.maxTxDbm = min(p.maxTxDbm, (e - 4).rounded(.down))
+                p.minTxDbm = min(p.minTxDbm, p.maxTxDbm)
+            }
             self[band] = p
         }
     }
@@ -223,8 +275,28 @@ struct RFSettings: Codable, Hashable {
     /// Wide-channel blocks the plan may use in a band.
     func usableBlocks(_ band: WiFiBand) -> [ChannelBlock] {
         let usable = Set(usableChannels(band))
+        let psc = Set(Regulatory.psc6)
         return ChannelPlan.blocks(band, width: self[band].widthMHz, domain: domain, allowDFS: allowDFS)
             .filter { $0.channels.allSatisfy { usable.contains($0) } }
+            .filter { band != .ghz6 || pscOnly6 != true || $0.channels.contains { psc.contains($0) } }
+            .map { b -> ChannelBlock in
+                // With PSC only, a wide 6 GHz block is configured on its PSC channel.
+                guard band == .ghz6, pscOnly6 == true, let p = b.channels.first(where: { psc.contains($0) }) else { return b }
+                var c = b; c.primary = p; return c
+            }
+    }
+
+    /// Maximum EIRP for a band at the site's width, dBm (country rules, typical values).
+    func maxEIRP(_ band: WiFiBand) -> Double? {
+        Regulatory.maxEIRP(country: country, band: band, widthMHz: self[band].widthMHz)
+    }
+
+    /// Highest transmit power a radio may use with an antenna of `gainDbi`: the site's maximum,
+    /// lowered so the EIRP stays within the country's limit.
+    func allowedTxDbm(_ band: WiFiBand, gainDbi: Double, widthMHz: Int? = nil) -> Double {
+        let plan = self[band]
+        guard let limit = Regulatory.maxEIRP(country: country, band: band, widthMHz: widthMHz ?? plan.widthMHz) else { return plan.maxTxDbm }
+        return min(plan.maxTxDbm, limit - gainDbi)
     }
 
     var allProfiles: [RequirementProfile] { profiles.isEmpty ? RequirementProfile.builtIn : profiles }
@@ -262,6 +334,13 @@ struct RFSettings: Codable, Hashable {
             let overlapping = zip(usable.sorted(), usable.sorted().dropFirst()).contains { $1 - $0 < 4 }
             if overlapping { out.append("2.4 GHz channels overlap (they should be at least 4 apart, e.g. 1, 6, 11).") }
         }
+        for band in WiFiBand.allCases where self[band].enabled {
+            if let e = maxEIRP(band), self[band].maxTxDbm + 4 > e {
+                out.append(String(format: "%@: %.0f dBm with a typical 4 dBi antenna is above %@'s %.0f dBm EIRP limit. Radios are capped to stay within it.",
+                                  band.label, self[band].maxTxDbm, domain.name, e))
+            }
+        }
+        if band6.enabled && pscOnly6 == true && usableBlocks(.ghz6).isEmpty { out.append("No 6 GHz PSC channels left with these picks.") }
         if !WiFiBand.allCases.contains(where: { self[$0].enabled }) { out.append("No band is turned on.") }
         if profile(defaultProfileId) == nil { out.append("The default requirement profile no longer exists.") }
         return out
@@ -281,6 +360,7 @@ struct RFSettings: Codable, Hashable {
         areaTypes = (try? c.decode([AreaType].self, forKey: .areaTypes)) ?? []
         notes = try? c.decode(String.self, forKey: .notes)
         propagation = try? c.decode(PropagationSettings.self, forKey: .propagation)
+        pscOnly6 = try? c.decode(Bool.self, forKey: .pscOnly6)
     }
 }
 
@@ -422,10 +502,20 @@ enum RFPlanning {
                 }
             }
             if let w = r.widthMHz, !ChannelPlan.widths(for: r.band).contains(w) { out.append("\(w) MHz isn't valid in \(r.band.label).") }
+            if r.band == .ghz6, rf.pscOnly6 == true, let ch = r.channel, (r.widthMHz ?? rf[.ghz6].widthMHz) == 20, !Regulatory.psc6.contains(ch) {
+                out.append("Channel \(ch) isn't a 6 GHz PSC channel, and this site uses PSC only.")
+            }
             if let p = r.txPowerDbm {
                 let plan = rf[r.band]
                 if p > plan.maxTxDbm || p < plan.minTxDbm {
                     out.append("\(r.band.label) power \(Int(p)) dBm is outside the site's \(Int(plan.minTxDbm))-\(Int(plan.maxTxDbm)) dBm.")
+                }
+                if let e = rf.maxEIRP(r.band) {
+                    let gain = model?.peakGainDbi[r.band] ?? 4
+                    if p + gain > e + 0.05 {
+                        out.append(String(format: "%@ EIRP %.0f dBm (power plus %.0f dBi antenna) is above %@'s %.0f dBm limit.",
+                                          r.band.label, p + gain, gain, rf.domain.name, e))
+                    }
                 }
                 if let m = model, p > m.maxTxDbm[r.band], m.maxTxDbm[r.band] > 0 {
                     out.append("\(r.band.label) power is above the \(m.model)'s maximum of \(Int(m.maxTxDbm[r.band])) dBm.")

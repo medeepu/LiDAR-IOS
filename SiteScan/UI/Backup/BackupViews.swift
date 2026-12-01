@@ -78,7 +78,7 @@ struct BackupFileRow: View {
             Image(systemName: "doc.zipper").foregroundStyle(Theme.accent).frame(width: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.url.deletingPathExtension().lastPathComponent).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
-                Text("\(file.date.formatted(date: .abbreviated, time: .shortened)) · \(StorageUsage.format(file.bytes))")
+                Text("\(DisplayDates.dateTime(file.date)) · \(StorageUsage.format(file.bytes))")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
             Spacer(minLength: 0)
@@ -119,7 +119,7 @@ struct RestoreSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Eyebrow("Backup", color: Theme.accent)
                             Text(preview.manifest.siteName).font(Theme.serif(26)).foregroundStyle(Theme.text)
-                            ValueRow(label: "Made", value: preview.manifest.createdAt.formatted(date: .abbreviated, time: .shortened))
+                            ValueRow(label: "Made", value: DisplayDates.dateTime(preview.manifest.createdAt))
                             ValueRow(label: "By", value: preview.manifest.createdBy)
                             ValueRow(label: "Floors", value: "\(preview.manifest.floors)")
                             ValueRow(label: "Versions", value: "\(preview.manifest.versions)")

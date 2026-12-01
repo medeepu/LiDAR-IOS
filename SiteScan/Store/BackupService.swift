@@ -229,7 +229,7 @@ enum BackupService {
         store.adopt(p)
         let versions = p.floors.reduce(0) { $0 + ($1.versions?.count ?? 0) }
         return RestoreResult(projectId: p.id,
-                             summary: "Restored \(p.name): \(FloorVersioning.plural(p.floors.count, "floor")), \(FloorVersioning.plural(versions, "version")). Backup made \(manifest.createdAt.formatted(date: .abbreviated, time: .shortened)) by \(manifest.createdBy).")
+                             summary: "Restored \(p.name): \(FloorVersioning.plural(p.floors.count, "floor")), \(FloorVersioning.plural(versions, "version")). Backup made \(DisplayDates.dateTime(manifest.createdAt)) by \(manifest.createdBy).")
     }
 
     /// Adds what the backup has and this phone doesn't. The local plan of every floor stays as it is.
@@ -250,7 +250,7 @@ enum BackupService {
                     if let n = step.incomingNumber, let v = inFloor.versions?.first(where: { $0.number == n }) {
                         snapData = try zip.read(BackupPaths.snapshotPath(floorId: inFloor.id, number: n))
                         meta = v
-                        meta.importedFrom = "v\(n) by \(v.author), \(v.createdAt.formatted(date: .abbreviated, time: .shortened))"
+                        meta.importedFrom = "v\(n) by \(v.author), \(DisplayDates.dateTime(v.createdAt))"
                     } else {
                         snapData = try FloorVersioning.encode(inFloor)
                         meta = FloorVersioning.makeVersion(of: inFloor, previous: nil, kind: .imported, label: "Unsaved changes from backup",

@@ -146,7 +146,7 @@ struct MaterialLibraryView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { exportURL = nil } } }
             }
             .presentationDetents([.medium])
-            .preferredColorScheme(.dark)
+            .appColorScheme()
         }
         .confirmationDialog("Reset all materials to the built-in catalog? Your edits are lost.", isPresented: $confirmReset,
                             titleVisibility: .visible) {
@@ -252,7 +252,7 @@ struct MaterialImportSheet: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .appColorScheme()
     }
 }
 
@@ -427,5 +427,5 @@ struct MaterialEditor: View {
     let store = ProjectStore.preview
     return NavigationStack { MaterialLibraryView(projectId: store.projects[0].id) }
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

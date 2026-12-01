@@ -250,7 +250,7 @@ struct ARAnnotateView: View {
 
     private func saveAP(_ ap: AccessPoint, photo: UIImage?) {
         var ap = ap
-        if let photo, let data = photo.jpegData(compressionQuality: 0.7) {
+        if let photo, let data = PhotoSizing.jpeg(photo) {
             let name = "\(ap.id)_\(String(floorId.prefix(8))).jpg"
             try? data.write(to: store.assetURL(projectId: projectId, file: name))
             ap.photoFile = name

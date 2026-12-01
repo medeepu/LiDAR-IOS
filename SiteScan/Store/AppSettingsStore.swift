@@ -22,12 +22,12 @@ final class AppSettingsStore: ObservableObject {
             s.surveyorName = UserDefaults.standard.string(forKey: "surveyorName") ?? ""
         }
         settings = s
-        DisplayUnits.system = s.units
+        s.applyGlobals()
         Haptics.enabled = s.haptics
     }
 
     private func persist() {
-        DisplayUnits.system = settings.units
+        settings.applyGlobals()
         Haptics.enabled = settings.haptics
         // The audit log reads this key (ProjectStore.userName).
         UserDefaults.standard.set(settings.surveyorName, forKey: "surveyorName")

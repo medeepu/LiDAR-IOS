@@ -15,7 +15,7 @@ struct SiteScanApp: App {
             RootView()
                 .environmentObject(store)
                 .environmentObject(live)
-                .preferredColorScheme(.dark)
+                .appColorScheme()
                 .tint(Theme.accent)
         }
     }

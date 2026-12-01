@@ -158,5 +158,5 @@ struct FlowLayout: Layout {
     let store = ProjectStore.preview
     return NavigationStack { APPairsView(projectId: store.projects[0].id) }
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

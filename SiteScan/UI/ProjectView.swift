@@ -352,5 +352,5 @@ struct AddFloorView: View {
         .environmentObject(store)
         .environmentObject(AppRouter())
         .environmentObject(LiveScanSessions.shared)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }
