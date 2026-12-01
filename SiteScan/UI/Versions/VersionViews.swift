@@ -17,7 +17,7 @@ struct FloorTimelineView: View {
             let latest = versions.first
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if FloorVersioning.hasDraft(floor) && (floor.hasGeometry || !floor.accessPoints.isEmpty) {
+                    if store.hasDraft(floor) && (floor.hasGeometry || !floor.accessPoints.isEmpty) {
                         draftCard(floor, latest: latest)
                     }
                     SectionTitle(title: "Versions", trailing: "\(versions.count)")
@@ -29,7 +29,7 @@ struct FloorTimelineView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(versions.enumerated()), id: \.element.id) { i, v in
                             NavigationLink(value: VersionRoute(projectId: projectId, floorId: floorId, number: v.number)) {
-                                VersionRow(version: v, isCurrent: v.number == latest?.number && !FloorVersioning.hasDraft(floor),
+                                VersionRow(version: v, isCurrent: v.number == latest?.number && !store.hasDraft(floor),
                                            isLast: i == versions.count - 1)
                             }
                             .buttonStyle(TactileStyle(scale: 0.98))
@@ -142,7 +142,12 @@ struct VersionDetailView: View {
     @State private var editing = false
     @State private var labelText = ""
     @State private var notesText = ""
-    @State private var layers = BlueprintLayers()
+    /// A small preview: room names, AP labels and dimensions off so they don't pile up.
+    @State private var layers: BlueprintLayers = {
+        var l = BlueprintLayers()
+        l.labels = false; l.dimensions = false; l.rings = false; l.legend = false; l.grid = false
+        return l
+    }()
     @State private var message: String?
 
     private var project: SiteProject? { store.project(projectId) }
@@ -159,7 +164,7 @@ struct VersionDetailView: View {
                         BlueprintCanvas(floor: snap, library: project.materials, selectedId: nil, layers: $layers,
                                         showsMinimap: false, onTapWall: { _ in }, onTapAP: { _ in },
                                         underlayImage: BlueprintImporter.image(for: snap.underlay, store: store, projectId: projectId))
-                            .frame(height: 260)
+                            .frame(height: 320)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                             .padding(.top, 8)
                     } else if snap == nil {
@@ -196,7 +201,7 @@ struct VersionDetailView: View {
                         }
                     }
 
-                    if !isLatest || FloorVersioning.hasDraft(floor) {
+                    if !isLatest || store.hasDraft(floor) {
                         Button { confirmRollback = true } label: {
                             Label("Restore this version", systemImage: "arrow.uturn.backward")
                         }

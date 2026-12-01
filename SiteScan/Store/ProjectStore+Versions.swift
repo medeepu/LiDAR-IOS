@@ -15,9 +15,14 @@ extension ProjectStore {
 
     /// The floor as it was saved in version `number`.
     func snapshot(projectId: String, floorId: String, number: Int) -> Floor? {
-        if !isPersistent { return previewSnapshots[snapshotKey(projectId, floorId, number)] }
-        guard let data = try? Data(contentsOf: snapshotURL(projectId: projectId, floorId: floorId, number: number)) else { return nil }
-        return try? FloorVersioning.decode(data)
+        let key = snapshotKey(projectId, floorId, number)
+        if !isPersistent { return previewSnapshots[key] }
+        if let c = snapshotCache[key] { return c }
+        guard let data = try? Data(contentsOf: snapshotURL(projectId: projectId, floorId: floorId, number: number)),
+              let f = try? FloorVersioning.decode(data) else { return nil }
+        if snapshotCache.count > 24 { snapshotCache.removeAll() }
+        snapshotCache[key] = f
+        return f
     }
 
     private func writeSnapshot(_ floor: Floor, projectId: String, number: Int) throws {
@@ -57,7 +62,7 @@ extension ProjectStore {
             lastError = "Version v\(number) could not be read."
             return nil
         }
-        if FloorVersioning.hasDraft(current) {
+        if hasDraft(current) {
             saveVersion(projectId: projectId, floorId: floorId, kind: .edit, label: "Before rollback to v\(number)")
         }
         guard let fresh = project(projectId)?.floors.first(where: { $0.id == floorId }) else { return nil }
@@ -101,10 +106,24 @@ extension ProjectStore {
         }
     }
 
+    /// Returns the demo site's id, creating it only if this phone doesn't have one yet
+    /// (it used to make a new copy on every tap).
+    func openDemoSite() -> String {
+        let name = DemoSite.project().name
+        if let existing = projects.first(where: { $0.name == name }) { return existing.id }
+        let p = DemoSite.project()
+        save(p)
+        createBaselineVersions(projectId: p.id)
+        Haptics.success()
+        return p.id
+    }
+
     /// Deletes a floor with its version history and recents entry.
     func deleteFloor(projectId: String, floorId: String) {
         update(projectId) { p in p.floors.removeAll { $0.id == floorId } }
         try? FileManager.default.removeItem(at: versionsFolder(projectId: projectId, floorId: floorId))
+        snapshotCache = snapshotCache.filter { !$0.key.hasPrefix("\(projectId)/\(floorId)/") }
+        fingerprintCache[floorId] = nil
         RecentFloors.shared.forget(projectId: projectId, floorId: floorId)
     }
 

@@ -12,7 +12,7 @@ struct HomeView: View {
     @State private var storageBytes: Int?
 
     private var issues: [SiteIssue] {
-        store.projects.flatMap { SiteInsights.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
+        store.projects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
             .filter { $0.kind != .notScanned && $0.kind != .unsavedDraft }
             .sorted { $0.kind.severity > $1.kind.severity }
     }
@@ -38,7 +38,7 @@ struct HomeView: View {
                 if store.projects.isEmpty {
                     emptyState
                 } else {
-                    let drafts = DraftsView.drafts(store.projects)
+                    let drafts = DraftsView.drafts(store)
                     if !drafts.isEmpty {
                         SectionTitle(title: "Drafts", trailing: "\(drafts.count)")
                         VStack(spacing: 0) {
@@ -118,7 +118,11 @@ struct HomeView: View {
             }
             Button("Cancel", role: .cancel) { newName = "" }
         }
-        .task { storageBytes = StorageUsage.totalBytes(store: store) }
+        .task(id: store.projects.count) {
+            // Walking every photo and mesh takes a while on a full phone: do it off the main thread.
+            let folders = store.projects.map { store.folder(for: $0.id) } + [BackupService.backupsFolder]
+            storageBytes = await Task.detached(priority: .utility) { StorageUsage.bytes(in: folders) }.value
+        }
     }
 
     private struct RecentFloor { var project: SiteProject; var floor: Floor; var openedAt: Date }
@@ -154,11 +158,7 @@ struct HomeView: View {
                 router.showRestorePicker = true
             }
             ActionTile(symbol: "building.2", title: "Demo site", subtitle: "Sample two-floor office") {
-                let p = DemoSite.project()
-                store.save(p)
-                store.createBaselineVersions(projectId: p.id)
-                Haptics.success()
-                router.openSite(p.id)
+                router.openSite(store.openDemoSite())
             }
         }
     }
@@ -304,7 +304,7 @@ struct NeedsAttentionView: View {
     @State private var kind: SiteIssue.Kind?
 
     var body: some View {
-        let all = store.projects.flatMap { SiteInsights.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
+        let all = store.projects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
             .filter { $0.kind != .notScanned }
         let shown = all.filter { kind == nil || $0.kind == kind }
         ScrollView {
@@ -383,16 +383,16 @@ struct DraftRow: View {
 struct DraftsView: View {
     @EnvironmentObject var store: ProjectStore
 
-    static func drafts(_ projects: [SiteProject]) -> [FloorDraft] {
-        projects.flatMap { p in
-            p.floors.filter { ($0.hasGeometry || !$0.accessPoints.isEmpty) && FloorVersioning.hasDraft($0) }.map { f in
+    static func drafts(_ store: ProjectStore) -> [FloorDraft] {
+        store.projects.flatMap { p in
+            p.floors.filter { ($0.hasGeometry || !$0.accessPoints.isEmpty) && store.hasDraft($0) }.map { f in
                 FloorDraft(projectId: p.id, projectName: p.name, floor: f, label: SiteHierarchy.floorLabel(f, in: p), latest: FloorVersioning.latest(f))
             }
         }
     }
 
     var body: some View {
-        let list = Self.drafts(store.projects)
+        let list = Self.drafts(store)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Edits after a floor's last saved version stay on the floor as a draft. Save a version to add them to the history, or discard them from the floor's timeline.")

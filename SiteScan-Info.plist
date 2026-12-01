@@ -5,6 +5,12 @@
      folder so the folder-synced project doesn't copy it as a resource. -->
 <plist version="1.0">
 <dict>
+	<!-- Repeated here from the build settings: with INFOPLIST_FILE set, the INFOPLIST_KEY_ values
+	     for these two were not applied, so Documents (and Backups) didn't show in the Files app. -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

@@ -70,6 +70,19 @@ enum StorageUsage {
         usage(store: store).reduce(0) { $0 + $1.total } + BackupService.backups().filter { $0.siteId == nil }.reduce(0) { $0 + $1.bytes }
     }
 
+    /// Total size of the files under these folders. Safe to call off the main thread.
+    nonisolated static func bytes(in folders: [URL]) -> Int {
+        var total = 0
+        for folder in folders {
+            guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { continue }
+            for case let url as URL in e {
+                guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true else { continue }
+                total += v.fileSize ?? 0
+            }
+        }
+        return total
+    }
+
     /// Free space on the phone, if the system reports it.
     static var freeBytes: Int? {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

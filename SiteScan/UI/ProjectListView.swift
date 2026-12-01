@@ -146,11 +146,7 @@ struct ProjectListView: View {
     }
 
     private func loadDemo() {
-        let p = DemoSite.project()
-        store.save(p)
-        store.createBaselineVersions(projectId: p.id)
-        Haptics.success()
-        router.sitesPath.append(p.id)
+        router.sitesPath.append(store.openDemoSite())
     }
 }
 

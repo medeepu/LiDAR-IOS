@@ -45,7 +45,7 @@ struct BuildingView: View {
                     SectionTitle(title: "Floors, top to bottom", trailing: "\(floors.count)")
                     ForEach(floors) { f in
                         NavigationLink(value: FloorRoute(projectId: projectId, floorId: f.id)) {
-                            FloorCard(floor: f, library: project.materials)
+                            FloorCard(floor: f, library: project.materials, isDraft: store.hasDraft(f))
                         }
                         .buttonStyle(TactileStyle())
                         .contextMenu {
@@ -203,8 +203,8 @@ struct DuplicateFloorSheet: View {
                     HStack {
                         Text("Floor-to-floor height")
                         Spacer()
-                        TextField("m", text: $heightText).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 70)
-                        Text("m").foregroundStyle(Theme.textDim)
+                        TextField(DisplayUnits.lengthUnit, text: $heightText).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 70)
+                        Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                     }
                 } footer: {
                     Text("The copy has the same walls, rooms, doors, windows and objects, with no APs, photos or history. Scan it to replace the copied plan with the real one.")
@@ -218,7 +218,7 @@ struct DuplicateFloorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Duplicate") {
-                        let h = Double(heightText.replacingOccurrences(of: ",", with: ".")) ?? 3.5
+                        let h = DisplayUnits.toMetres(Double(heightText.replacingOccurrences(of: ",", with: ".")) ?? DisplayUnits.fromMetres(3.5))
                         let copy = SiteHierarchy.duplicateFloor(floor, level: level, elevationM: Double(level) * h,
                                                                 name: name.isEmpty ? "Level \(level)" : name)
                         store.update(projectId) { p in p.floors.append(copy) }
@@ -231,7 +231,8 @@ struct DuplicateFloorSheet: View {
                 let levels = store.project(projectId)?.floors.filter { $0.buildingId == floor.buildingId }.map { $0.level } ?? []
                 level = (levels.max() ?? floor.level) + 1
                 name = "Level \(level)"
-                if floor.level != 0 { heightText = String(format: "%.1f", floor.elevationM / Double(floor.level)) }
+                let perFloor = floor.level != 0 ? floor.elevationM / Double(floor.level) : 3.5
+                heightText = String(format: "%.1f", DisplayUnits.fromMetres(perFloor))
             }
         }
     }

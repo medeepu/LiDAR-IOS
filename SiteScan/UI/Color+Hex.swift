@@ -25,7 +25,10 @@ extension Color {
 }
 
 extension Double {
-    var cm: String { "\(Int((self * 100).rounded())) cm" }
+    /// Thickness-sized length: centimetres, or inches in imperial.
+    var cm: String {
+        DisplayUnits.system == .metric ? "\(Int((self * 100).rounded())) cm" : String(format: "%.1f in", self * DisplayUnits.feetPerMetre * 12)
+    }
     var metres: String { DisplayUnits.length(self) }
     var dB: String { String(format: "%.0f dB", self) }
 }

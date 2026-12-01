@@ -86,11 +86,11 @@ struct APEditorView: View {
                     HStack {
                         Text("Mount height")
                         Spacer()
-                        TextField("m", text: $heightText)
+                        TextField(DisplayUnits.lengthUnit, text: $heightText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 80)
-                        Text("m")
+                        Text(DisplayUnits.lengthUnit)
                     }
                     LabeledContent("Position", value: DisplayUnits.point(ap.position.x, ap.position.y))
                     LabeledContent("Placed by", value: ap.placement == .arTap ? "AR tap (LiDAR)" : "Plan tap (approximate)")
@@ -120,14 +120,14 @@ struct APEditorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if let h = Double(heightText.replacingOccurrences(of: ",", with: ".")) { ap.mountHeightM = h }
+                        if let h = Double(heightText.replacingOccurrences(of: ",", with: ".")) { ap.mountHeightM = DisplayUnits.toMetres(h) }
                         ap.mac = Self.normalizeMAC(ap.mac)
                         onSave(ap)
                         dismiss()
                     }
                 }
             }
-            .onAppear { heightText = String(format: "%.2f", ap.mountHeightM) }
+            .onAppear { heightText = String(format: "%.2f", DisplayUnits.fromMetres(ap.mountHeightM)) }
             .sheet(item: $scanTarget) { target in
                 LabelScannerView { text in
                     let parsed = APLabelParser.parse(text)

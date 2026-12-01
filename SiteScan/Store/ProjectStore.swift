@@ -10,6 +10,14 @@ final class ProjectStore: ObservableObject {
     /// Version snapshots kept in memory by the preview store (which never writes to disk).
     var previewSnapshots: [String: Floor] = [:]
 
+    // Caches for values screens ask for on every redraw. Cleared when the data they derive from changes.
+    /// Plan fingerprint per floor id (FloorVersioning.fingerprint encodes the whole plan).
+    var fingerprintCache: [String: String] = [:]
+    /// Open issues per site, valid while the site's updatedAt and the mount-photo setting match.
+    var issueCache: [String: (updatedAt: Date, mountPhoto: Bool, issues: [SiteIssue])] = [:]
+    /// Decoded version snapshots (they never change once written).
+    var snapshotCache: [String: Floor] = [:]
+
     private let root: URL
     private let persists: Bool
 
@@ -79,6 +87,7 @@ final class ProjectStore: ObservableObject {
                                         objectType: "site", objectId: p.id, action: "created", detail: p.name)], to: &p)
         }
         SiteHierarchy.migrate(&p)   // new floors land in the first building until moved
+        invalidateCaches(old: project(p.id), new: p)
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
         projects.sort { $0.updatedAt > $1.updatedAt }
         write(p)
@@ -115,6 +124,7 @@ final class ProjectStore: ObservableObject {
 
     func delete(_ id: String) {
         projects.removeAll { $0.id == id }
+        issueCache[id] = nil
         try? FileManager.default.removeItem(at: folder(for: id))
         RecentFloors.shared.forget(projectId: id)
     }
@@ -123,13 +133,43 @@ final class ProjectStore: ObservableObject {
     func adopt(_ p: SiteProject) {
         var p = p
         SiteHierarchy.migrate(&p)
+        invalidateCaches(old: nil, new: p)
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
         projects.sort { $0.updatedAt > $1.updatedAt }
         write(p)
     }
 
+    /// Drops cached fingerprints of floors whose plan changed, and the site's issue list.
+    private func invalidateCaches(old: SiteProject?, new: SiteProject) {
+        issueCache[new.id] = nil
+        let oldFloors = Dictionary((old?.floors ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for f in new.floors where oldFloors[f.id] != f { fingerprintCache[f.id] = nil }
+    }
+
+    func fingerprint(_ f: Floor) -> String {
+        if let c = fingerprintCache[f.id] { return c }
+        let fp = FloorVersioning.fingerprint(f)
+        fingerprintCache[f.id] = fp
+        return fp
+    }
+
+    /// FloorVersioning.hasDraft with the cached fingerprint. Pass floors as they are in the store.
+    func hasDraft(_ f: Floor) -> Bool {
+        guard let v = FloorVersioning.latest(f) else { return f.hasGeometry || !f.accessPoints.isEmpty }
+        return v.fingerprint != fingerprint(f)
+    }
+
+    func issues(_ p: SiteProject, requireMountPhoto: Bool) -> [SiteIssue] {
+        if let c = issueCache[p.id], c.updatedAt == p.updatedAt, c.mountPhoto == requireMountPhoto { return c.issues }
+        let drafts = Set(p.floors.filter { !($0.versions ?? []).isEmpty && hasDraft($0) }.map { $0.id })
+        let list = SiteInsights.issues(p, requireMountPhoto: requireMountPhoto, draftFloors: drafts)
+        issueCache[p.id] = (p.updatedAt, requireMountPhoto, list)
+        return list
+    }
+
     /// Replaces a project in the list without saving or auditing it.
     func replaceInMemory(_ p: SiteProject) {
+        issueCache[p.id] = nil
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p }
     }
 

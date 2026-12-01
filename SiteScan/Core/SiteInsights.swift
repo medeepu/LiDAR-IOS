@@ -42,7 +42,8 @@ struct SiteIssue: Hashable, Identifiable {
 
 enum SiteInsights {
     /// Open issues for one site, most serious first.
-    static func issues(_ p: SiteProject, requireMountPhoto: Bool = true) -> [SiteIssue] {
+    /// `draftFloors`: ids of floors with unsaved changes, when the caller has them cached (nil = work them out).
+    static func issues(_ p: SiteProject, requireMountPhoto: Bool = true, draftFloors: Set<String>? = nil) -> [SiteIssue] {
         var out: [SiteIssue] = []
         for f in p.floors {
             let where_ = "\(p.name) · \(SiteHierarchy.floorLabel(f, in: p))"
@@ -50,7 +51,7 @@ enum SiteInsights {
                 out.append(SiteIssue(kind: .notScanned, projectId: p.id, floorId: f.id, title: "\(f.name) not scanned", detail: p.name))
                 continue
             }
-            if FloorVersioning.hasDraft(f) && !(f.versions ?? []).isEmpty {
+            if !(f.versions ?? []).isEmpty && (draftFloors?.contains(f.id) ?? FloorVersioning.hasDraft(f)) {
                 out.append(SiteIssue(kind: .unsavedDraft, projectId: p.id, floorId: f.id,
                                      title: "Unsaved changes on \(f.name)", detail: "\(p.name). Save a version to keep them in the history."))
             }

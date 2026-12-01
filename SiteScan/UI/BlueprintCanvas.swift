@@ -680,12 +680,17 @@ struct BlueprintCanvas: View {
 
     private var scaleBar: some View {
         let targetPts: CGFloat = 90
-        let metres = PlanDrawing.niceScaleLength(widthM: Double(targetPts / vp.scale) * 5)
+        let span = Double(targetPts / vp.scale) * 5
+        // Imperial: a round number of feet, drawn at its length in metres.
+        let imperial = DisplayUnits.system == .imperial
+        let feet = imperial ? PlanDrawing.niceScaleLength(widthM: span * DisplayUnits.feetPerMetre) : 0
+        let metres = imperial ? feet / DisplayUnits.feetPerMetre : PlanDrawing.niceScaleLength(widthM: span)
+        let scaleLabel = imperial ? (feet < 1 ? "\(Int((feet * 12).rounded())) in" : "\(Int(feet)) ft") : PlanDrawing.formatMetres(metres)
         let width = CGFloat(metres) * vp.scale
         let zoomPct = Int((vp.scale / max(fitViewport.scale, 0.001)) * 100)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(PlanDrawing.formatMetres(metres)).font(.system(size: 11, weight: .bold, design: .rounded))
+                Text(scaleLabel).font(.system(size: 11, weight: .bold, design: .rounded))
                 Text("\(zoomPct)%").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textFaint)
             }
             .foregroundStyle(Theme.text)

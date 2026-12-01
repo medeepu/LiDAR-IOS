@@ -87,6 +87,10 @@ final class FoundationsTests: XCTestCase {
         var edited = f
         edited.walls[0].thicknessM += 0.05
         XCTAssertNotEqual(FloorVersioning.fingerprint(f), FloorVersioning.fingerprint(edited))
+        var noted = f
+        noted.notes = "Riser cupboard locked"
+        XCTAssertNotEqual(FloorVersioning.fingerprint(f), FloorVersioning.fingerprint(noted), "floor notes are an edit")
+        XCTAssertTrue(FloorVersioning.changes(from: f, to: noted).contains("Floor notes edited"))
     }
 
     func testDraftStateFollowsTheLatestVersion() {

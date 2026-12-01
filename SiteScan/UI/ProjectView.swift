@@ -101,7 +101,7 @@ struct ProjectView: View {
             }
             ForEach(floors) { f in
                 NavigationLink(value: FloorRoute(projectId: projectId, floorId: f.id)) {
-                    FloorCard(floor: f, library: project.materials)
+                    FloorCard(floor: f, library: project.materials, isDraft: store.hasDraft(f))
                 }
                 .buttonStyle(TactileStyle())
                 .contextMenu {
@@ -170,6 +170,8 @@ struct ProjectView: View {
 struct FloorCard: View {
     let floor: Floor
     let library: MaterialLibrary
+    /// Unsaved changes since the last version (from ProjectStore.hasDraft).
+    var isDraft = false
 
     var body: some View {
         HStack(spacing: 16) {
@@ -190,7 +192,7 @@ struct FloorCard: View {
                     Text(floor.name).font(Theme.title(17)).foregroundStyle(Theme.text).lineLimit(1)
                     Chip(text: "L\(floor.level)", color: Theme.accent)
                     if let v = FloorVersioning.latest(floor) { Chip(text: v.title, color: Theme.textDim) }
-                    if floor.hasGeometry && FloorVersioning.hasDraft(floor) { Chip(text: "Draft", color: Theme.warn) }
+                    if floor.hasGeometry && isDraft { Chip(text: "Draft", color: Theme.warn) }
                 }
                 if floor.hasGeometry {
                     let confirmed = floor.walls.filter { $0.materialSource == .confirmed }.count
@@ -268,7 +270,12 @@ struct AddFloorView: View {
 
     @State private var name = ""
     @State private var level = 1
-    @State private var floorHeight = "3.5"
+    @State private var floorHeight = DisplayUnits.system == .metric ? "3.5" : "11.5"
+
+    /// Floor-to-floor height typed in the display unit, in metres.
+    private var floorHeightM: Double {
+        DisplayUnits.toMetres(Double(floorHeight.replacingOccurrences(of: ",", with: ".")) ?? DisplayUnits.fromMetres(3.5))
+    }
 
     var body: some View {
         NavigationStack {
@@ -279,11 +286,11 @@ struct AddFloorView: View {
                     HStack {
                         Text("Floor-to-floor height")
                         Spacer()
-                        TextField("m", text: $floorHeight).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 70)
-                        Text("m").foregroundStyle(Theme.textDim)
+                        TextField(DisplayUnits.lengthUnit, text: $floorHeight).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 70)
+                        Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                     }
                 } footer: {
-                    Text("Elevation is estimated as level × floor-to-floor height (\(String(format: "%.1f", Double(level) * (Double(floorHeight) ?? 3.5))) m). One scan can't measure it, so check it against drawings if you have them.")
+                    Text("Elevation is estimated as level × floor-to-floor height (\(DisplayUnits.length(Double(level) * floorHeightM, digits: 1))). One scan can't measure it, so check it against drawings if you have them.")
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -294,7 +301,7 @@ struct AddFloorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        let h = Double(floorHeight.replacingOccurrences(of: ",", with: ".")) ?? 3.5
+                        let h = floorHeightM
                         store.update(projectId) { p in
                             var f = Floor(id: UUID().uuidString, name: name.isEmpty ? "Level \(level)" : name,
                                           level: level, elevationM: Double(level) * h, ceilingHeightM: nil)

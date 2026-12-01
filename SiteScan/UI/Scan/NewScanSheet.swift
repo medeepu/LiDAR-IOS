@@ -278,11 +278,11 @@ struct BlueprintScaleView: View {
                     HStack {
                         Text("Distance A to B").font(Theme.bodyBold).foregroundStyle(Theme.text)
                         Spacer()
-                        TextField("metres", text: $distanceText)
+                        TextField(DisplayUnits.system == .metric ? "metres" : "feet", text: $distanceText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 100)
-                        Text("m").foregroundStyle(Theme.textDim)
+                        Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                     }
                     .softSurface(padding: 12)
                 } else {
@@ -305,13 +305,14 @@ struct BlueprintScaleView: View {
             .onAppear {
                 scalePoints = [underlay.scaleA, underlay.scaleB].compactMap { $0 }
                 outline = underlay.outlinePx ?? []
-                if let d = underlay.scaleDistanceM { distanceText = String(format: "%.2f", d) }
+                if let d = underlay.scaleDistanceM { distanceText = String(format: "%.2f", DisplayUnits.fromMetres(d)) }
             }
         }
         .preferredColorScheme(.dark)
     }
 
-    private var distance: Double? { Double(distanceText.replacingOccurrences(of: ",", with: ".")) }
+    /// The typed distance, in metres.
+    private var distance: Double? { Double(distanceText.replacingOccurrences(of: ",", with: ".")).map(DisplayUnits.toMetres) }
     private var canSave: Bool { (scalePoints.count == 2 && (distance ?? 0) > 0) || outline.count >= 3 }
 
     private var markers: [FittedBlueprintImage.Marker] {

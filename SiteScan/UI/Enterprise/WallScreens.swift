@@ -63,7 +63,7 @@ struct WallListView: View {
                                 .foregroundStyle(Theme.textDim)
                         }
                     }
-                    Text("\(walls.count) of \(floor.walls.count) walls · \(String(format: "%.1f", walls.reduce(0) { $0 + $1.length })) m")
+                    Text("\(walls.count) of \(floor.walls.count) walls · \(DisplayUnits.length(walls.reduce(0) { $0 + $1.length }, digits: 1))")
                         .font(Theme.caption).foregroundStyle(Theme.textFaint)
 
                     VStack(spacing: 0) {

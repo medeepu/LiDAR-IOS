@@ -65,8 +65,8 @@ struct PairCard: View {
             }
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(String(format: "%.1f", pair.distance3dM)).font(Theme.number(34)).foregroundColor(Theme.text)
-                        + Text(" m").font(Theme.title(16)).foregroundColor(Theme.textDim)
+                    Text(String(format: "%.1f", DisplayUnits.fromMetres(pair.distance3dM))).font(Theme.number(34)).foregroundColor(Theme.text)
+                        + Text(" " + DisplayUnits.lengthUnit).font(Theme.title(16)).foregroundColor(Theme.textDim)
                     Text(pair.floorA == pair.floorB ? "3D distance, same floor" : "3D distance, \(pair.slabsCrossed) slab(s) between")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                 }

@@ -55,7 +55,7 @@ struct FloorView: View {
                             withAnimation(.spring(response: 0.3)) { placeAPOnPlan.toggle() }
                         }
                         ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
-                                   subtitle: "Level \(floor.level) · \(String(format: "%.1f", floor.elevationM)) m") {
+                                   subtitle: "Level \(floor.level) · \(DisplayUnits.length(floor.elevationM, digits: 1))") {
                             showFloorSettings = true
                         }
                     }
@@ -259,7 +259,7 @@ struct FloorView: View {
     /// Current version, draft state, and the way into the floor's history.
     private func historyCard(_ floor: Floor) -> some View {
         let latest = FloorVersioning.latest(floor)
-        let draft = FloorVersioning.hasDraft(floor)
+        let draft = store.hasDraft(floor)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Eyebrow("Version history")
@@ -424,9 +424,12 @@ struct FloorSettingsView: View {
                         HStack {
                             Text("Elevation")
                             Spacer()
-                            TextField("m", value: binding(\.elevationM, floor.elevationM), format: .number.precision(.fractionLength(2)))
+                            TextField(DisplayUnits.lengthUnit,
+                                      value: Binding(get: { DisplayUnits.fromMetres(floor.elevationM) },
+                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.elevationM = DisplayUnits.toMetres(v) } }),
+                                      format: .number.precision(.fractionLength(2)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
-                            Text("m").foregroundStyle(Theme.textDim)
+                            Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                         }
                         if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
                         TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },

@@ -66,15 +66,26 @@ enum BackupService {
         var bytes: Int
     }
 
+    /// The folder listing, kept until a backup is written or deleted, or the app comes back to the
+    /// foreground (files may have been added in the Files app). Screens ask for it on every redraw.
+    private static var listing: [BackupFile]?
+
+    static func invalidateListing() { listing = nil }
+
     /// Backups in the Backups folder, newest first. `siteId` filters to one site.
     static func backups(siteId: String? = nil) -> [BackupFile] {
+        let all = listing ?? scanFolder()
+        listing = all
+        return siteId == nil ? all : all.filter { $0.siteId == siteId }
+    }
+
+    private static func scanFolder() -> [BackupFile] {
         let index = loadIndex()
         let urls = (try? FileManager.default.contentsOfDirectory(at: backupsFolder, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
         return urls.filter { $0.pathExtension == BackupManifest.fileExtension }.map { u in
             let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
             return BackupFile(url: u, siteId: index.files[u.lastPathComponent], date: v?.contentModificationDate ?? .distantPast, bytes: v?.fileSize ?? 0)
         }
-        .filter { siteId == nil || $0.siteId == siteId }
         .sorted { $0.date > $1.date }
     }
 
@@ -120,6 +131,7 @@ enum BackupService {
         var index = loadIndex()
         index.files[name] = p.id
         saveIndex(index)
+        listing = nil
         prune(siteId: p.id)
         return out
     }
@@ -133,6 +145,7 @@ enum BackupService {
             index.files[old.url.lastPathComponent] = nil
         }
         saveIndex(index)
+        listing = nil
     }
 
     static func delete(_ file: BackupFile) {
@@ -140,6 +153,7 @@ enum BackupService {
         var index = loadIndex()
         index.files[file.url.lastPathComponent] = nil
         saveIndex(index)
+        listing = nil
     }
 
     private static var pending: [String: Task<Void, Never>] = [:]
@@ -158,6 +172,7 @@ enum BackupService {
 
     /// For "Once a day": backs up each site changed since its last backup, at most daily. Run at launch and on return to the app.
     static func runDailyBackups(store: ProjectStore) {
+        listing = nil
         guard store.isPersistent, AppSettingsStore.shared.settings.autoBackup == .daily else { return }
         for p in store.projects {
             let last = lastBackup(siteId: p.id)
