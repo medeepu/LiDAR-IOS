@@ -516,12 +516,16 @@ enum BlueprintRenderer {
                 let sz = t.measure(in: CGSize(width: 1000, height: 100))
                 let bs = blockSize(sz, true)
                 var centres: [CGPoint] = []
-                for g in [14, 40] as [CGFloat] {
+                for g in [14, 40, 70] as [CGFloat] {
                     let up = roomBox.minY - g - bs.height / 2, down = roomBox.maxY + g + bs.height / 2
                     let right = roomBox.maxX + g + bs.width / 2, left = roomBox.minX - g - bs.width / 2
                     centres += [CGPoint(x: roomBox.midX, y: up), CGPoint(x: roomBox.midX, y: down),
                                 CGPoint(x: right, y: roomBox.midY), CGPoint(x: left, y: roomBox.midY),
                                 CGPoint(x: right, y: up), CGPoint(x: left, y: up), CGPoint(x: right, y: down), CGPoint(x: left, y: down)]
+                    // Sideways shifts above and below, so neighbouring rooms' tags can sit side by side.
+                    for dx in [-0.6, 0.6, -1.2, 1.2] as [CGFloat] {
+                        centres += [CGPoint(x: roomBox.midX + dx * bs.width, y: up), CGPoint(x: roomBox.midX + dx * bs.width, y: down)]
+                    }
                 }
                 // Score each spot: controls' safe area is a hard no; overlaps, dimension lines under the
                 // tag and dimension lines crossed by the leader each cost one. Lowest score wins, in order.
@@ -530,7 +534,8 @@ enum BlueprintRenderer {
                     let box = CGRect(x: p.x - bs.width / 2, y: p.y - bs.height / 2, width: bs.width, height: bs.height)
                     guard canvas.contains(box), !reserved.contains(where: { $0.intersects(box) }) else { continue }
                     let from = CGPoint(x: min(max(c.x, box.minX), box.maxX), y: min(max(c.y, box.minY), box.maxY))
-                    var score = taken.filter { $0.intersects(box) }.count
+                    // Covering another tag, badge or marker hides text, so it costs far more than a line underneath.
+                    var score = taken.filter { $0.intersects(box.insetBy(dx: -2, dy: -2)) }.count * 10
                     score += lines.filter { segment($0.0, $0.1, hits: box) }.count
                     score += lines.filter { segmentsCross(from, c, $0.0, $0.1) }.count
                     score += objects.filter { $0.intersects(box) }.count

@@ -194,11 +194,16 @@ struct FloorCard: View {
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline))
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(floor.name).font(Theme.title(17)).foregroundStyle(Theme.text).lineLimit(1)
-                    Chip(text: "L\(floor.level)", color: Theme.accent)
-                    if let v = FloorVersioning.latest(floor) { Chip(text: v.title, color: Theme.textDim) }
-                    if floor.hasGeometry && isDraft { Chip(text: "Draft", color: Theme.warn) }
+                // Name and chips on one line when they fit; otherwise the chips move under the name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text(floor.name).font(Theme.title(17)).foregroundStyle(Theme.text).lineLimit(1).fixedSize()
+                        floorChips(floor, isDraft: isDraft)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(floor.name).font(Theme.title(17)).foregroundStyle(Theme.text).lineLimit(2)
+                        HStack(spacing: 8) { floorChips(floor, isDraft: isDraft) }
+                    }
                 }
                 if floor.hasGeometry {
                     let confirmed = floor.walls.filter { $0.materialSource == .confirmed }.count
@@ -213,6 +218,13 @@ struct FloorCard: View {
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textFaint)
         }
         .softSurface(padding: 14)
+    }
+
+    @ViewBuilder
+    private func floorChips(_ floor: Floor, isDraft: Bool) -> some View {
+        Chip(text: "L\(floor.level)", color: Theme.accent)
+        if let v = FloorVersioning.latest(floor) { Chip(text: v.title, color: Theme.textDim) }
+        if floor.hasGeometry && isDraft { Chip(text: "Draft", color: Theme.warn) }
     }
 }
 
