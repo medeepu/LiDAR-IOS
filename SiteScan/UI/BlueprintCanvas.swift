@@ -124,6 +124,8 @@ enum BlueprintRenderer {
         if layers.infrastructure && !compact { drawCables(&ctx, floor: floor, vp: vp, status: cableStatus, selectedId: selectedId) }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
+        // Closets go under the dimension tags, so a marker never hides a measurement.
+        if layers.infrastructure { drawClosets(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
         // Screen space already used, which room labels must keep clear of. `reserved` is where the
         // floating controls sit over the canvas.
         var taken: [CGRect] = []
@@ -153,7 +155,6 @@ enum BlueprintRenderer {
             drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved,
                            objects: objectBoxes)
         }
-        if layers.infrastructure { drawClosets(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
         if layers.aps && layers.orientation && !compact { drawOrientation(&ctx, floor: floor, vp: vp, beamwidths: beamwidths) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
         overlay?(&ctx, vp)
