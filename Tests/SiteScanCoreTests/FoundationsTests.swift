@@ -162,19 +162,19 @@ final class FoundationsTests: XCTestCase {
         z.add("manifest.json", "{\"a\":1}")
         z.add("assets/photo.jpg", Data((0..<5000).map { UInt8($0 % 251) }))
         z.add("versions/f1/v1.json", "{}")
-        let r = try ZipReader(data: z.finish())
+        let r = try BackupZipReader(data: z.finish())
         XCTAssertEqual(r.paths, ["manifest.json", "assets/photo.jpg", "versions/f1/v1.json"])
         XCTAssertEqual(try r.read("assets/photo.jpg").count, 5000)
         XCTAssertEqual(String(decoding: try r.read("manifest.json"), as: UTF8.self), "{\"a\":1}")
     }
 
     func testZipReaderRejectsCorruptData() {
-        XCTAssertThrowsError(try ZipReader(data: Data("not a zip at all, just text".utf8)))
+        XCTAssertThrowsError(try BackupZipReader(data: Data("not a zip at all, just text".utf8)))
         var z = ZipWriter()
         z.add("a.txt", "hello")
         var bytes = z.finish()
         bytes[30 + 5] ^= 0xFF   // flip a byte of the file data
-        XCTAssertThrowsError(try ZipReader(data: bytes).read("a.txt"))
+        XCTAssertThrowsError(try BackupZipReader(data: bytes).read("a.txt"))
     }
 
     func testBackupPathsRejectEscapes() {

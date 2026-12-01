@@ -173,13 +173,13 @@ enum BackupService {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        let zip = try ZipReader(data: data)
+        let zip = try BackupZipReader(data: data)
         let (manifest, project) = try readHeader(zip)
         return Preview(url: url, manifest: manifest, project: project,
                        existsLocally: store.project(project.id) != nil, bytes: data.count)
     }
 
-    private static func readHeader(_ zip: ZipReader) throws -> (BackupManifest, SiteProject) {
+    private static func readHeader(_ zip: BackupZipReader) throws -> (BackupManifest, SiteProject) {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard zip.contains("manifest.json"),
@@ -196,7 +196,7 @@ enum BackupService {
     static func restore(_ url: URL, mode: RestoreMode, store: ProjectStore) throws -> RestoreResult {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let zip = try ZipReader(data: try Data(contentsOf: url, options: .mappedIfSafe))
+        let zip = try BackupZipReader(data: try Data(contentsOf: url, options: .mappedIfSafe))
         let (manifest, incoming) = try readHeader(zip)
 
         if mode == .merge, store.project(incoming.id) != nil {
@@ -218,7 +218,7 @@ enum BackupService {
     }
 
     /// Adds what the backup has and this phone doesn't. The local plan of every floor stays as it is.
-    private static func merge(zip: ZipReader, manifest: BackupManifest, incoming: SiteProject, store: ProjectStore) throws -> RestoreResult {
+    private static func merge(zip: BackupZipReader, manifest: BackupManifest, incoming: SiteProject, store: ProjectStore) throws -> RestoreResult {
         guard var local = store.project(incoming.id) else { throw BackupError.missingProject }
         let folder = store.folder(for: local.id)
         var addedFloors = 0, addedVersions = 0, addedBuildings = 0
@@ -282,7 +282,7 @@ enum BackupService {
 
     /// Copies archive entries under the given prefixes into `folder`. Returns how many files were written.
     @discardableResult
-    private static func copyFiles(zip: ZipReader, prefixes: [String], to folder: URL, skipExisting: Bool = false) throws -> Int {
+    private static func copyFiles(zip: BackupZipReader, prefixes: [String], to folder: URL, skipExisting: Bool = false) throws -> Int {
         let fm = FileManager.default
         var n = 0
         for e in zip.entries where prefixes.contains(where: { e.path.hasPrefix($0) }) {
