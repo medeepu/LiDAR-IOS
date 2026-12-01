@@ -792,19 +792,20 @@ struct FloorStackView: View {
                                         Text(String(format: "shifted %.1f, %.1f m", o.x, o.y)).font(Theme.caption).foregroundStyle(Theme.textDim)
                                     }
                                 }
-                                Picker("Slab under it", selection: Binding(get: { f.slabMaterialId },
+                            }
+                            .padding(.vertical, 4)
+                            // Each control gets its own row, so the menu picker doesn't take the link's taps.
+                            Picker("Slab under it", selection: Binding(get: { f.slabMaterialId },
                                                                           set: { v in store.updateFloor(projectId: projectId, floorId: f.id) { $0.slabMaterialId = v } })) {
                                     Text("Site default").tag(String?.none)
                                     ForEach(slabs) { m in Text(m.name).tag(Optional(m.id)) }
                                 }
                                 .font(Theme.caption)
-                                if FloorStacking.below(f, in: p) != nil {
-                                    NavigationLink(value: FloorAlignRoute(projectId: projectId, floorId: f.id)) {
-                                        Text("Line up with the floor below").font(Theme.caption).foregroundStyle(Theme.accent)
-                                    }
+                            if FloorStacking.below(f, in: p) != nil {
+                                NavigationLink(value: FloorAlignRoute(projectId: projectId, floorId: f.id)) {
+                                    Text("Line up with the floor below").font(Theme.caption).foregroundStyle(Theme.accent)
                                 }
                             }
-                            .padding(.vertical, 4)
                         }
                     }
                     .listRowBackground(Theme.surface)
