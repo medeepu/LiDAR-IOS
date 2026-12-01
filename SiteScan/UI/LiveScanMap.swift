@@ -24,17 +24,24 @@ struct LiveScanMap: View {
     /// Aligned blueprint drawn under everything.
     var underlay: BlueprintUnderlay? = nil
     var underlayImage: UIImage? = nil
+    /// Draw newly detected walls as if sketched by a pen (the large live-blueprint pane).
+    var sketch = false
+    /// Extra points the view keeps in frame (the building or blueprint outline), so the map
+    /// doesn't jump around while the first walls come in.
+    var framePoints: [Vec2] = []
 
     @State private var pulse = false
+    @State private var firstSeen: [String: Date] = [:]
 
     private var aligned: Bool { underlay?.isAligned == true && underlayImage != nil }
 
     var body: some View {
         GeometryReader { geo in
             let pts = (finished + live).flatMap { [$0.start, $0.end] } + (camera.map { [$0.position] } ?? []) + outline
-                + (aligned ? (underlay?.targetPolygon ?? []) : [])
+                + (aligned ? (underlay?.targetPolygon ?? []) : []) + framePoints
             let fit = Fit(points: pts, size: geo.size)
             ZStack {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !sketching)) { tl in
                 Canvas { ctx, _ in
                     if aligned, let img = underlayImage, let u = underlay {
                         drawUnderlay(&ctx, image: Image(uiImage: img), underlay: u, scale: fit.scale, offset: fit.offset, opacity: 0.5)
@@ -78,9 +85,17 @@ struct LiveScanMap: View {
                         ctx.stroke(p, with: .color(Theme.textDim.opacity(0.7)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     }
                     for w in live {
-                        var p = Path(); p.move(to: fit.pt(w.start)); p.addLine(to: fit.pt(w.end))
-                        ctx.stroke(p, with: .color(Color(hex: ScanCoverageColor.hex(for: w.detectionConfidence))),
-                                   style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        // Sketch: a new wall is drawn from its start over 0.8 s, with a glowing pen tip.
+                        let t = sketch ? min(1, max(0, tl.date.timeIntervalSince(firstSeen[w.id] ?? .distantPast) / 0.8)) : 1
+                        let tip = w.start + (w.end - w.start) * t
+                        var p = Path(); p.move(to: fit.pt(w.start)); p.addLine(to: fit.pt(tip))
+                        let color = Color(hex: ScanCoverageColor.hex(for: w.detectionConfidence))
+                        ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: sketch ? 5 : 4, lineCap: .round))
+                        if t < 1 {
+                            let c = fit.pt(tip)
+                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18)), with: .color(Theme.accent.opacity(0.3)))
+                            ctx.fill(Path(ellipseIn: CGRect(x: c.x - 3.5, y: c.y - 3.5, width: 7, height: 7)), with: .color(Theme.accent))
+                        }
                     }
                     for o in openings {
                         var p = Path(); p.move(to: fit.pt(o.a)); p.addLine(to: fit.pt(o.b))
@@ -100,6 +115,7 @@ struct LiveScanMap: View {
                         ctx.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(Theme.accent))
                     }
                 }
+                }
                 ForEach(Array(openEnds.enumerated()), id: \.offset) { _, e in
                     Circle().fill(Theme.bad).frame(width: 9, height: 9)
                         .overlay(Circle().stroke(Theme.bad.opacity(0.6), lineWidth: 2).scaleEffect(pulse ? 2.4 : 1).opacity(pulse ? 0 : 1))
@@ -107,7 +123,27 @@ struct LiveScanMap: View {
                 }
             }
         }
-        .onAppear { withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) { pulse = true } }
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) { pulse = true }
+            noteNewWalls()
+        }
+        .onChange(of: live.map(\.id)) { _, _ in noteNewWalls() }
+    }
+
+    /// True while some wall is still being drawn in.
+    private var sketching: Bool {
+        guard sketch else { return false }
+        let now = Date()
+        return live.contains { now.timeIntervalSince(firstSeen[$0.id] ?? now) < 0.9 }
+    }
+
+    private func noteNewWalls() {
+        guard sketch else { return }
+        let now = Date()
+        // Ids restart with each room ("live0"...), so forget walls that are gone.
+        let ids = Set(live.map(\.id))
+        for k in firstSeen.keys where !ids.contains(k) { firstSeen[k] = nil }
+        for w in live where firstSeen[w.id] == nil { firstSeen[w.id] = now }
     }
 
     /// Fits plan points into the view, y up.

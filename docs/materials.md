@@ -1,6 +1,6 @@
 # Material database
 
-SiteScan ships with 65 materials plus "Unknown", in 11 categories. Each one has a loss per pass in dB at 2.4, 5 and 6 GHz, a typical thickness, an ITU-R P.2040 material class (where one applies), its sources, and a published measurement to compare against where one exists. Every project gets its own copy, and the surveyor can edit any value in the app.
+SiteScan ships with 281 materials plus "Unknown", in 14 categories. This page covers the 65 core materials; the other 216 (thickness variants, more glass, metals, doors, windows, floors and roofs, industrial and warehouse, healthcare, lifts and shafts, and more objects) are in [materials-extended.md](materials-extended.md). Each one has a loss per pass in dB at 2.4, 5 and 6 GHz, a typical thickness, an ITU-R P.2040 material class (where one applies), its sources, and a published measurement to compare against where one exists. Every project gets its own copy. The surveyor can edit any value, add custom materials, and export or import whole libraries (JSON, or CSV for spreadsheets) so an organisation can keep one calibrated library across projects.
 
 ## How the numbers are built
 

@@ -16,7 +16,8 @@ import Foundation
 // cavities); that is how planning tools tune them too.
 
 enum MaterialCategory: String, CaseIterable, Codable, Identifiable {
-    case gypsum, concrete, masonry, wood, glass, metal, door, window, opening, floorCeiling = "floor_ceiling", object, other
+    case gypsum, concrete, masonry, wood, glass, metal, door, window, opening, floorCeiling = "floor_ceiling",
+         industrial, healthcare, transport, object, other
     var id: String { rawValue }
 
     var label: String {
@@ -30,7 +31,10 @@ enum MaterialCategory: String, CaseIterable, Codable, Identifiable {
         case .door: return "Doors"
         case .window: return "Windows"
         case .opening: return "Openings"
-        case .floorCeiling: return "Floors & ceilings"
+        case .floorCeiling: return "Floors, ceilings & roofs"
+        case .industrial: return "Industrial & warehouse"
+        case .healthcare: return "Healthcare & labs"
+        case .transport: return "Lifts, stairs & shafts"
         case .object: return "Objects & clutter"
         case .other: return "Other"
         }
@@ -48,6 +52,9 @@ enum MaterialCategory: String, CaseIterable, Codable, Identifiable {
         case .window: return "window.casement"
         case .opening: return "rectangle.portrait.arrowtriangle.2.outward"
         case .floorCeiling: return "square.3.layers.3d.down.right"
+        case .industrial: return "shippingbox.fill"
+        case .healthcare: return "cross.case.fill"
+        case .transport: return "arrow.up.arrow.down.square"
         case .object: return "cabinet"
         case .other: return "questionmark.square.dashed"
         }
@@ -68,7 +75,7 @@ enum MaterialReferences {
 enum MaterialCatalog {
 
     /// Builds a material from a 5 GHz anchor, scaling to 2.4/6 GHz with the ITU curve (or a generic curve).
-    private static func make(_ id: String, _ name: String, _ use: MaterialUse, _ cat: MaterialCategory,
+    static func make(_ id: String, _ name: String, _ use: MaterialUse, _ cat: MaterialCategory,
                              at5 a5: Double, thickness t: Double, itu: ITUMaterialClass?,
                              scales: Bool = false, color: String, refs: [String],
                              generic: (Double, Double)? = nil, measured: String? = nil) -> Material {

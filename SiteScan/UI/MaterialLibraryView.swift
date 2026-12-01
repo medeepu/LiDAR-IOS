@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The project's material catalog: search, filter by category, per-band loss, sources.
 struct MaterialLibraryView: View {
@@ -8,12 +9,18 @@ struct MaterialLibraryView: View {
     @State private var confirmReset = false
     @State private var query = ""
     @State private var category: MaterialCategory?
+    @State private var customOnly = false
+    @State private var showImporter = false
+    @State private var importPlan: ImportPlanBox?
+    @State private var importName = ""
+    @State private var importError: String?
+    @State private var exportURL: URL?
 
     private var library: MaterialLibrary { store.project(projectId)?.materials ?? .defaults }
 
     private var filtered: [Material] {
         library.materials.filter { m in
-            (category == nil || m.categoryValue == category) &&
+            (category == nil || m.categoryValue == category) && (!customOnly || m.custom == true) &&
             (query.isEmpty || m.name.localizedCaseInsensitiveContains(query) || m.id.localizedCaseInsensitiveContains(query))
         }
     }
@@ -24,8 +31,11 @@ struct MaterialLibraryView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Eyebrow("\(library.materials.count) materials", color: Theme.accent)
                     Text("Loss per pass, 2.4 / 5 / 6 GHz").font(Theme.serif(24)).foregroundStyle(Theme.text)
-                    Text("5 GHz values follow planning-tool defaults. Other bands are scaled with the ITU-R P.2040 curve for each material. Tap one to see sources and edit it.")
+                    Text("5 GHz values follow planning-tool defaults. Other bands are scaled with the ITU-R P.2040 curve for each material. Tap one to see sources and edit it. Add your own, or import your organisation's library (JSON or CSV) from the menu.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
+                }
+                if let importError {
+                    Label(importError, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
                 }
                 .padding(.top, 8)
 
@@ -39,7 +49,11 @@ struct MaterialLibraryView: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        FilterChip(text: "All", selected: category == nil) { category = nil }
+                        FilterChip(text: "All", selected: category == nil && !customOnly) { category = nil; customOnly = false }
+                        let customCount = library.materials.filter { $0.custom == true }.count
+                        if customCount > 0 {
+                            FilterChip(text: "Custom \(customCount)", symbol: "person.crop.square", selected: customOnly) { customOnly.toggle() }
+                        }
                         ForEach(MaterialCategory.allCases.filter { c in library.materials.contains { $0.categoryValue == c } }) { c in
                             FilterChip(text: c.label, symbol: c.symbol, selected: category == c) {
                                 category = category == c ? nil : c
@@ -67,7 +81,7 @@ struct MaterialLibraryView: View {
                         editing = Material(id: "custom_\(Int(Date().timeIntervalSince1970))", name: "New material", use: .wall,
                                            attenuationDb: BandValues(5, 7, 8), referenceThicknessM: 0.1, typicalThicknessM: 0.1,
                                            scalesWithThickness: false, colorHex: "#B07CF0", source: "Entered by surveyor",
-                                           category: MaterialCategory.other.rawValue, references: ["Surveyor"])
+                                           category: MaterialCategory.other.rawValue, references: ["Surveyor"], custom: true)
                     } label: { Label("Add material", systemImage: "plus") }
                     .buttonStyle(GhostButtonStyle())
                     Button { confirmReset = true } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
@@ -81,13 +95,163 @@ struct MaterialLibraryView: View {
         .themedBackground()
         .navigationTitle("Materials")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button { showImporter = true } label: { Label("Import library (JSON or CSV)…", systemImage: "square.and.arrow.down") }
+                    Divider()
+                    Button { export(.json, customOnly: false) } label: { Label("Export library as JSON", systemImage: "curlybraces") }
+                    Button { export(.csv, customOnly: false) } label: { Label("Export library as CSV", systemImage: "tablecells") }
+                    if library.materials.contains(where: { $0.custom == true }) {
+                        Button { export(.json, customOnly: true) } label: { Label("Export custom materials only", systemImage: "person.crop.square") }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .commaSeparatedText, .plainText]) { result in
+            switch result {
+            case .success(let url): readImport(url)
+            case .failure(let e): importError = e.localizedDescription
+            }
+        }
         .sheet(item: $editing) { m in
-            MaterialEditor(material: m) { saved in store.update(projectId) { $0.materials.upsert(saved) } }
+            MaterialEditor(material: m,
+                           onSave: { saved in store.update(projectId) { $0.materials.upsert(saved) } },
+                           onDelete: m.custom == true && library.contains(m.id)
+                               ? { store.update(projectId) { $0.materials.remove(m.id) }; Haptics.warning() } : nil,
+                           onDuplicate: { copy in editing = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editing = copy } })
+        }
+        .sheet(item: $importPlan) { box in
+            MaterialImportSheet(plan: box.plan, fileName: importName) { replace in
+                store.update(projectId) { MaterialLibraryIO.apply(box.plan, to: &$0.materials, replaceChanged: replace) }
+                Haptics.success()
+            }
+        }
+        .sheet(item: Binding(get: { exportURL.map { ExportBox(url: $0) } }, set: { if $0 == nil { exportURL = nil } })) { box in
+            NavigationStack {
+                VStack(spacing: 16) {
+                    Image(systemName: "doc.badge.arrow.up").font(.system(size: 40)).foregroundStyle(Theme.accent)
+                    Text(box.url.lastPathComponent).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                    Text("Share it with your team, or import it into other projects from this menu.")
+                        .font(Theme.caption).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
+                    ShareLink(item: box.url) { Label("Share file", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .themedBackground()
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { exportURL = nil } } }
+            }
+            .presentationDetents([.medium])
+            .preferredColorScheme(.dark)
         }
         .confirmationDialog("Reset all materials to the built-in catalog? Your edits are lost.", isPresented: $confirmReset,
                             titleVisibility: .visible) {
             Button("Reset", role: .destructive) { store.update(projectId) { $0.materials = .defaults }; Haptics.warning() }
         }
+    }
+}
+
+struct ImportPlanBox: Identifiable { let id = UUID(); let plan: MaterialLibraryIO.Plan }
+private struct ExportBox: Identifiable { var id: String { url.path }; let url: URL }
+
+extension MaterialLibraryView {
+    enum FileKind { case json, csv }
+
+    func export(_ kind: FileKind, customOnly: Bool) {
+        let list = customOnly ? library.materials.filter { $0.custom == true } : library.materials
+        let projectName = store.project(projectId)?.name ?? "SiteScan"
+        let base = "\(projectName) materials\(customOnly ? " (custom)" : "")"
+            .replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(base + (kind == .json ? ".json" : ".csv"))
+        do {
+            switch kind {
+            case .json: try MaterialLibraryIO.json(list, name: projectName).write(to: url, options: .atomic)
+            case .csv: try Data(MaterialLibraryIO.csv(list).utf8).write(to: url, options: .atomic)
+            }
+            importError = nil
+            exportURL = url
+        } catch {
+            importError = "Couldn't write the file: \(error.localizedDescription)"
+        }
+    }
+
+    func readImport(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let incoming = try MaterialLibraryIO.materials(from: data, base: library)
+            importName = url.lastPathComponent
+            importError = nil
+            importPlan = ImportPlanBox(plan: MaterialLibraryIO.plan(incoming, into: library))
+        } catch {
+            importError = error.localizedDescription
+        }
+    }
+}
+
+/// What an import would do, before it's applied.
+struct MaterialImportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let plan: MaterialLibraryIO.Plan
+    let fileName: String
+    var onApply: (Bool) -> Void
+    @State private var replaceChanged = true
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("New materials", value: "\(plan.added.count)")
+                    LabeledContent("Different values for existing ids", value: "\(plan.changed.count)")
+                    LabeledContent("Already identical", value: "\(plan.unchanged)")
+                } header: {
+                    Text(fileName)
+                }
+                .listRowBackground(Theme.surface)
+                if !plan.changed.isEmpty {
+                    Section {
+                        Toggle("Replace existing materials with the imported values", isOn: $replaceChanged)
+                    } footer: {
+                        Text("Walls keep their material id, so their loss updates to the imported values.")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+                if !plan.problems.isEmpty {
+                    Section("Check these") {
+                        ForEach(plan.problems, id: \.self) { Text($0).font(Theme.caption).foregroundStyle(Theme.warn) }
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+                if !plan.added.isEmpty {
+                    Section("New") {
+                        ForEach(plan.added) { MaterialRow(material: $0) }
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+                if !plan.changed.isEmpty {
+                    Section("Changed") {
+                        ForEach(plan.changed) { MaterialRow(material: $0) }
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .themedBackground()
+            .navigationTitle("Import materials")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import") { onApply(replaceChanged); dismiss() }.bold()
+                        .disabled(plan.isEmpty)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -98,6 +262,11 @@ struct MaterialRow: View {
             HStack(spacing: 10) {
                 Swatch(hex: material.colorHex, size: 14)
                 Text(material.name).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
+                if material.custom == true {
+                    Text("CUSTOM").font(.system(size: 9, weight: .heavy)).tracking(0.8).foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Capsule().strokeBorder(Theme.accent.opacity(0.6)))
+                }
                 Spacer()
                 if material.typicalThicknessM > 0 {
                     Text(material.typicalThicknessM.cm).font(Theme.caption).foregroundStyle(Theme.textFaint)
@@ -114,6 +283,11 @@ struct MaterialEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var material: Material
     var onSave: (Material) -> Void
+    /// Set for custom materials already in the library.
+    var onDelete: (() -> Void)? = nil
+    /// Opens a copy of this material as a new custom one.
+    var onDuplicate: ((Material) -> Void)? = nil
+    @State private var confirmDelete = false
 
     var body: some View {
         NavigationStack {
@@ -123,6 +297,9 @@ struct MaterialEditor: View {
                         Swatch(hex: material.colorHex, size: 22)
                         TextField("Name", text: $material.name).font(Theme.bodyBold)
                     }
+                    ColorPicker("Plan colour", selection: Binding(get: { Color(hex: material.colorHex) },
+                                                                  set: { material.colorHex = $0.hexString }),
+                                supportsOpacity: false)
                     Picker("Used for", selection: $material.use) {
                         ForEach([MaterialUse.wall, .door, .window, .opening, .obstacle, .slab], id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
@@ -188,7 +365,11 @@ struct MaterialEditor: View {
                 .listRowBackground(Theme.surface)
 
                 Section("Sources") {
-                    Text(material.source).font(Theme.caption)
+                    if material.custom == true {
+                        TextField("Source (lab report, calibration walk…)", text: $material.source, axis: .vertical).font(Theme.caption)
+                    } else {
+                        Text(material.source).font(Theme.caption)
+                    }
                     ForEach(material.references ?? [], id: \.self) { key in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(key).font(Theme.mono).foregroundStyle(Theme.accent)
@@ -199,8 +380,35 @@ struct MaterialEditor: View {
                 }
                 .listRowBackground(Theme.surface)
             }
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 12) {
+                    if let onDuplicate {
+                        Button {
+                            var copy = material
+                            copy.id = "custom_\(Int(Date().timeIntervalSince1970))"
+                            copy.name = material.name + " (copy)"
+                            copy.custom = true
+                            copy.references = (material.references ?? []) + ["Surveyor"]
+                            copy.source = "Copied from \(material.id). " + material.source
+                            dismiss()
+                            onDuplicate(copy)
+                        } label: { Label("Duplicate as custom", systemImage: "plus.square.on.square") }
+                        .buttonStyle(GhostButtonStyle())
+                    }
+                    if onDelete != nil {
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                            .buttonStyle(GhostButtonStyle())
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Theme.bg.opacity(0.95))
+            }
+            .confirmationDialog("Delete \(material.name)? Walls that use it show as Unknown until you pick another material.",
+                                isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { onDelete?(); dismiss() }
+            }
             .themedForm()
-            .navigationTitle("Material")
+            .navigationTitle(material.custom == true ? "Custom material" : "Material")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

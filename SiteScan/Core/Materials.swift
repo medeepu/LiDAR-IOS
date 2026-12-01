@@ -103,6 +103,8 @@ struct Material: Codable, Hashable, Identifiable {
     var references: [String]? = nil
     /// A published measurement to compare against, if one exists.
     var measuredNote: String? = nil
+    /// True for materials the surveyor or their organisation added (not in the built-in catalog).
+    var custom: Bool? = nil
 
     var categoryValue: MaterialCategory { category.flatMap(MaterialCategory.init(rawValue:)) ?? .other }
 
@@ -137,6 +139,8 @@ struct MaterialLibrary: Codable, Hashable {
         materials.filter { $0.use == use }
     }
 
+    mutating func remove(_ id: String) { materials.removeAll { $0.id == id } }
+
     mutating func upsert(_ m: Material) {
         if let i = materials.firstIndex(where: { $0.id == m.id }) { materials[i] = m } else { materials.append(m) }
     }
@@ -153,7 +157,7 @@ struct MaterialLibrary: Codable, Hashable {
     static let placeholder = "Planning value. Calibrate on site for best accuracy."
 
     /// The built-in catalog (see MaterialCatalog.swift and docs/materials.md).
-    static let defaults = MaterialLibrary(materials: [unknown] + MaterialCatalog.all)
+    static let defaults = MaterialLibrary(materials: [unknown] + MaterialCatalog.all + MaterialCatalog.extended)
 
     /// Adds catalog materials a saved project doesn't have yet (older projects had a short list).
     mutating func mergeMissingDefaults() {

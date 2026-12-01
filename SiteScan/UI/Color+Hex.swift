@@ -14,6 +14,14 @@ extension UIColor {
 
 extension Color {
     init(hex: String) { self.init(uiColor: UIColor(hex: hex)) }
+
+    /// "#RRGGBB" (sRGB, alpha dropped).
+    var hexString: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func c(_ v: CGFloat) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", c(r), c(g), c(b))
+    }
 }
 
 extension Double {

@@ -92,8 +92,10 @@ struct RoomCaptureContainer: UIViewControllerRepresentable {
 }
 
 /// Full-screen scanning flow for one floor: scan room, next room, ..., finish.
-/// The HUD shows RoomPlan's coaching, a live map coloured by scan confidence with
-/// the rooms already finished and the stitched outline, and room/floor checklists.
+/// Split screen: the camera on top with every scanned surface glowing (LiDAR mesh), the floor
+/// plan being sketched below as RoomPlan finds walls (over the blueprint when one is aligned).
+/// Either half can go full screen. Coaching, object filters, checklists and controls stay
+/// available in every layout.
 struct ScanFloorView: View {
     @EnvironmentObject var store: ProjectStore
     @Environment(\.dismiss) private var dismiss
@@ -102,6 +104,9 @@ struct ScanFloorView: View {
     @StateObject private var handle = RoomCaptureHandle()
     @State private var showFloorList = false
     @State private var showPointPicker = false
+    @State private var showChecklist = false
+    @State private var focus: ScanPaneFocus = .split
+    @State private var look: MeshLook = .glow
     var onFinished: () -> Void
 
     private var blueprintImage: UIImage? {
@@ -116,10 +121,60 @@ struct ScanFloorView: View {
     }
 
     var body: some View {
+        GeometryReader { outer in
+            let top = outer.safeAreaInsets.top
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
+                    SplitScanLayout(focus: $focus, topInset: top) {
+                        cameraPane
+                    } plan: {
+                        planPane(top: top)
+                    }
+                    VStack(spacing: 8) {
+                        topBar
+                        if let id = coach.instruction, let t = ScanCompleteness.instructionText(id), session.state == .scanning {
+                            Label(t.text, systemImage: t.symbol)
+                                .font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                                .background(Capsule().fill(Theme.accent))
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        } else if let msg = session.alignMessage, session.state == .scanning {
+                            banner(msg, symbol: "map")
+                        } else if let p = coach.prompt, session.state == .scanning, focus != .plan {
+                            banner(p, symbol: "lightbulb")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, top)
+                    .animation(.spring(response: 0.35), value: coach.instruction)
+                    .animation(.easeInOut(duration: 0.3), value: coach.prompt)
+                }
+                controlPanel
+                    .padding(.bottom, outer.safeAreaInsets.bottom)
+            }
+            .ignoresSafeArea()
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPointPicker) {
+            if let img = blueprintImage {
+                BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
+                    session.pendingImagePoint = px
+                    session.alignMessage = "Aim the crosshair at that spot in the room, then tap Mark."
+                    focus = .split
+                }
+            }
+        }
+    }
+
+    // MARK: Panes
+
+    /// Top half: the camera with the scanned surfaces glowing (or coverage dots).
+    private var cameraPane: some View {
         ZStack {
+            Color.black
             RoomCaptureContainer(session: session, handle: handle)
                 .id(session.captureGeneration)
-                .ignoresSafeArea()
                 .onAppear {
                     if session.state == .ready { session.state = .scanning }
                     coach.arSession = session.arSession
@@ -127,41 +182,101 @@ struct ScanFloorView: View {
                 }
                 .onDisappear { coach.stop() }
                 .onChange(of: session.captureGeneration) { _, _ in session.state = .scanning }
-
-            // LiDAR mesh over the camera, coloured by coverage.
-            MeshCoverageOverlay(coach: coach)
-                .ignoresSafeArea()
-            if session.pendingImagePoint != nil { AlignCrosshair() }
-
-            VStack(spacing: 10) {
-                topBar
-                if let id = coach.instruction, let t = ScanCompleteness.instructionText(id), session.state == .scanning {
-                    Label(t.text, systemImage: t.symbol)
-                        .font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(Capsule().fill(Theme.accent))
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else if let msg = session.alignMessage, session.state == .scanning {
-                    banner(msg, symbol: "map")
-                } else if let p = coach.prompt, session.state == .scanning {
-                    banner(p, symbol: "lightbulb")
-                }
-                Spacer()
-                hud
+            switch look {
+            case .glow: LiveMeshView(session: session.arSession, hidden: coach.filter.hiddenMeshClasses)
+            case .coverage: MeshCoverageOverlay(coach: coach)
+            case .off: EmptyView()
             }
-            .padding(.horizontal, 14)
-            .animation(.spring(response: 0.35), value: coach.instruction)
-            .animation(.easeInOut(duration: 0.3), value: coach.prompt)
+            if session.pendingImagePoint != nil && focus != .plan { AlignCrosshair() }
         }
-        .preferredColorScheme(.dark)
-        .sheet(isPresented: $showPointPicker) {
-            if let img = blueprintImage {
-                BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
-                    session.pendingImagePoint = px
-                    session.alignMessage = "Aim the crosshair at that spot in the room, then tap Mark."
+        .overlay(alignment: .bottomLeading) {
+            if focus != .plan { lookMenu.padding(10) }
+        }
+    }
+
+    private var lookMenu: some View {
+        Menu {
+            Picker("Scanned surfaces", selection: $look) {
+                ForEach(MeshLook.allCases) { l in Label(l.title, systemImage: l.symbol).tag(l) }
+            }
+        } label: {
+            Label(look.title, systemImage: look.symbol)
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(Capsule().fill(.ultraThinMaterial))
+        }
+    }
+
+    /// Bottom half: the floor plan being sketched as RoomPlan finds walls, over the blueprint if aligned.
+    private func planPane(top: CGFloat) -> some View {
+        let floor = coach.floorSoFar
+        return ZStack(alignment: .topLeading) {
+            Theme.bg
+            LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
+                        openEnds: coach.openEnds,
+                        outline: coach.finishedRooms > 0 ? FloorOutlineBuilder.build(floor: floor).polygon : [],
+                        camera: coach.camera, coverage: coach.coverage,
+                        objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
+                        underlay: isBlueprintMode ? coach.underlay : nil,
+                        underlayImage: isBlueprintMode ? blueprintImage : nil,
+                        sketch: focus != .camera,
+                        framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [])
+                .padding(.top, focus == .camera ? 0 : 34)
+            if focus != .camera {
+                VStack(alignment: .leading, spacing: 8) {
+                    ScanPaneLabel(title: isBlueprintMode ? "Blueprint" : "Floor plan",
+                                  detail: "\(coach.finishedWalls.count + coach.live.walls.count) walls")
+                    if isBlueprintMode && coach.underlay?.isAligned != true {
+                        Text("Blueprint not aligned yet").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.warn)
+                    }
+                    if showChecklist {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(showFloorList ? "This floor" : "This room").font(.system(size: 11, weight: .bold)).tracking(1.2)
+                                    .foregroundStyle(Theme.accent)
+                                Spacer()
+                                Button(showFloorList ? "Room" : "Floor") { showFloorList.toggle() }
+                                    .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textDim)
+                            }
+                            ScanChecklistView(items: showFloorList ? coach.floorChecklist : coach.roomChecklist, compact: true)
+                                .transaction { $0.animation = nil }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: 260)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial))
+                    }
+                    Spacer()
+                    CoverageLegend()
                 }
+                .padding(10)
+                .padding(.top, focus == .plan ? top + 50 : 0)
             }
         }
+    }
+
+    // MARK: Controls
+
+    private var controlPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ObjectFilterBar(filter: $coach.filter,
+                                counts: Dictionary(grouping: coach.live.objectShapes, by: { $0.group }).mapValues { $0.count })
+                Button {
+                    Haptics.select()
+                    withAnimation(.easeInOut(duration: 0.2)) { showChecklist.toggle() }
+                } label: {
+                    Image(systemName: showChecklist ? "checklist.checked" : "checklist")
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(showChecklist ? Theme.accent : Theme.text)
+                        .frame(width: 32, height: 30)
+                        .background(Capsule().fill(Theme.surfaceHigh.opacity(0.8)))
+                }
+                .accessibilityLabel(showChecklist ? "Hide checklist" : "Show checklist")
+            }
+            if isBlueprintMode && (session.state == .scanning || session.state == .ready) { alignControls }
+            controls
+        }
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+        .background(Theme.surface.opacity(0.96))
     }
 
     private func banner(_ text: String, symbol: String) -> some View {
@@ -214,49 +329,6 @@ struct ScanFloorView: View {
             .disabled(session.state != .scanning)
         }
         .padding(.top, 6)
-    }
-
-    private var hud: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                let floor = coach.floorSoFar
-                LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
-                            openEnds: coach.openEnds,
-                            outline: coach.finishedRooms > 0 ? FloorOutlineBuilder.build(floor: floor).polygon : [],
-                            camera: coach.camera, coverage: coach.coverage,
-                            objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
-                            underlay: isBlueprintMode ? coach.underlay : nil,
-                            underlayImage: isBlueprintMode ? blueprintImage : nil)
-                    .frame(width: 150, height: 150)
-                    .overlay(alignment: .bottomLeading) {
-                        if isBlueprintMode && coach.underlay?.isAligned != true {
-                            Text("Blueprint not aligned").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.warn)
-                                .padding(6)
-                        }
-                    }
-                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.bg.opacity(0.75)))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(showFloorList ? "This floor" : "This room").font(.system(size: 11, weight: .bold)).tracking(1.2)
-                            .foregroundStyle(Theme.accent)
-                        Spacer()
-                        Button(showFloorList ? "Room" : "Floor") { withAnimation { showFloorList.toggle() } }
-                            .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textDim)
-                    }
-                    ScanChecklistView(items: showFloorList ? coach.floorChecklist : coach.roomChecklist, compact: true)
-                        .transaction { $0.animation = nil }
-                }
-            }
-            ObjectFilterBar(filter: $coach.filter,
-                            counts: Dictionary(grouping: coach.live.objectShapes, by: { $0.group }).mapValues { $0.count })
-            if isBlueprintMode && (session.state == .scanning || session.state == .ready) { alignControls }
-            CoverageLegend()
-            controls
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.ultraThinMaterial))
-        .padding(.bottom, 8)
     }
 
     private func timeString(_ t: TimeInterval) -> String {

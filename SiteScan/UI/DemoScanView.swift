@@ -5,7 +5,9 @@ import SwiftUI
 /// devices without LiDAR. Nothing here comes from a camera.
 ///
 /// Shows both new-scan flows: from scratch, and over a blueprint (simulated two-point
-/// alignment, then the scan drawn over the drawing). Coverage fills in red, amber and green,
+/// alignment, then the scan drawn over the drawing). While it runs, the screen is split like the
+/// scan on a device: a rendered stand-in for the camera with scanned surfaces glowing on top,
+/// the plan being sketched below; either half can go full screen. Coverage fills in red, amber and green,
 /// objects appear with their traced shapes and can be filtered by type, and evidence records
 /// are saved with the floor.
 struct DemoScanView: View {
@@ -24,6 +26,8 @@ struct DemoScanView: View {
     @State private var coverage = CoverageGrid()
     @State private var filter = ObjectFilter()
     @State private var layers = BlueprintLayers()
+    @State private var focus: ScanPaneFocus = .split
+    @State private var look: MeshLook = .glow
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
@@ -38,44 +42,8 @@ struct DemoScanView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    if phase == .aligning, let img = underlayImage, let u = floor?.underlay {
-                        alignView(img, u)
-                    } else if let floor, let project {
-                        BlueprintCanvas(floor: isRunning ? preview(of: floor) : floor,
-                                        library: project.materials, layers: $layers,
-                                        showsControls: !isRunning, showsMinimap: false, underlayImage: underlayImage)
-                            .id(isRunning ? "running" : "done")   // refit to the saved floor when the scan ends
-                            .frame(height: 380)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
-                    }
-
-                    if phase != .aligning {
-                        ObjectFilterBar(filter: $filter, counts: objectCounts)
-                            .onChange(of: filter) { _, f in layers.hiddenGroups = f.hidden }
-                    }
-
-                    switch phase {
-                    case .aligning:
-                        Text(alignStep == 0 ? "Aligning the blueprint…" : (alignStep == 1 ? "Point 1: building corner marked in AR" : "Point 2: opposite corner marked in AR"))
-                            .font(.headline)
-                        Text("On a device you tap a spot on the drawing, aim the crosshair at the same spot in the room and tap Mark, twice. The drawing then lines up with the LiDAR scan.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    case .scanning:
-                        if let floor { scanningPanel(floor) }
-                    case .merging:
-                        ProgressView()
-                        Text("Merging rooms, pairing wall faces, tracing object outlines…").font(.headline)
-                    case .done(let summary):
-                        Label("Floor saved", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
-                        Text(summary).font(.footnote).multilineTextAlignment(.center)
-                        Text("Next: open Scan evidence on the floor, tap walls to confirm materials, place APs, then Export.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }
-                }
-                .padding()
+            Group {
+                if isRunning, let floor { liveView(floor) } else { resultView }
             }
             .themedBackground()
             .navigationTitle(setup.mode == .blueprintAssisted ? "Simulated scan over blueprint" : "Simulated scan")
@@ -90,6 +58,115 @@ struct DemoScanView: View {
                 layers.underlayOverScan = setup.mode == .blueprintAssisted
             }
             .task { await run() }
+        }
+    }
+
+    // MARK: Live (split screen, like the scan on a device)
+
+    private func liveView(_ floor: Floor) -> some View {
+        let faces = Array(groups.prefix(shown).joined())
+        let objects = revealedObjects(floor).filter { filter.shows($0) }
+        return VStack(spacing: 0) {
+            SplitScanLayout(focus: $focus) {
+                ZStack {
+                    DemoCameraView(level: floor.level, faces: faces, coverage: coverage, scannedObjects: objects, look: look)
+                    if phase == .aligning { AlignCrosshair() }
+                }
+                .overlay(alignment: .topLeading) {
+                    if focus != .plan { ScanPaneLabel(title: "Camera", detail: "simulated", symbol: "camera.viewfinder").padding(10) }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if focus != .plan { lookMenu.padding(10) }
+                }
+            } plan: {
+                ZStack(alignment: .topLeading) {
+                    Theme.bg
+                    if phase == .aligning, let img = underlayImage, let u = floor.underlay {
+                        alignView(img, u).padding(.top, focus == .camera ? 0 : 40).padding(8)
+                    } else {
+                        LiveScanMap(finished: Array(groups.prefix(max(0, shown - 1)).joined()),
+                                    live: shown > 0 ? groups[shown - 1] : [],
+                                    outline: shown > 1 ? FloorOutlineBuilder.build(floor: previewPaired(floor, faces)).polygon : [],
+                                    coverage: coverage, objects: objects,
+                                    underlay: isBlueprint ? floor.underlay : nil, underlayImage: isBlueprint ? underlayImage : nil,
+                                    sketch: focus != .camera, framePoints: target)
+                            .padding(.top, focus == .camera ? 0 : 34)
+                    }
+                    if focus != .camera {
+                        ScanPaneLabel(title: isBlueprint ? "Blueprint" : "Floor plan", detail: "\(faces.count) faces")
+                            .padding(10)
+                    }
+                }
+            }
+            livePanel(floor)
+        }
+    }
+
+    private var lookMenu: some View {
+        Menu {
+            Picker("Scanned surfaces", selection: $look) {
+                ForEach(MeshLook.allCases) { l in Label(l.title, systemImage: l.symbol).tag(l) }
+            }
+        } label: {
+            Label(look.title, systemImage: look.symbol)
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 11).padding(.vertical, 8)
+                .background(Capsule().fill(.ultraThinMaterial))
+        }
+    }
+
+    private func livePanel(_ floor: Floor) -> some View {
+        let pct = coverage.fraction(inside: target)
+        let revealed = revealedObjects(floor)
+        return VStack(alignment: .leading, spacing: 10) {
+            switch phase {
+            case .aligning:
+                Text(alignStep == 0 ? "Aligning the blueprint…" : (alignStep == 1 ? "Point 1: building corner marked in AR" : "Point 2: opposite corner marked in AR"))
+                    .font(.headline)
+                Text("On a device you tap a spot on the drawing, aim the crosshair at the same spot in the room and tap Mark, twice.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            case .merging:
+                HStack { ProgressView(); Text("Merging rooms, pairing wall faces, tracing object outlines…").font(.subheadline) }
+            default:
+                HStack(spacing: 8) {
+                    Chip(text: "\(Int((pct * 100).rounded()))% covered", color: Color(hex: CoverageGrid.hex(pct >= 0.85 ? .good : (pct >= 0.5 ? .fair : .low))))
+                    Chip(text: "\(shown * 4 + revealed.count) photos")
+                    Chip(text: "\(revealed.filter { $0.shapeSource == "lidar_mesh" }.count) traced")
+                }
+                ObjectFilterBar(filter: $filter, counts: objectCounts)
+                    .onChange(of: filter) { _, f in layers.hiddenGroups = f.hidden }
+                ProgressView(value: Double(shown), total: Double(max(groups.count, 1)))
+                Text("Scanning \(min(shown + 1, max(groups.count, 1))) of \(max(groups.count, 1)). Glowing surfaces are scanned; red floor cells need another pass.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.surface)
+    }
+
+    // MARK: Result
+
+    private var resultView: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if let floor, let project {
+                    BlueprintCanvas(floor: floor, library: project.materials, layers: $layers,
+                                    showsMinimap: false, underlayImage: underlayImage)
+                        .frame(height: 380)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
+                }
+                ObjectFilterBar(filter: $filter, counts: objectCounts)
+                    .onChange(of: filter) { _, f in layers.hiddenGroups = f.hidden }
+                if case .done(let summary) = phase {
+                    Label("Floor saved", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
+                    Text(summary).font(.footnote).multilineTextAlignment(.center)
+                    Text("Next: open Scan evidence on the floor, tap walls to confirm materials, place APs, then Export.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+            .padding()
         }
     }
 
@@ -108,42 +185,8 @@ struct DemoScanView: View {
             FittedBlueprintImage.Marker(px: p, label: "\(i + 1)", color: Theme.good)
         }
         return FittedBlueprintImage(image: img, markers: Array(markers))
-            .frame(height: 380)
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-    }
-
-    private func scanningPanel(_ floor: Floor) -> some View {
-        let faces = Array(groups.prefix(shown).joined())
-        let pct = coverage.fraction(inside: target)
-        let photos = shown * 4 + revealedObjects(floor).count
-        return VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                LiveScanMap(finished: Array(groups.prefix(max(0, shown - 1)).joined()),
-                            live: shown > 0 ? groups[shown - 1] : [],
-                            outline: shown > 1 ? FloorOutlineBuilder.build(floor: previewPaired(floor, faces)).polygon : [],
-                            coverage: coverage,
-                            objects: revealedObjects(floor).filter { filter.shows($0) },
-                            underlay: isBlueprint ? floor.underlay : nil, underlayImage: isBlueprint ? underlayImage : nil)
-                    .frame(width: 130, height: 110)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Theme.bg))
-                ScanChecklistView(items: ScanCompleteness.floor(previewPaired(floor, faces), roomsScanned: shown), compact: true)
-                    .transaction { $0.animation = nil }   // rows swap ids as rooms finish; crossfading overlaps them
-            }
-            .softSurface(padding: 12)
-            HStack(spacing: 8) {
-                Chip(text: "\(Int((pct * 100).rounded()))% covered", color: Color(hex: CoverageGrid.hex(pct >= 0.85 ? .good : (pct >= 0.5 ? .fair : .low))))
-                Chip(text: "\(photos) photos")
-                Chip(text: "\(revealedObjects(floor).filter { $0.shapeSource == "lidar_mesh" }.count) shapes traced")
-            }
-            CoverageLegend()
-            ProgressView(value: Double(shown), total: Double(max(groups.count, 1)))
-            Text("Scanning \(min(shown + 1, max(groups.count, 1))) of \(max(groups.count, 1))…").font(.headline)
-            Text(setup.mode == .blueprintAssisted
-                 ? "The drawing gives the layout; the scan adds measured thickness, real materials and true object shapes. Red cells need another pass."
-                 : "Each room reports its own wall faces with no thickness. Interior walls show up twice, a few centimetres apart. Red cells need another pass.")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
     }
 
     /// Objects of the finished layout whose spot has been covered so far (with traced shapes).
@@ -158,21 +201,6 @@ struct DemoScanView: View {
             return f.obstacles.filter { coverage.quality(at: polygonCentroid($0.outline)) >= .fair }
         }
         return f.obstacles
-    }
-
-    /// Floor showing only what has been "scanned" so far.
-    private func preview(of floor: Floor) -> Floor {
-        var f = floor
-        f.walls = groups.prefix(shown).flatMap { $0 }
-        f.openings = []
-        f.obstacles = revealedObjects(floor)
-        f.rooms = []
-        f.accessPoints = []
-        f.coverage = coverage
-        // Keep the canvas framed on the whole building from the first frame (no label, faint fill).
-        f.rooms = [Room(id: "frame", name: "", polygon: DemoSite.rect(0, 0, 20, 12))]
-        if !isBlueprint { f.underlay = nil }
-        return f
     }
 
     /// The faces shown so far, paired the way the real scan pairs them, for the live checklist.
