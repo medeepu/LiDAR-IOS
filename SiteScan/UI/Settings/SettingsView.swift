@@ -173,6 +173,9 @@ struct SettingsView: View {
         }
         .themedForm()
         .navigationTitle("Settings")
+        // Inline, like the rest of the app: the iOS 26 large title over a transparent bar and a
+        // hidden form background rendered almost invisible.
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { heightText = String(format: "%.2f", DisplayUnits.fromMetres(app.settings.apMountHeightM)) }
         .confirmationDialog("Reset every setting except your name and company?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset", role: .destructive) {
