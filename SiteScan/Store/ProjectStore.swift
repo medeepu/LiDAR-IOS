@@ -80,14 +80,15 @@ final class ProjectStore: ObservableObject {
     func save(_ project: SiteProject) {
         var p = project
         p.updatedAt = Date()
-        if let old = self.project(p.id) {
+        let previous = self.project(p.id)
+        if let old = previous {
             AuditLog.append(AuditLog.diff(old: old, new: p, user: userName, at: p.updatedAt), to: &p)
         } else if (p.audit ?? []).isEmpty {
             AuditLog.append([AuditEntry(id: UUID().uuidString, at: p.updatedAt, user: userName, floorId: nil,
                                         objectType: "site", objectId: p.id, action: "created", detail: p.name)], to: &p)
         }
         SiteHierarchy.migrate(&p)   // new floors land in the first building until moved
-        invalidateCaches(old: project(p.id), new: p)
+        invalidateCaches(old: previous, new: p)
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
         projects.sort { $0.updatedAt > $1.updatedAt }
         write(p)
