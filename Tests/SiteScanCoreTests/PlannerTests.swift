@@ -123,8 +123,17 @@ final class PlannerTests: XCTestCase {
         XCTAssertFalse(empty.allPass)
         p.floors[0].accessPoints = [ap("a", 6, 5)]
         let one = CoverageModel(project: p).coverage(floor: p.floors[0], bands: [.ghz5])
-        XCTAssertGreaterThan(one.pointShare, empty.pointShare)
+        XCTAssertGreaterThan(one.rooms[0].medianDbm, empty.rooms[0].medianDbm)
         XCTAssertEqual(one.apCount, 1)
+        // The default profile (office data) also needs a second AP at -75 dBm, so one AP can't pass; two can.
+        XCTAssertEqual(one.rooms[0].mainShortfall, "second AP")
+        p.floors[0].accessPoints = [ap("a", 3, 5), ap("b", 9, 5)]
+        let two = CoverageModel(project: p).coverage(floor: p.floors[0], bands: [.ghz5])
+        XCTAssertGreaterThan(two.pointShare, 0.9)
+        // The planner's shortfall still drops with the first AP.
+        let pt = TestPoint(position: Vec2(0, 0), roomId: "r", minSignalDbm: -70, minSecondaryDbm: -75, minSNRDb: 20, exponent: 2.5)
+        XCTAssertLessThan(CoverageEvaluator.shortfall(pt, best: -60, second: -200, noise: -95),
+                          CoverageEvaluator.shortfall(pt, best: -200, second: -200, noise: -95))
     }
 
     func testPlannerCoversALongHallAndRespectsLimits() {

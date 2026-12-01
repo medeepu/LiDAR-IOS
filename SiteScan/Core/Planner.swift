@@ -409,6 +409,16 @@ enum CoverageEvaluator {
         return (m, why)
     }
 
+    /// Shortfall that the planner minimises: the primary rules (signal, SNR) and the second-AP rule
+    /// counted separately and each capped, so the first AP in an empty area still shows a gain
+    /// even when the second-AP rule can't be met yet.
+    static func shortfall(_ p: TestPoint, best: Double, second: Double, noise: Double) -> Double {
+        let primary = min(best - p.minSignalDbm, (best - noise) - p.minSNRDb)
+        var total = min(max(0, -primary), 30)
+        if let s = p.minSecondaryDbm { total += min(max(0, s - second), 30) }
+        return total
+    }
+
     static func evaluate(points: [TestPoint], perBand: [WiFiBand: [[Double]]], floor: Floor, rf: RFSettings,
                          settings: PropagationSettings, apCount: Int) -> CoverageResult {
         var pointMargin = [Double](repeating: .greatestFiniteMagnitude, count: points.count)
@@ -621,8 +631,8 @@ enum AutoPlanner {
                 let rows = (fixed[band] ?? []) + chosen.map { candSignals[band]![$0] }
                 let (best, second) = CoverageEvaluator.bestTwo(rows, count: points.count)
                 for i in points.indices {
-                    let (m, _) = CoverageEvaluator.margin(points[i], best: best[i], second: second[i], noise: model.settings.noiseFloorDbm)
-                    if m < 0 { met[i] = false; deficit[i] += min(-m, 30) }
+                    let d = CoverageEvaluator.shortfall(points[i], best: best[i], second: second[i], noise: model.settings.noiseFloorDbm)
+                    if d > 0 { met[i] = false; deficit[i] += d }
                 }
             }
             return (met, deficit)
