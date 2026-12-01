@@ -90,6 +90,9 @@ enum FloorVersioning {
         var notes: String?
         var closets: [Closet]?
         var cableRuns: [CableRun]?
+        var zones: [PlanZone]?
+        var slabMaterialId: String?
+        var alignOffset: Vec2?
 
         init(_ f: Floor) {
             walls = f.walls; openings = f.openings; obstacles = f.obstacles; rooms = f.rooms
@@ -98,6 +101,9 @@ enum FloorVersioning {
             notes = (f.notes?.isEmpty ?? true) ? nil : f.notes
             closets = (f.closets ?? []).isEmpty ? nil : f.closets
             cableRuns = (f.cableRuns ?? []).isEmpty ? nil : f.cableRuns
+            zones = (f.zones ?? []).isEmpty ? nil : f.zones
+            slabMaterialId = f.slabMaterialId
+            alignOffset = f.alignOffset
         }
     }
 

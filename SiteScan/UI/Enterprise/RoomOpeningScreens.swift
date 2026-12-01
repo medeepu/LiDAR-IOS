@@ -372,6 +372,13 @@ struct ObjectListView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// Racking and shelving: how full it is sets the loss the planner gives each rack row.
+    private func setRackFill(_ id: String, _ fill: RackFill?) {
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            if let i = f.obstacles.firstIndex(where: { $0.id == id }) { f.obstacles[i].rackFill = fill }
+        }
+    }
+
     private func objectRow(_ o: Obstacle, _ lib: MaterialLibrary) -> some View {
         let dims = FloorMeasurements.minAreaRect(o.outline)
         let mat = lib.material(o.materialId)
@@ -388,10 +395,17 @@ struct ObjectListView: View {
                     } else {
                         Chip(text: "Box")
                     }
+                    if let fill = o.rackFill { Chip(text: "Rack · " + fill.label, color: Theme.accent) }
                 }
             }
             Spacer()
             Menu {
+                Section("Racking (planner loss)") {
+                    ForEach(RackFill.allCases) { fill in
+                        Button(fill.label + (o.rackFill == fill ? " ✓" : "")) { setRackFill(o.id, fill) }
+                    }
+                    if o.rackFill != nil { Button("Not racking") { setRackFill(o.id, nil) } }
+                }
                 ForEach(lib.materials(for: .obstacle)) { m in
                     Button(m.name) {
                         store.updateFloor(projectId: projectId, floorId: floorId) { f in

@@ -97,6 +97,14 @@ Five tabs:
 - **Export presets and history:** the *ManageEngine OpManager* preset writes the floor PNGs, AP pixel positions (`opmanager/ap_positions.csv`), schedules and the site model. Others: survey pack, CAD and BIM, everything, plus your own. Pick which floors to export and pin a saved version per floor. Each export is recorded with its preset, author and floor versions, and the Export screen says what changed since the last one.
 - **Interrupted scans:** each finished room is saved as you go. If the app closes mid-scan, the floor offers to finish with the saved rooms, keep scanning (a new AR session, so check the rooms line up) or discard them.
 
+### Coverage planning (Phase 3)
+
+- **Prediction:** a multi-wall model: free-space loss to 1 m, a distance exponent beyond it (indoor 2.5, outdoor 2.1, set per area type), plus every wall, door and window the line crosses, rack rows by how full they are (empty, half, full), and the slab between floors. Antenna patterns, client height, noise floor and a fade margin are set in *RF settings → Prediction*. These are planning estimates, not a survey.
+- **Coverage per room:** *Coverage and planner* on a floor checks every room against its requirement profile (signal, SNR, second AP) and colours it pass, near or fail, with its weakest spots. Signal from the floors above and below counts. Heatmaps stay in the NMS.
+- **Auto-planner:** pick an AP model, bands, mount height and a cap, and the planner adds APs where they close the biggest gaps, then nudges each one to a better spot. It keeps out of *No APs here* zones, stays inside *Mount APs here only* zones when there are any, can skip spots more than 90 m of cable from a closet, and avoids stacking right above or below another floor's AP. Plans are saved per floor, can be compared, and *Accept* adds the APs as planned.
+- **Channel plan:** channels and power for every radio across the site, with neighbours (including through slabs) on different channels and power stepped down where co-channel APs are loud. Apply writes them into each AP.
+- **Floors and slabs:** each floor's slab material, an offset to line it up with the floor below (shown as a faint ghost on the plan), and a warning for ceilings over about 5 m, which LiDAR can't measure reliably, so type the height in. Outdoor areas use the outdoor exponent.
+
 ### Scanning and editing
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).

@@ -45,6 +45,12 @@ struct ProjectView: View {
                         NavigationLink(value: CableScheduleRoute(projectId: projectId)) {
                             tileLabel("cable.connector", "Cable schedule", "\(project.floors.reduce(0) { $0 + ($1.cableRuns?.count ?? 0) }) runs · CSV and XLSX")
                         }.buttonStyle(TactileStyle())
+                        NavigationLink(value: ChannelPlanRoute(projectId: projectId)) {
+                            tileLabel("dial.medium", "Channel plan", "Auto channels across floors")
+                        }.buttonStyle(TactileStyle())
+                        NavigationLink(value: FloorStackRoute(projectId: projectId)) {
+                            tileLabel("square.3.layers.3d", "Floors and slabs", "Stacking, slabs, high ceilings")
+                        }.buttonStyle(TactileStyle())
                         ActionTile(symbol: "shippingbox.fill", title: "Export for NMS", subtitle: "OpManager, JSON, PNG, DXF",
                                    highlighted: true) { showExport = true }
                         ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Client, address, contact") {

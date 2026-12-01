@@ -48,6 +48,27 @@ struct SiteRFSettingsView: View {
             }
             .listRowBackground(Theme.surface)
 
+            Section {
+                Stepper(String(format: "Client height %.1f m", prop.clientHeightM), value: propBinding(\.clientHeightM), in: 0.5...2.5, step: 0.1)
+                Stepper("Noise floor \(Int(prop.noiseFloorDbm)) dBm", value: propBinding(\.noiseFloorDbm), in: -100 ... -80)
+                Stepper("Fade margin \(Int(prop.fadeMarginDb)) dB", value: propBinding(\.fadeMarginDb), in: 0...15)
+                Stepper(String(format: "Distance exponent indoors %.1f", prop.indoorExponent), value: propBinding(\.indoorExponent), in: 1.8...4, step: 0.1)
+                Stepper(String(format: "Distance exponent outdoors %.1f", prop.outdoorExponent), value: propBinding(\.outdoorExponent), in: 1.8...4, step: 0.1)
+                Stepper("Room passes at \(Int((prop.passShare * 100).rounded()))% of its area", value: propBinding(\.passShare), in: 0.5...1, step: 0.05)
+                Stepper(String(format: "Test points every %.1f m", prop.gridStepM), value: propBinding(\.gridStepM), in: 0.5...3, step: 0.5)
+                Picker("Default floor slab", selection: propBinding(\.slabMaterialId)) {
+                    ForEach(slabMaterials) { m in Text(m.name).tag(m.id) }
+                }
+                if rf.propagation != nil {
+                    Button("Reset to defaults") { rf.propagation = nil }
+                }
+            } header: {
+                Text("Prediction")
+            } footer: {
+                Text("The planner predicts signal from the plan: free-space loss to 1 m, this exponent beyond it, plus every wall, door, window, rack row and floor slab on the way, with the AP's antenna pattern. The fade margin covers people and furniture. Walls are counted one by one, so the exponent stays close to 2.5.")
+            }
+            .listRowBackground(Theme.surface)
+
             let warnings = rf.warnings()
             if !warnings.isEmpty {
                 Section("Check") {
@@ -71,6 +92,22 @@ struct SiteRFSettingsView: View {
             loaded = true
         }
         .onDisappear { save() }
+    }
+
+    private var prop: PropagationSettings { rf.propagation ?? PropagationSettings() }
+
+    private func propBinding<T>(_ key: WritableKeyPath<PropagationSettings, T>) -> Binding<T> {
+        Binding(get: { prop[keyPath: key] }, set: { v in
+            var p = rf.propagation ?? PropagationSettings()
+            p[keyPath: key] = v
+            rf.propagation = p
+        })
+    }
+
+    private var slabMaterials: [Material] {
+        let lib = store.project(projectId)?.materials ?? .defaults
+        let list = lib.materials(for: .slab)
+        return list.isEmpty ? [lib.material("slab")] : list
     }
 
     private func save() {

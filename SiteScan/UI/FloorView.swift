@@ -190,7 +190,8 @@ struct FloorView: View {
                                 onExpand: { showFullBlueprint = true },
                                 underlayImage: underlayImage,
                                 cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
-                                beamwidths: APDefaults.beamwidths(floor))
+                                beamwidths: APDefaults.beamwidths(floor),
+                                ghosts: FloorStacking.ghosts(for: floor, in: project))
                     .frame(height: 400)
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
@@ -260,6 +261,18 @@ struct FloorView: View {
                 Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.objects)) {
                     InventoryRow(symbol: "cabinet", title: "Objects", value: "\(floor.obstacles.count)",
+                                 warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: PlannerRoute(projectId: projectId, floorId: floorId)) {
+                    InventoryRow(symbol: "checkmark.seal", title: "Coverage and planner",
+                                 value: "\((floor.plans ?? []).count) plans",
+                                 warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: ZonesRoute(projectId: projectId, floorId: floorId)) {
+                    InventoryRow(symbol: "square.dashed.inset.filled", title: "Planner zones",
+                                 value: "\((floor.zones ?? []).count)",
                                  warning: nil)
                 }
                 Divider().overlay(Theme.hairline)
@@ -516,13 +529,31 @@ struct FloorSettingsView: View {
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                             Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                         }
-                        if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
+                        HStack {
+                            Text("Ceiling height")
+                            Spacer()
+                            TextField("not set",
+                                      value: Binding(get: { floor.ceilingHeightM.map { DisplayUnits.fromMetres($0) } },
+                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.ceilingHeightM = v.map { DisplayUnits.toMetres($0) } } }),
+                                      format: .number.precision(.fractionLength(2)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
+                        }
+                        if FloorStacking.isHighCeiling(floor) {
+                            Label("High ceiling: LiDAR reaches about 5 m, so a scanned height above that is a lower bound. Type the height from drawings or a laser measure. The planner keeps APs at or below it.",
+                                  systemImage: "arrow.up.to.line")
+                                .font(Theme.caption).foregroundStyle(Theme.warn)
+                        }
+                        Picker("Slab under this floor", selection: binding(\.slabMaterialId, floor.slabMaterialId)) {
+                            Text("Site default").tag(String?.none)
+                            ForEach((store.project(projectId)?.materials ?? .defaults).materials(for: .slab)) { m in Text(m.name).tag(Optional(m.id)) }
+                        }
                         TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },
                                                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.notes = v.isEmpty ? nil : v } }),
                                   axis: .vertical)
                             .lineLimit(2...6)
                     } footer: {
-                        Text("Elevation stacks floors for cross-floor AP distances. A scan can't measure it, so enter it from drawings or by level.")
+                        Text("Elevation stacks floors for cross-floor AP distances and signal through the slab. A scan can't measure it, so enter it from drawings or by level. The scan sets the ceiling height from the tallest wall; correct it here.")
                     }
                     .listRowBackground(Theme.surface)
                     if let buildings = store.project(projectId)?.buildings, buildings.count > 1 {

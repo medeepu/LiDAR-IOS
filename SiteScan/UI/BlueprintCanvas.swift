@@ -29,6 +29,10 @@ struct BlueprintLayers: Equatable {
     var orientation = true
     /// IDF/MDF closets and cable runs.
     var infrastructure = true
+    /// No-AP zones and mounting areas.
+    var zones = true
+    /// The floors above and below, faintly, for lining up.
+    var ghostFloors = false
 }
 
 /// Extra drawing on top of the plan (version diff, route being drawn). Plan -> view through `vp`.
@@ -78,7 +82,7 @@ enum BlueprintRenderer {
     static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
                      reserved: [CGRect] = [], underlayImage: Image? = nil, cableStatus: [String: CableStatus] = [:],
-                     beamwidths: [String: Double] = [:], overlay: BlueprintOverlay? = nil) {
+                     beamwidths: [String: Double] = [:], overlay: BlueprintOverlay? = nil, ghosts: [Floor] = []) {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
         if let img = underlayImage, let u = floor.underlay,
            floor.hasGeometry ? layers.underlayOverScan : layers.underlay {
@@ -86,6 +90,8 @@ enum BlueprintRenderer {
                          opacity: floor.hasGeometry ? min(u.opacity, 0.35) : nil)
         }
         if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
+        if layers.ghostFloors && !ghosts.isEmpty { drawGhosts(&ctx, ghosts: ghosts, vp: vp) }
+        if layers.zones { drawZones(&ctx, floor: floor, vp: vp, labels: !compact && layers.labels) }
         if layers.coverage, let cov = floor.coverage {
             let side = CGFloat(cov.cellM) * vp.scale
             for cell in cov.cells() {
@@ -158,6 +164,35 @@ enum BlueprintRenderer {
         if layers.aps && layers.orientation && !compact { drawOrientation(&ctx, floor: floor, vp: vp, beamwidths: beamwidths) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
         overlay?(&ctx, vp)
+    }
+
+    /// Walls of other floors (already moved into this floor's frame), faint and dashed.
+    static func drawGhosts(_ ctx: inout GraphicsContext, ghosts: [Floor], vp: BlueprintViewport) {
+        let colors = [Color(hex: "#6FA8FF"), Color(hex: "#FFB86B")]
+        for (i, g) in ghosts.enumerated() {
+            var p = Path()
+            for w in g.walls { p.move(to: vp.toView(w.start)); p.addLine(to: vp.toView(w.end)) }
+            ctx.stroke(p, with: .color(colors[i % colors.count].opacity(0.45)), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            for ap in g.accessPoints {
+                let c = vp.toView(ap.position)
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)),
+                           with: .color(colors[i % colors.count].opacity(0.6)), lineWidth: 1)
+            }
+        }
+    }
+
+    /// No-AP zones (red) and mounting areas (blue).
+    static func drawZones(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, labels: Bool) {
+        for z in floor.zones ?? [] where z.polygon.count >= 3 {
+            let color = z.kind == .noAP ? Color(hex: "#FF6B6B") : Color(hex: "#5AC8FA")
+            let path = polygonPath(z.polygon, vp)
+            ctx.fill(path, with: .color(color.opacity(0.10)))
+            ctx.stroke(path, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1.4, dash: [6, 4]))
+            if labels {
+                let t = ctx.resolve(Text(z.name.isEmpty ? z.kind.label : z.name).font(.system(size: 9, weight: .bold)).foregroundColor(color))
+                ctx.draw(t, at: vp.toView(polygonCentroid(z.polygon)), anchor: .center)
+            }
+        }
     }
 
     static func cableColor(_ s: CableStatus?) -> Color {
@@ -627,6 +662,8 @@ struct BlueprintCanvas: View {
     /// Fit to these bounds instead of the floor's (two plans side by side share one frame).
     var fitBounds: Bounds2D? = nil
     var onTapCloset: ((String) -> Void)? = nil
+    /// Floors above and below, moved into this floor's frame (shown when the ghost layer is on).
+    var ghosts: [Floor] = []
 
     @State private var vp = BlueprintViewport()
     @State private var size: CGSize = .zero
@@ -648,7 +685,7 @@ struct BlueprintCanvas: View {
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
                                        layers: layers, selectedId: selectedId, reserved: reservedAreas(sz),
                                        underlayImage: underlayImage.map { Image(uiImage: $0) },
-                                       cableStatus: cableStatus, beamwidths: beamwidths, overlay: overlay)
+                                       cableStatus: cableStatus, beamwidths: beamwidths, overlay: overlay, ghosts: ghosts)
             }
             .contentShape(Rectangle())
             .gesture(SimultaneousGesture(magnify, pan))
@@ -799,6 +836,8 @@ struct BlueprintCanvas: View {
                 if !(floor.closets ?? []).isEmpty || !(floor.cableRuns ?? []).isEmpty {
                     Toggle("Closets and cables", isOn: $layers.infrastructure)
                 }
+                if !(floor.zones ?? []).isEmpty { Toggle("No-AP and mounting zones", isOn: $layers.zones) }
+                if !ghosts.isEmpty { Toggle("Floors above and below", isOn: $layers.ghostFloors) }
                 Toggle("Material legend", isOn: $layers.legend)
             } label: {
                 roundIcon("square.3.layers.3d")

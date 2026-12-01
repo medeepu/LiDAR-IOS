@@ -114,6 +114,10 @@ struct Obstacle: Codable, Hashable, Identifiable {
     /// Top of the object above its base, from the mesh.
     var measuredHeightM: Double?
     var photoFiles: [String]?
+
+    // Phase 3 (optional so older project files still load).
+    /// For racking and shelving: how full it is, which sets its RF loss in the planner. Nil: not modelled.
+    var rackFill: RackFill?
 }
 
 struct Room: Codable, Hashable, Identifiable {
@@ -226,6 +230,8 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     /// Downtilt of a directional antenna, degrees below horizontal.
     var tiltDeg: Double?
     var radios: [APRadio]?
+    // Phase 3: the planner run that suggested this AP (nil for surveyed or hand-placed APs).
+    var planId: String?
 
     var allPhotos: [String] {
         [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])
@@ -275,6 +281,16 @@ struct Floor: Codable, Hashable, Identifiable {
     var closets: [Closet]?
     /// One run per AP on this floor, back to a closet on this or another floor.
     var cableRuns: [CableRun]?
+
+    // Phase 3: planning (optional so older project files still load).
+    /// No-AP zones and mounting areas drawn on the plan.
+    var zones: [PlanZone]?
+    /// Material of the slab under this floor, for signal from the floor below. Nil uses the site default.
+    var slabMaterialId: String?
+    /// Shift of this floor's plan into the building frame, so it lines up with the floors above and below.
+    var alignOffset: Vec2?
+    /// Coverage plans made by the auto-planner, newest last.
+    var plans: [CoveragePlan]?
 
     var hasGeometry: Bool { !walls.isEmpty }
 

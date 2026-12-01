@@ -51,6 +51,7 @@ extension View {
                 }
             }
             .enterpriseDestinations()
+            .plannerDestinations()
     }
 }
 

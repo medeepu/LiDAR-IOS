@@ -165,6 +165,8 @@ struct RFSettings: Codable, Hashable {
     var profiles: [RequirementProfile] = []
     var areaTypes: [AreaType] = []
     var notes: String?
+    /// Phase 3: propagation model and pass rules for the planner. Nil uses the defaults.
+    var propagation: PropagationSettings?
 
     init() {}
 
@@ -278,6 +280,7 @@ struct RFSettings: Codable, Hashable {
         profiles = (try? c.decode([RequirementProfile].self, forKey: .profiles)) ?? []
         areaTypes = (try? c.decode([AreaType].self, forKey: .areaTypes)) ?? []
         notes = try? c.decode(String.self, forKey: .notes)
+        propagation = try? c.decode(PropagationSettings.self, forKey: .propagation)
     }
 }
 
