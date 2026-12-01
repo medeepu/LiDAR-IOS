@@ -28,6 +28,7 @@ struct DemoScanView: View {
     @State private var layers = BlueprintLayers()
     @State private var focus: ScanPaneFocus = .split
     @State private var look: MeshLook = .glow
+    @State private var paused = false
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
@@ -73,7 +74,9 @@ struct DemoScanView: View {
                     if phase == .aligning { AlignCrosshair() }
                 }
                 .overlay(alignment: .topLeading) {
-                    if focus != .plan { ScanPaneLabel(title: "Camera", detail: "simulated", symbol: "camera.viewfinder").padding(10) }
+                    if focus != .plan {
+                        ScanPaneLabel(title: look == .off ? "Camera" : look.title, detail: "simulated room", symbol: look.symbol).padding(10)
+                    }
                 }
                 .overlay(alignment: .bottomLeading) {
                     if focus != .plan { lookMenu.padding(10) }
@@ -135,7 +138,17 @@ struct DemoScanView: View {
                 }
                 ObjectFilterBar(filter: $filter, counts: objectCounts)
                     .onChange(of: filter) { _, f in layers.hiddenGroups = f.hidden }
-                ProgressView(value: Double(shown), total: Double(max(groups.count, 1)))
+                HStack(spacing: 10) {
+                    ProgressView(value: Double(shown), total: Double(max(groups.count, 1)))
+                    Button {
+                        Haptics.select()
+                        paused.toggle()
+                    } label: {
+                        Label(paused ? "Resume" : "Pause", systemImage: paused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 12, weight: .bold))
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Text("Scanning \(min(shown + 1, max(groups.count, 1))) of \(max(groups.count, 1)). Glowing surfaces are scanned; red floor cells need another pass.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -211,8 +224,14 @@ struct DemoScanView: View {
         return f
     }
 
+    /// Waits `s` seconds of running time (time spent paused doesn't count). False if cancelled.
     private func pause(_ s: Double) async -> Bool {
-        do { try await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)); return true } catch { return false }
+        var left = s
+        while left > 0 || paused {
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return false }
+            if !paused { left -= 0.1 }
+        }
+        return true
     }
 
     private func run() async {
@@ -232,7 +251,7 @@ struct DemoScanView: View {
         phase = .scanning
         groups = DemoSite.simulatedScanFaces(level: floor.level >= 1 ? 1 : 0)
         for i in 1...groups.count {
-            guard await pause(0.65) else { return }
+            guard await pause(2.2) else { return }   // slow enough to watch both halves and try the layouts
             withAnimation {
                 shown = i
                 coverage = DemoSite.simulatedCoverage(level: floor.level >= 1 ? 1 : 0, progress: Double(i) / Double(groups.count))

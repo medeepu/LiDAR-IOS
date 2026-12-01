@@ -29,7 +29,7 @@ struct MaterialLibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Eyebrow("\(library.materials.count) materials", color: Theme.accent)
+                    Eyebrow("\(library.materials.filter { $0.id != MaterialLibrary.unknownId }.count) materials", color: Theme.accent)
                     Text("Loss per pass, 2.4 / 5 / 6 GHz").font(Theme.serif(24)).foregroundStyle(Theme.text)
                     Text("5 GHz values follow planning-tool defaults. Other bands are scaled with the ITU-R P.2040 curve for each material. Tap one to see sources and edit it. Add your own, or import your organisation's library (JSON or CSV) from the menu.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
@@ -121,7 +121,8 @@ struct MaterialLibraryView: View {
                            onSave: { saved in store.update(projectId) { $0.materials.upsert(saved) } },
                            onDelete: m.custom == true && library.contains(m.id)
                                ? { store.update(projectId) { $0.materials.remove(m.id) }; Haptics.warning() } : nil,
-                           onDuplicate: { copy in editing = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editing = copy } })
+                           canDuplicate: true)
+                .id(m.id)
         }
         .sheet(item: $importPlan) { box in
             MaterialImportSheet(plan: box.plan, fileName: importName) { replace in
@@ -285,9 +286,10 @@ struct MaterialEditor: View {
     var onSave: (Material) -> Void
     /// Set for custom materials already in the library.
     var onDelete: (() -> Void)? = nil
-    /// Opens a copy of this material as a new custom one.
-    var onDuplicate: ((Material) -> Void)? = nil
+    /// Shows a "Duplicate as custom" button that turns this editor into a new custom copy.
+    var canDuplicate = false
     @State private var confirmDelete = false
+    @State private var isNewCopy = false
 
     var body: some View {
         NavigationStack {
@@ -382,7 +384,7 @@ struct MaterialEditor: View {
             }
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 12) {
-                    if let onDuplicate {
+                    if canDuplicate && !isNewCopy {
                         Button {
                             var copy = material
                             copy.id = "custom_\(Int(Date().timeIntervalSince1970))"
@@ -390,12 +392,13 @@ struct MaterialEditor: View {
                             copy.custom = true
                             copy.references = (material.references ?? []) + ["Surveyor"]
                             copy.source = "Copied from \(material.id). " + material.source
-                            dismiss()
-                            onDuplicate(copy)
+                            // Edit the copy in place; Save adds it as a new material, the original is untouched.
+                            withAnimation { material = copy; isNewCopy = true }
+                            Haptics.select()
                         } label: { Label("Duplicate as custom", systemImage: "plus.square.on.square") }
                         .buttonStyle(GhostButtonStyle())
                     }
-                    if onDelete != nil {
+                    if onDelete != nil && !isNewCopy {
                         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
                             .buttonStyle(GhostButtonStyle())
                     }
@@ -408,7 +411,7 @@ struct MaterialEditor: View {
                 Button("Delete", role: .destructive) { onDelete?(); dismiss() }
             }
             .themedForm()
-            .navigationTitle(material.custom == true ? "Custom material" : "Material")
+            .navigationTitle(isNewCopy ? "New custom copy" : (material.custom == true ? "Custom material" : "Material"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
