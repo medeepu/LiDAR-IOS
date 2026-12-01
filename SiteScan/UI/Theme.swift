@@ -263,9 +263,12 @@ struct Chip: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .bold))
+            .lineLimit(1)
             .foregroundStyle(filled ? Color(hex: "#141414") : color)
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(Capsule().fill(filled ? color : color.opacity(0.12)))
+            // A chip never wraps mid-word ("Draf / t"); the text beside it truncates instead.
+            .fixedSize()
     }
 }
 

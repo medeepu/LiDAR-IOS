@@ -147,6 +147,8 @@ enum BlueprintRenderer {
                 taken += badges.values
             }
         }
+        // Closet markers and names claim their space before room names, so the two never overlap.
+        if layers.infrastructure { taken += closetBoxes(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
         if layers.labels && !compact {
             drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved,
                            objects: objectBoxes)
@@ -205,8 +207,31 @@ enum BlueprintRenderer {
             ctx.draw(k, at: p, anchor: .center)
             if labels {
                 let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)).foregroundColor(color))
-                ctx.draw(t, at: CGPoint(x: p.x, y: p.y - side / 2 - 9), anchor: .center)
+                let box = closetLabelBox(t, at: p, side: side)
+                ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(paper.opacity(0.92)))
+                ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
             }
+        }
+    }
+
+    /// Where a closet's name sits: centred above its marker, on a small opaque tag.
+    private static func closetLabelBox(_ t: GraphicsContext.ResolvedText, at p: CGPoint, side: CGFloat) -> CGRect {
+        let sz = t.measure(in: CGSize(width: 300, height: 40))
+        let w = sz.width + 8, h = sz.height + 4
+        return CGRect(x: p.x - w / 2, y: p.y - side / 2 - 5 - h, width: w, height: h)
+    }
+
+    /// Screen space the closets use (marker and name tag), for room names to keep clear of.
+    static func closetBoxes(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) -> [CGRect] {
+        (floor.closets ?? []).flatMap { c -> [CGRect] in
+            let p = vp.toView(c.position)
+            let side: CGFloat = c.id == selectedId ? 18 : 14
+            var out = [CGRect(x: p.x - side / 2 - 4, y: p.y - side / 2 - 4, width: side + 8, height: side + 8)]
+            if labels {
+                let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)))
+                out.append(closetLabelBox(t, at: p, side: side).insetBy(dx: -2, dy: -2))
+            }
+            return out
         }
     }
 

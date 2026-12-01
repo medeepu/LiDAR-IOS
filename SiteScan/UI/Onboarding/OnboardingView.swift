@@ -17,6 +17,8 @@ struct OnboardingView: View {
                     start.tag(2)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
+                // Leaving the details page puts the keyboard away.
+                .onChange(of: page) { _, _ in hideKeyboard() }
             }
             .themedBackground()
             .toolbar {
@@ -66,11 +68,12 @@ struct OnboardingView: View {
             }
             .listRowBackground(Theme.surface)
             Section {
-                Button("Next") { withAnimation { page = 2 } }
+                Button("Next") { hideKeyboard(); withAnimation { page = 2 } }
             }
             .listRowBackground(Theme.surface)
         }
         .themedForm()
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var start: some View {
@@ -103,6 +106,10 @@ struct OnboardingView: View {
                 Text(text).font(Theme.caption).foregroundStyle(Theme.textDim)
             }
         }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func finish() {
