@@ -173,7 +173,7 @@ struct APModelSpec: Codable, Hashable, Identifiable {
     func supports(_ band: WiFiBand) -> Bool { bands.contains(band) }
 
     /// Maximum EIRP the radio can reach in this band, dBm.
-    func maxEIRP(_ band: WiFiBand) -> Double { maxTxDbm[band: band] + peakGainDbi[band: band] }
+    func maxEIRP(_ band: WiFiBand) -> Double { maxTxDbm[band] + peakGainDbi[band] }
 
     /// The pattern for a band: imported if there is one, generic otherwise.
     func pattern(for band: WiFiBand) -> AntennaPattern {
@@ -181,10 +181,10 @@ struct APModelSpec: Codable, Hashable, Identifiable {
         let name = "\(model) \(band.label)"
         switch antenna {
         case .internalDirectional:
-            return .genericDirectional(gainDbi: peakGainDbi[band: band], beamwidthH: beamwidthH ?? 70, beamwidthV: beamwidthV ?? 30,
+            return .genericDirectional(gainDbi: peakGainDbi[band], beamwidthH: beamwidthH ?? 70, beamwidthV: beamwidthV ?? 30,
                                        frequencyMHz: band.centreMHz, name: name)
         case .internalOmni, .external:
-            return .genericOmni(gainDbi: peakGainDbi[band: band], frequencyMHz: band.centreMHz, name: name)
+            return .genericOmni(gainDbi: peakGainDbi[band], frequencyMHz: band.centreMHz, name: name)
         }
     }
 

@@ -55,7 +55,7 @@ final class APCatalogStore: ObservableObject {
         var p = m.patterns ?? [:]
         var pat = pattern
         // A pattern file without a gain keeps the model's gain for that band.
-        if pat.peakGainDbi == 0 { pat.peakGainDbi = m.peakGainDbi[band: band] } else { m.peakGainDbi[band: band] = pat.peakGainDbi }
+        if pat.peakGainDbi == 0 { pat.peakGainDbi = m.peakGainDbi[band] } else { m.peakGainDbi[band] = pat.peakGainDbi }
         p[band.rawValue] = pat
         m.patterns = p
         if !m.bands.contains(band) { m.bands.append(band) }

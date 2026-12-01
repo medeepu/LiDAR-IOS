@@ -424,8 +424,8 @@ enum RFPlanning {
                 if p > plan.maxTxDbm || p < plan.minTxDbm {
                     out.append("\(r.band.label) power \(Int(p)) dBm is outside the site's \(Int(plan.minTxDbm))-\(Int(plan.maxTxDbm)) dBm.")
                 }
-                if let m = model, p > m.maxTxDbm[band: r.band], m.maxTxDbm[band: r.band] > 0 {
-                    out.append("\(r.band.label) power is above the \(m.model)'s maximum of \(Int(m.maxTxDbm[band: r.band])) dBm.")
+                if let m = model, p > m.maxTxDbm[r.band], m.maxTxDbm[r.band] > 0 {
+                    out.append("\(r.band.label) power is above the \(m.model)'s maximum of \(Int(m.maxTxDbm[r.band])) dBm.")
                 }
             }
         }

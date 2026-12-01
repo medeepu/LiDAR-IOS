@@ -217,8 +217,8 @@ struct APModelDetailView: View {
                     DetailCard(title: "Radios") {
                         ForEach(WiFiBand.allCases) { b in
                             if m.supports(b) {
-                                ValueRow(label: b.label, value: String(format: "%.0f dBm + %.1f dBi = %.0f dBm EIRP max", m.maxTxDbm[band: b],
-                                                                         m.peakGainDbi[band: b], m.maxEIRP(b)))
+                                ValueRow(label: b.label, value: String(format: "%.0f dBm + %.1f dBi = %.0f dBm EIRP max", m.maxTxDbm[b],
+                                                                         m.peakGainDbi[b], m.maxEIRP(b)))
                             }
                         }
                         if let s = m.spatialStreams { ValueRow(label: "Spatial streams", value: "\(s)") }
@@ -344,11 +344,11 @@ struct APModelEditorSheet: View {
                             model.bands.sort { $0.centreMHz < $1.centreMHz }
                         }))
                         if model.bands.contains(b) {
-                            Stepper(value: Binding(get: { model.maxTxDbm[band: b] }, set: { model.maxTxDbm[band: b] = $0 }), in: 0...36) {
-                                ValueRow(label: "Max transmit power", value: "\(Int(model.maxTxDbm[band: b])) dBm")
+                            Stepper(value: Binding(get: { model.maxTxDbm[b] }, set: { model.maxTxDbm[b] = $0 }), in: 0...36) {
+                                ValueRow(label: "Max transmit power", value: "\(Int(model.maxTxDbm[b])) dBm")
                             }
-                            Stepper(value: Binding(get: { model.peakGainDbi[band: b] }, set: { model.peakGainDbi[band: b] = $0 }), in: -5...25, step: 0.5) {
-                                ValueRow(label: "Antenna gain", value: String(format: "%.1f dBi", model.peakGainDbi[band: b]))
+                            Stepper(value: Binding(get: { model.peakGainDbi[b] }, set: { model.peakGainDbi[b] = $0 }), in: -5...25, step: 0.5) {
+                                ValueRow(label: "Antenna gain", value: String(format: "%.1f dBi", model.peakGainDbi[b]))
                             }
                         }
                     }

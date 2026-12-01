@@ -83,7 +83,7 @@ final class PlanningTests: XCTestCase {
             XCTAssertLessThan(p.horizontalBeamwidthDeg, 180)
         }
         let omni = APCatalog.starter.first { !$0.isDirectional }!
-        XCTAssertEqual(omni.maxEIRP(.ghz5), omni.maxTxDbm[band: .ghz5] + omni.peakGainDbi[band: .ghz5], accuracy: 0.001)
+        XCTAssertEqual(omni.maxEIRP(.ghz5), omni.maxTxDbm[.ghz5] + omni.peakGainDbi[.ghz5], accuracy: 0.001)
         XCTAssertEqual(omni.pattern(for: .ghz5).horizontalBeamwidthDeg, 360, accuracy: 1)
     }
 
