@@ -8,9 +8,13 @@ struct ProjectView: View {
     @EnvironmentObject var store: ProjectStore
     let projectId: String
 
-    @State private var showAddFloor = false
+    @State private var addFloorTo: IdentifiedString?
     @State private var showExport = false
     @State private var showDetails = false
+    @State private var showAddBuilding = false
+    @State private var showBackup = false
+    @State private var duplicate: Floor?
+    @State private var confirmDeleteFloor: Floor?
 
     private var project: SiteProject? { store.project(projectId) }
 
@@ -20,19 +24,11 @@ struct ProjectView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     hero(project)
 
-                    SectionTitle(title: "Floors", trailing: "\(project.floors.count)")
-                    ForEach(project.floors.sorted { $0.level > $1.level }) { f in
-                        NavigationLink(value: FloorRoute(projectId: projectId, floorId: f.id)) {
-                            FloorCard(floor: f, library: project.materials)
-                        }
-                        .buttonStyle(TactileStyle())
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                store.update(projectId) { p in p.floors.removeAll { $0.id == f.id } }
-                            } label: { Label("Delete floor", systemImage: "trash") }
-                        }
-                    }
-                    Button { showAddFloor = true } label: { Label("Add floor", systemImage: "plus") }
+                    let buildings = project.buildings ?? []
+                    SectionTitle(title: buildings.count > 1 ? "Buildings" : "Floors",
+                                 trailing: buildings.count > 1 ? "\(buildings.count)" : "\(project.floors.count)")
+                    ForEach(buildings) { b in buildingSection(b, project, showsHeader: buildings.count > 1) }
+                    Button { showAddBuilding = true } label: { Label("Add building", systemImage: "building.2") }
                         .buttonStyle(GhostButtonStyle())
 
                     SectionTitle(title: "Model & export")
@@ -45,8 +41,12 @@ struct ProjectView: View {
                         }.buttonStyle(TactileStyle())
                         ActionTile(symbol: "shippingbox.fill", title: "Export for NMS", subtitle: "JSON, PNG, SVG, DXF",
                                    highlighted: true) { showExport = true }
-                        ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Client, address, surveyor") {
+                        ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Client, address, contact") {
                             showDetails = true
+                        }
+                        ActionTile(symbol: "externaldrive.badge.timemachine", title: "Back up site",
+                                   subtitle: BackupService.lastBackup(siteId: projectId).map { "Last \($0.formatted(.relative(presentation: .named)))" } ?? "One .sitescan file") {
+                            showBackup = true
                         }
                         NavigationLink(value: AuditRoute(projectId: projectId)) {
                             tileLabel("clock.arrow.circlepath", "Audit log", "\(project.audit?.count ?? 0) recorded changes")
@@ -59,11 +59,60 @@ struct ProjectView: View {
             .themedBackground()
             .navigationTitle(project.name)
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showAddFloor) { AddFloorView(projectId: projectId).presentationDetents([.medium]) }
+            .sheet(item: $addFloorTo) { b in AddFloorView(projectId: projectId, buildingId: b.id).presentationDetents([.medium]) }
+            .sheet(isPresented: $showAddBuilding) { BuildingEditorSheet(projectId: projectId, buildingId: nil).presentationDetents([.medium]) }
+            .sheet(isPresented: $showBackup) { BackupSiteSheet(projectId: projectId).presentationDetents([.medium, .large]) }
+            .sheet(item: $duplicate) { f in DuplicateFloorSheet(projectId: projectId, floor: f).presentationDetents([.medium]) }
+            .confirmationDialog("Delete \(confirmDeleteFloor?.name ?? "floor")? Its plan, APs and version history are removed.",
+                                isPresented: Binding(get: { confirmDeleteFloor != nil }, set: { if !$0 { confirmDeleteFloor = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete floor", role: .destructive) {
+                    if let f = confirmDeleteFloor { store.deleteFloor(projectId: projectId, floorId: f.id); Haptics.warning() }
+                    confirmDeleteFloor = nil
+                }
+            }
             .sheet(isPresented: $showExport) { ExportView(projectId: projectId) }
             .sheet(isPresented: $showDetails) { SiteDetailsView(projectId: projectId).presentationDetents([.medium, .large]) }
         } else {
             Text("Project not found").foregroundStyle(Theme.textDim)
+        }
+    }
+
+    @ViewBuilder
+    private func buildingSection(_ b: Building, _ project: SiteProject, showsHeader: Bool) -> some View {
+        let floors = SiteHierarchy.floors(project, building: b.id)
+        VStack(alignment: .leading, spacing: 12) {
+            if showsHeader {
+                NavigationLink(value: BuildingRoute(projectId: projectId, buildingId: b.id)) {
+                    HStack(spacing: 12) {
+                        Image(systemName: b.isOutdoor == true ? "tree" : "building.2").font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(b.name).font(Theme.title(17)).foregroundStyle(Theme.text)
+                            Text("\(FloorVersioning.plural(floors.count, "floor")) · \(floors.reduce(0) { $0 + $1.accessPoints.count }) APs")
+                                .font(Theme.caption).foregroundStyle(Theme.textDim)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textFaint)
+                    }
+                    .padding(.horizontal, 4)
+                }
+                .buttonStyle(TactileStyle())
+            }
+            ForEach(floors) { f in
+                NavigationLink(value: FloorRoute(projectId: projectId, floorId: f.id)) {
+                    FloorCard(floor: f, library: project.materials)
+                }
+                .buttonStyle(TactileStyle())
+                .contextMenu {
+                    Button { duplicate = f } label: { Label("Duplicate floor", systemImage: "plus.square.on.square") }
+                    Button(role: .destructive) { confirmDeleteFloor = f } label: { Label("Delete floor", systemImage: "trash") }
+                }
+            }
+            Button { addFloorTo = IdentifiedString(id: b.id) } label: {
+                Label(showsHeader ? "Add floor to \(b.name)" : "Add floor", systemImage: "plus")
+            }
+            .buttonStyle(GhostButtonStyle())
         }
     }
 
@@ -73,7 +122,7 @@ struct ProjectView: View {
         let measured = walls.filter { $0.thicknessSource != .materialDefault }.count
         return VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
-                Eyebrow(p.building.isEmpty ? "Site" : p.building, color: Theme.accent)
+                Eyebrow([p.client, p.address].compactMap { $0 }.first ?? "Site", color: Theme.accent)
                 Text(p.name).font(Theme.serif(30)).foregroundStyle(Theme.text)
             }
             HStack {
@@ -140,6 +189,8 @@ struct FloorCard: View {
                 HStack(spacing: 8) {
                     Text(floor.name).font(Theme.title(17)).foregroundStyle(Theme.text).lineLimit(1)
                     Chip(text: "L\(floor.level)", color: Theme.accent)
+                    if let v = FloorVersioning.latest(floor) { Chip(text: v.title, color: Theme.textDim) }
+                    if floor.hasGeometry && FloorVersioning.hasDraft(floor) { Chip(text: "Draft", color: Theme.warn) }
                 }
                 if floor.hasGeometry {
                     let confirmed = floor.walls.filter { $0.materialSource == .confirmed }.count
@@ -167,16 +218,16 @@ struct SiteDetailsView: View {
             Form {
                 Section("Site") {
                     TextField("Site name", text: binding(\.name))
-                    TextField("Building", text: binding(\.building))
                     TextField("Client", text: optionalBinding(\.client))
                     TextField("Address", text: optionalBinding(\.address), axis: .vertical)
+                    TextField("Site contact (name, phone)", text: optionalBinding(\.contact))
                 }
                 .listRowBackground(Theme.surface)
                 Section {
                     TextField("Surveyor", text: Binding(
                         get: { store.project(projectId)?.surveyor ?? "" },
                         set: { v in
-                            UserDefaults.standard.set(v, forKey: "surveyorName")
+                            AppSettingsStore.shared.settings.surveyorName = v
                             store.update(projectId) { $0.surveyor = v.isEmpty ? nil : v }
                         }))
                 } header: {
@@ -212,6 +263,8 @@ struct AddFloorView: View {
     @EnvironmentObject var store: ProjectStore
     @Environment(\.dismiss) private var dismiss
     let projectId: String
+    /// Building the floor goes into; nil = the site's first building.
+    var buildingId: String? = nil
 
     @State private var name = ""
     @State private var level = 1
@@ -243,8 +296,10 @@ struct AddFloorView: View {
                     Button("Add") {
                         let h = Double(floorHeight.replacingOccurrences(of: ",", with: ".")) ?? 3.5
                         store.update(projectId) { p in
-                            p.floors.append(Floor(id: UUID().uuidString, name: name.isEmpty ? "Level \(level)" : name,
-                                                  level: level, elevationM: Double(level) * h, ceilingHeightM: nil))
+                            var f = Floor(id: UUID().uuidString, name: name.isEmpty ? "Level \(level)" : name,
+                                          level: level, elevationM: Double(level) * h, ceilingHeightM: nil)
+                            f.buildingId = buildingId ?? p.buildings?.first?.id
+                            p.floors.append(f)
                         }
                         Haptics.success()
                         dismiss()
@@ -252,7 +307,8 @@ struct AddFloorView: View {
                 }
             }
             .onAppear {
-                let levels = store.project(projectId)?.floors.map { $0.level } ?? []
+                let floors = store.project(projectId)?.floors ?? []
+                let levels = floors.filter { buildingId == nil || $0.buildingId == buildingId }.map { $0.level }
                 level = (levels.max() ?? -1) + 1
             }
         }
@@ -263,6 +319,7 @@ struct AddFloorView: View {
     let store = ProjectStore.preview
     return NavigationStack { ProjectView(projectId: store.projects[0].id) }
         .environmentObject(store)
+        .environmentObject(AppRouter())
         .environmentObject(LiveScanSessions.shared)
         .preferredColorScheme(.dark)
 }

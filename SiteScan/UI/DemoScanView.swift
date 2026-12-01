@@ -286,9 +286,15 @@ struct DemoScanView: View {
         let evCount = saved?.evidence?.count ?? 0
         let keptText = kept.matched > 0
             ? "Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan. " : ""
+        var versionText = ""
+        if AppSettingsStore.shared.settings.autoVersionOnScan,
+           let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan,
+                                     label: mode == .blueprintAssisted ? "Simulated scan over blueprint" : "Simulated scan") {
+            versionText = " Saved as \(v.title)."
+        }
         phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces. " + keptText
                       + "\(traced) object outline(s) traced from the mesh. \(Int((pct * 100).rounded()))% covered. "
-                      + "\(evCount) evidence records (simulated photos, mesh and measurements).")
+                      + "\(evCount) evidence records (simulated photos, mesh and measurements)." + versionText)
     }
 }
 

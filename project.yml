@@ -18,6 +18,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SiteScan-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: SiteScan
         INFOPLIST_KEY_NSCameraUsageDescription: SiteScan uses the camera and LiDAR scanner to scan floors, walls, doors, windows and access points.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

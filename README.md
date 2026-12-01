@@ -70,6 +70,24 @@ The validator opens PNG with Pillow, PDF with pypdf, XLSX with openpyxl, DXF wit
 
 ## 3. Using the app
 
+### The app shell (Phase 1)
+
+Five tabs:
+
+- **Home:** search across every site (names, rooms, APs by MAC with or without colons, serials, materials), quick actions, **drafts** (floors edited since their last saved version), **recent floors**, **needs attention** (duplicate MACs or serials, APs without an ID or mount photo, outline gaps, unconfirmed walls), your sites with a completeness figure, and storage used.
+- **Sites:** Site › Building › Floor. Projects from v0.1 become sites with one building automatically on first launch. A site can have several buildings (or outdoor areas); floors can be added, duplicated as a template for repeated floors, moved between buildings (Floor settings) and deleted.
+- **Scan:** pick a site and floor and the New Scan sheet opens with your default mode and focus, or continue the floor you had open last.
+- **Library:** each site's material library. The AP catalogue and requirement profiles come in Phase 2.
+- **Settings:** your name and company, units (metric or imperial on screen; exports stay in metres), scan defaults, AP defaults (vendor, model, mounting, plan-tap height, a name pattern such as `{building}-{floor}-AP{nn}`, mount photo required), export defaults, automatic backup and how many backups to keep.
+
+**Versions.** Each floor keeps numbered versions (v1, v2 …). Finishing a scan saves one automatically; *Save version* on the floor saves edits with a label and notes. The floor's **timeline** lists every version with author, date and what changed (walls added or moved, materials confirmed, APs moved …). Any version can be opened (its plan, counts and change list) and **restored**: restoring saves the old plan as a new version, after saving any unsaved changes first, so history is never lost. Snapshots live in `versions/<floorId>/v<n>.json` beside `project.json`. Floors that had a plan before versioning get a v1 *Baseline*.
+
+**Backup and restore.** *Back up site* writes one `.sitescan` file (a ZIP of the site's data, photos, meshes, blueprints and version snapshots) to *Files › On My iPhone › SiteScan › Backups*, and offers to share it. Backups can run automatically after each saved version or once a day, keeping the newest N per site. Opening a `.sitescan` file (from Files, AirDrop or mail, or *Restore* in the app) shows what's in it, then restores it. If the same site is already on the phone, *Add to my site* adds the backup's new floors and versions to each floor's history without touching the current plans, so two surveyors can work on the same site and combine their work; *Separate copy* restores it as a second site.
+
+**AP labels.** *Scan the AP's label* reads MAC and serial together from a QR code, barcode or printed text (labelled fields like `SN:` and `MAC:`, setup URLs with `sn=`/`mac=`, or a bare MAC or serial). Each AP has a mount photo and a label photo, taken with the camera or picked from the library. Duplicate MACs and serials across the site are flagged on the AP and under Needs attention.
+
+### Scanning and editing
+
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
 2. **New scan.** Pick how to scan:
    - **From scratch:** no drawing; LiDAR builds the plan.

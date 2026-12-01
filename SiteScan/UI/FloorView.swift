@@ -5,8 +5,12 @@ struct FloorView: View {
     @EnvironmentObject var live: LiveScanSessions
     let projectId: String
     let floorId: String
+    /// Opened from the Scan tab: show the New Scan sheet right away.
+    var opensNewScan = false
 
     @State private var scanSession: FloorScanSession?
+    @State private var didAutoOpen = false
+    @State private var showSaveVersion = false
     @State private var annotateSession: FloorScanSession?
     @State private var confirmRescan = false
     @State private var placeAPOnPlan = false
@@ -31,6 +35,7 @@ struct FloorView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     blueprintCard(floor, project)
                     statsCard(floor)
+                    historyCard(floor)
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
@@ -118,6 +123,16 @@ struct FloorView: View {
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showSaveVersion) {
+                SaveVersionSheet(projectId: projectId, floorId: floorId).presentationDetents([.medium, .large])
+            }
+            .onAppear {
+                RecentFloors.shared.touch(projectId: projectId, floorId: floorId)
+                if opensNewScan && !didAutoOpen {
+                    didAutoOpen = true
+                    if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
+                }
+            }
             // Object types hidden in the objects list are hidden on this floor's plan too.
             .onReceive(ObjectFilters.shared.$byFloor) { all in layers.hiddenGroups = all[floorId]?.hidden ?? [] }
             .sheet(isPresented: $showFloorSettings) {
@@ -127,7 +142,7 @@ struct FloorView: View {
                 WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id)
             }
             .sheet(item: $editAP) { ap in
-                APEditorView(ap: ap, photo: photo(for: ap), onSave: { saved in
+                APEditorView(projectId: projectId, ap: ap, photo: photo(for: ap), onSave: { saved in
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in
                         if let i = f.accessPoints.firstIndex(where: { $0.id == saved.id }) { f.accessPoints[i] = saved }
                     }
@@ -136,7 +151,7 @@ struct FloorView: View {
                 })
             }
             .sheet(item: $newPlanAP) { ap in
-                APEditorView(ap: ap, photo: nil, onSave: { saved in
+                APEditorView(projectId: projectId, ap: ap, photo: nil, onSave: { saved in
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in f.accessPoints.append(saved) }
                     Haptics.success()
                 })
@@ -199,7 +214,7 @@ struct FloorView: View {
             VStack(spacing: 0) {
                 NavigationLink(value: link(.measurements)) {
                     InventoryRow(symbol: "ruler", title: "Measurements",
-                                 value: String(format: "%.0f m²", s.grossArea.value))
+                                 value: DisplayUnits.area(s.grossArea.value))
                 }
                 Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.quality)) {
@@ -239,6 +254,51 @@ struct FloorView: View {
             .buttonStyle(TactileStyle(scale: 0.98))
             .softSurface(padding: 6)
         }
+    }
+
+    /// Current version, draft state, and the way into the floor's history.
+    private func historyCard(_ floor: Floor) -> some View {
+        let latest = FloorVersioning.latest(floor)
+        let draft = FloorVersioning.hasDraft(floor)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Eyebrow("Version history")
+                Spacer()
+                if draft && (floor.hasGeometry || !floor.accessPoints.isEmpty) {
+                    Chip(text: latest == nil ? "Not saved yet" : "Unsaved changes", color: Theme.warn)
+                } else if latest != nil {
+                    Chip(text: "Saved", color: Theme.good)
+                }
+            }
+            if let v = latest {
+                HStack(spacing: 12) {
+                    Text(v.title).font(Theme.number(24)).foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(v.label).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Text("\(v.author) · \(v.createdAt.formatted(.relative(presentation: .named)))")
+                            .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    }
+                    Spacer()
+                }
+            } else {
+                Text("No versions yet. Finishing a scan saves v1, or save one by hand.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            HStack(spacing: 10) {
+                Button { showSaveVersion = true } label: { Label("Save version", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(GhostButtonStyle())
+                    .disabled(!draft)
+                    .opacity(draft ? 1 : 0.45)
+                NavigationLink(value: TimelineRoute(projectId: projectId, floorId: floorId)) {
+                    Label("Timeline", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity).padding(.vertical, 15)
+                        .background(Capsule().fill(Theme.surfaceHigh).overlay(Capsule().strokeBorder(Theme.hairline)))
+                }
+                .buttonStyle(TactileStyle())
+            }
+        }
+        .softSurface()
     }
 
     private func evidenceSummary(_ floor: Floor) -> String {
@@ -324,10 +384,14 @@ struct FloorView: View {
     }
 
     private func addPlanAP(at p: Vec2, floor: Floor, project: SiteProject) {
-        newPlanAP = AccessPoint(
+        let defaults = AppSettingsStore.shared.settings
+        var ap = AccessPoint(
             id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
-            name: String(format: "AP-L%d-%02d", floor.level, floor.accessPoints.count + 1),
-            position: p, mountHeightM: floor.ceilingHeightM ?? 2.7, mounting: .ceiling, placement: .planTap)
+            name: APNaming.next(pattern: defaults.apNamePattern, project: project, floor: floor),
+            position: p, mountHeightM: defaults.apMountHeightM, mounting: defaults.apMounting, placement: .planTap)
+        ap.model = defaults.apModel
+        ap.vendor = defaults.apVendor.isEmpty ? nil : defaults.apVendor
+        newPlanAP = ap
     }
 
     private func photo(for ap: AccessPoint) -> UIImage? {
@@ -373,6 +437,16 @@ struct FloorSettingsView: View {
                         Text("Elevation stacks floors for cross-floor AP distances. A scan can't measure it, so enter it from drawings or by level.")
                     }
                     .listRowBackground(Theme.surface)
+                    if let buildings = store.project(projectId)?.buildings, buildings.count > 1 {
+                        Section {
+                            Picker("Building", selection: binding(\.buildingId, floor.buildingId)) {
+                                ForEach(buildings) { b in Text(b.name).tag(Optional(b.id)) }
+                            }
+                        } footer: {
+                            Text("Moves this floor, with its history, to another building of the site.")
+                        }
+                        .listRowBackground(Theme.surface)
+                    }
                 }
             }
             .themedForm()
@@ -420,7 +494,7 @@ struct BlueprintScreen: View {
         .onAppear { if floorId.isEmpty { floorId = initialFloorId } }
         .sheet(item: $inspectWall) { w in WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id) }
         .sheet(item: $editAP) { ap in
-            APEditorView(ap: ap, photo: nil, onSave: { saved in
+            APEditorView(projectId: projectId, ap: ap, photo: nil, onSave: { saved in
                 store.updateFloor(projectId: projectId, floorId: floorId) { f in
                     if let i = f.accessPoints.firstIndex(where: { $0.id == saved.id }) { f.accessPoints[i] = saved }
                 }

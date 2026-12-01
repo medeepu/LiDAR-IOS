@@ -36,6 +36,20 @@ enum AuditLog {
             }
         }
 
+        // Buildings
+        let oldB = Dictionary((old.buildings ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let newB = Set((new.buildings ?? []).map { $0.id })
+        if !(old.buildings ?? []).isEmpty {
+            for b in new.buildings ?? [] {
+                if let o = oldB[b.id] {
+                    if o.name != b.name { add(nil, "building", b.id, "renamed", "\(o.name) → \(b.name)") }
+                } else {
+                    add(nil, "building", b.id, "added", b.name)
+                }
+            }
+            for b in old.buildings ?? [] where !newB.contains(b.id) { add(nil, "building", b.id, "deleted", b.name) }
+        }
+
         // Floors
         let oldFloors = Dictionary(old.floors.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let newIds = Set(new.floors.map { $0.id })
@@ -43,6 +57,14 @@ enum AuditLog {
         for f in new.floors {
             guard let o = oldFloors[f.id] else { add(f.id, "floor", f.id, "added", "\(f.name) (level \(f.level))"); continue }
             if o.name != f.name { add(f.id, "floor", f.id, "renamed", "\(o.name) → \(f.name)") }
+            if o.buildingId != nil, o.buildingId != f.buildingId {
+                let name = new.buildings?.first { $0.id == f.buildingId }?.name ?? "another building"
+                add(f.id, "floor", f.id, "moved", "to \(name)")
+            }
+            let oldNums = Set((o.versions ?? []).map { $0.number })
+            for v in f.versions ?? [] where !oldNums.contains(v.number) {
+                add(f.id, "floor", f.id, "version", "\(v.title) \(v.label)" + (v.restoredFrom.map { " (restored v\($0))" } ?? ""))
+            }
             if o.level != f.level || o.elevationM != f.elevationM {
                 add(f.id, "floor", f.id, "edited", "level \(o.level) → \(f.level), elevation \(o.elevationM.twoDecimals) → \(f.elevationM.twoDecimals) m")
             }

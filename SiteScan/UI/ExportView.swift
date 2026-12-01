@@ -5,7 +5,7 @@ struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
 
-    @State private var options = ExportBundle.Options()
+    @State private var options = ExportView.defaultOptions()
     @State private var result: ExportBundle.Result?
     @State private var error: String?
     @State private var working = false
@@ -33,6 +33,18 @@ struct ExportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    /// Starting choices from Settings › Export.
+    static func defaultOptions() -> ExportBundle.Options {
+        let s = AppSettingsStore.shared.settings
+        var o = ExportBundle.Options()
+        let picked = Set(s.exportFormats.compactMap { ExportFormat(rawValue: $0) })
+        if !picked.isEmpty { o.formats = picked }
+        o.pxPerM = s.exportPxPerM
+        o.includePhotos = s.exportIncludePhotos
+        o.includeRawScans = s.exportIncludeRawScans
+        return o
     }
 
     // MARK: Cards

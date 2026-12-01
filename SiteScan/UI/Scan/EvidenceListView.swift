@@ -115,7 +115,7 @@ struct EvidenceDetailView: View {
                         ValueRow(label: "About", value: item.objectType + (item.objectId.map { " \($0)" } ?? ""))
                         ValueRow(label: "Captured", value: item.at.formatted(date: .abbreviated, time: .shortened))
                         if let p = item.cameraPosition {
-                            ValueRow(label: "Camera on plan", value: String(format: "x %.2f m, y %.2f m", p.x, p.y))
+                            ValueRow(label: "Camera on plan", value: DisplayUnits.point(p.x, p.y))
                         }
                         if let h = item.cameraHeadingRad {
                             ValueRow(label: "Heading", value: String(format: "%.0f°", h * 180 / Double.pi))

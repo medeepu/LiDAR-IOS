@@ -12,7 +12,7 @@ struct NewScanSheet: View {
     let floorId: String
     var onStart: (ScanSetup) -> Void
 
-    @State private var setup = ScanSetup.defaults(for: .fromScratch)
+    @State private var setup = AppSettingsStore.shared.settings.scanSetup
     @State private var showFileImporter = false
     @State private var photoItem: PhotosPickerItem?
     @State private var pdfCopy: URL?

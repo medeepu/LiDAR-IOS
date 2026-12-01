@@ -2,13 +2,25 @@ import SwiftUI
 
 struct ProjectListView: View {
     @EnvironmentObject var store: ProjectStore
+    @EnvironmentObject var router: AppRouter
     @State private var newName = ""
     @State private var showNew = false
-    @State private var path = NavigationPath()   // typed [String] path silently refused FloorRoute pushes
     @State private var confirmDelete: SiteProject?
+    @State private var sort: SiteSort = .recent
+
+    enum SiteSort: String, CaseIterable { case recent = "Recent", name = "Name", completeness = "Completeness" }
+
+    private var sortedProjects: [SiteProject] {
+        switch sort {
+        case .recent: return store.projects
+        case .name: return store.projects.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .completeness: return store.projects.sorted { SiteInsights.completeness($0) < SiteInsights.completeness($1) }
+        }
+    }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        // A typed [String] path silently refused FloorRoute pushes, so this is a NavigationPath.
+        NavigationStack(path: $router.sitesPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
@@ -18,9 +30,18 @@ struct ProjectListView: View {
                     if store.projects.isEmpty {
                         emptyState
                     } else {
-                        SectionTitle(title: "Your sites", trailing: "\(store.projects.count)")
-                        ForEach(store.projects) { p in
-                            Button { Haptics.tap(); path.append(p.id) } label: { ProjectCard(project: p) }
+                        HStack {
+                            SectionTitle(title: "Your sites", trailing: "\(store.projects.count)")
+                            Menu {
+                                Picker("Sort", selection: $sort) {
+                                    ForEach(SiteSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                }
+                            } label: {
+                                Label(sort.rawValue, systemImage: "arrow.up.arrow.down").font(Theme.caption).foregroundStyle(Theme.textDim)
+                            }
+                        }
+                        ForEach(sortedProjects) { p in
+                            Button { Haptics.tap(); router.sitesPath.append(p.id) } label: { ProjectCard(project: p) }
                                 .buttonStyle(TactileStyle())
                                 .contextMenu {
                                     Button(role: .destructive) { confirmDelete = p } label: { Label("Delete site", systemImage: "trash") }
@@ -33,8 +54,13 @@ struct ProjectListView: View {
             }
             .themedBackground()
             .safeAreaInset(edge: .bottom) {
-                Button { showNew = true } label: { Label("New site", systemImage: "plus") }
-                    .buttonStyle(PrimaryButtonStyle())
+                HStack(spacing: 12) {
+                    Button { showNew = true } label: { Label("New site", systemImage: "plus") }
+                        .buttonStyle(PrimaryButtonStyle())
+                    Button { router.showRestorePicker = true } label: { Label("Restore", systemImage: "tray.and.arrow.down") }
+                        .buttonStyle(GhostButtonStyle())
+                        .frame(maxWidth: 140)
+                }
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, 8)
                     .background(LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg], startPoint: .top, endPoint: .bottom)
@@ -43,19 +69,14 @@ struct ProjectListView: View {
             .toolbar(.hidden, for: .navigationBar)
             // Every destination lives on the stack root. Registered inside pushed screens, they weren't
             // visible on the first tap right after the demo loaded, so a floor card needed a second tap.
-            .navigationDestination(for: String.self) { id in ProjectView(projectId: id) }
-            .navigationDestination(for: FloorRoute.self) { r in FloorView(projectId: r.projectId, floorId: r.floorId) }
-            .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
-            .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
-            .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
-            .enterpriseDestinations()
+            .siteScanDestinations()
             .alert("New site", isPresented: $showNew) {
                 TextField("Site name", text: $newName)
                 Button("Create") {
                     let p = store.create(name: newName)
                     newName = ""
                     Haptics.success()
-                    path.append(p.id)
+                    router.sitesPath.append(p.id)
                 }
                 Button("Cancel", role: .cancel) { newName = "" }
             }
@@ -78,7 +99,7 @@ struct ProjectListView: View {
                     .foregroundStyle(Theme.accent)
                 Eyebrow("SiteScan", color: Theme.accent)
             }
-            Text("Every wall,\nmeasured.")
+            Text("Sites")
                 .font(Theme.serif(38))
                 .foregroundStyle(Theme.text)
                 .lineSpacing(2)
@@ -127,13 +148,21 @@ struct ProjectListView: View {
     private func loadDemo() {
         let p = DemoSite.project()
         store.save(p)
+        store.createBaselineVersions(projectId: p.id)
         Haptics.success()
-        path.append(p.id)
+        router.sitesPath.append(p.id)
     }
 }
 
 struct ProjectCard: View {
     let project: SiteProject
+
+    private var subtitle: String {
+        let b = project.buildings ?? []
+        let where_ = b.count > 1 ? "\(b.count) buildings" : (b.first?.name ?? project.building)
+        return [where_, "Updated \(project.updatedAt.formatted(.relative(presentation: .named)))"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     private var walls: [Wall] { project.floors.flatMap { $0.walls } }
     private var confirmedFraction: Double {
@@ -146,8 +175,7 @@ struct ProjectCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(project.name).font(Theme.title(19)).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(project.building.isEmpty ? "Updated \(project.updatedAt.formatted(.relative(presentation: .named)))"
-                                                  : project.building)
+                    Text(subtitle)
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                 }
                 Spacer()
@@ -185,6 +213,7 @@ struct ProjectCard: View {
 #Preview("Sites") {
     ProjectListView()
         .environmentObject(ProjectStore.preview)
+        .environmentObject(AppRouter())
         .environmentObject(LiveScanSessions.shared)
         .preferredColorScheme(.dark)
 }

@@ -206,8 +206,14 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     var status: APStatus?
     /// Extra photos beyond photoFile (label close-up, mounting, cabling).
     var photoFiles: [String]?
+    /// Photo of the AP as mounted (required by the survey checklist).
+    var mountPhotoFile: String?
+    /// Close-up of the AP's label (serial, MAC, QR).
+    var labelPhotoFile: String?
 
-    var allPhotos: [String] { (photoFile.map { [$0] } ?? []) + (photoFiles ?? []) }
+    var allPhotos: [String] {
+        [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])
+    }
 }
 
 struct Floor: Codable, Hashable, Identifiable {
@@ -243,6 +249,12 @@ struct Floor: Codable, Hashable, Identifiable {
     /// LiDAR coverage recorded by the last scan.
     var coverage: CoverageGrid?
 
+    // Phase 1: hierarchy and history (optional so older project files still load).
+    /// The building this floor belongs to (Site > Building > Floor). Set by SiteHierarchy.migrate.
+    var buildingId: String?
+    /// Saved versions of this floor, oldest first. Snapshots live in versions/<floorId>/v<n>.json.
+    var versions: [ScanVersion]?
+
     var hasGeometry: Bool { !walls.isEmpty }
 
     func wall(_ id: String?) -> Wall? {
@@ -275,6 +287,13 @@ struct SiteProject: Codable, Hashable, Identifiable {
     var address: String?
     var surveyor: String?
     var audit: [AuditEntry]?
+
+    // Phase 1: Site > Building > Floor. `building` above is the pre-1.0 free-text field,
+    // kept for older files; SiteHierarchy.migrate turns it into the first Building.
+    var buildings: [Building]?
+    var contact: String?
+    /// Data layout version; see SiteHierarchy.currentSchema.
+    var schema: Int?
 
     static func new(name: String) -> SiteProject {
         let now = Date()

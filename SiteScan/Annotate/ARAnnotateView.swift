@@ -83,7 +83,7 @@ struct ARAnnotateView: View {
             measureStart = nil
         }
         .sheet(item: $apDraft) { draft in
-            APEditorView(ap: draft.ap, photo: draft.photo) { saved in
+            APEditorView(projectId: projectId, ap: draft.ap, photo: draft.photo) { saved in
                 saveAP(saved, photo: draft.photo)
             }
         }
@@ -128,12 +128,15 @@ struct ARAnnotateView: View {
         switch mode {
         case .ap:
             let height = max(0, world.y - floorY)
-            let ap = AccessPoint(
+            let defaults = AppSettingsStore.shared.settings
+            var ap = AccessPoint(
                 id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
-                name: String(format: "AP-L%d-%02d", floor.level, floor.accessPoints.count + 1),
+                name: APNaming.next(pattern: defaults.apNamePattern, project: project, floor: floor),
                 position: world.plan, mountHeightM: height,
                 mounting: height > 2.2 ? .ceiling : .wall,
                 placement: .arTap, worldPosition: world)
+            ap.model = defaults.apModel
+            ap.vendor = defaults.apVendor.isEmpty ? nil : defaults.apVendor
             apDraft = APDraft(ap: ap, photo: hit.snapshot)
 
         case .material:
@@ -194,8 +197,7 @@ struct ARAnnotateView: View {
             let dim = DimensionLine(id: "dim\(n)", label: "M\(n)", a: pa.plan, b: world.plan,
                                     heightA: pa.y - floorY, heightB: world.y - floorY, source: "ar_tap", createdAt: Date())
             store.updateFloor(projectId: projectId, floorId: floorId) { f in f.dimensions = (f.dimensions ?? []) + [dim] }
-            message = String(format: "M%d: %.2f m (plan %.2f m, height difference %.2f m). Saved to the floor.",
-                             n, dim.distance3dM, dim.distance2dM, abs(dim.heightB - dim.heightA))
+            message = "M\(n): \(DisplayUnits.length(dim.distance3dM)) (plan \(DisplayUnits.length(dim.distance2dM)), height difference \(DisplayUnits.length(abs(dim.heightB - dim.heightA)))). Saved to the floor."
             measureStart = nil
             revealPoints = []
             Haptics.success()

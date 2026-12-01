@@ -1,0 +1,265 @@
+import Foundation
+
+// App-wide settings (Phase 1 sections). Stored by the app as JSON in UserDefaults
+// (AppSettingsStore). Kept Foundation-only so the logic that reads them is testable.
+
+enum UnitSystem: String, Codable, CaseIterable, Identifiable {
+    case metric, imperial
+    var id: String { rawValue }
+    var label: String { self == .metric ? "Metric (m, m²)" : "Imperial (ft, ft²)" }
+}
+
+/// Formats lengths and areas for screens in the chosen unit system. Data files always stay in metres.
+enum DisplayUnits {
+    /// Set by the app from settings at launch and whenever the setting changes.
+    static var system: UnitSystem = .metric
+
+    static let feetPerMetre = 3.280839895
+
+    /// "2.45 m" / "85 cm" or "8′ 0″" / "8.0 ft".
+    static func length(_ m: Double, digits: Int = 2) -> String {
+        switch system {
+        case .metric:
+            return String(format: "%.\(digits)f m", m)
+        case .imperial:
+            let ft = m * feetPerMetre
+            if abs(ft) < 10 {
+                let totalIn = (abs(ft) * 12).rounded()
+                let f = Int(totalIn) / 12, i = Int(totalIn) % 12
+                return "\(m < 0 ? "-" : "")\(f)′ \(i)″"
+            }
+            return String(format: "%.1f ft", ft)
+        }
+    }
+
+    /// Short length for small values: centimetres or inches.
+    static func shortLength(_ m: Double) -> String {
+        switch system {
+        case .metric: return m < 1 ? "\(Int((m * 100).rounded())) cm" : String(format: "%.2f m", m)
+        case .imperial:
+            let inch = m * feetPerMetre * 12
+            return inch < 24 ? String(format: "%.1f in", inch) : length(m)
+        }
+    }
+
+    static func area(_ m2: Double) -> String {
+        switch system {
+        case .metric: return String(format: m2 < 100 ? "%.1f m²" : "%.0f m²", m2)
+        case .imperial:
+            let ft2 = m2 * feetPerMetre * feetPerMetre
+            return String(format: ft2 < 1000 ? "%.1f ft²" : "%.0f ft²", ft2)
+        }
+    }
+
+    static func volume(_ m3: Double) -> String {
+        switch system {
+        case .metric: return String(format: "%.0f m³", m3)
+        case .imperial: return String(format: "%.0f ft³", m3 * pow(feetPerMetre, 3))
+        }
+    }
+
+    static func point(_ x: Double, _ y: Double) -> String {
+        switch system {
+        case .metric: return String(format: "x %.2f, y %.2f m", x, y)
+        case .imperial: return String(format: "x %.1f, y %.1f ft", x * feetPerMetre, y * feetPerMetre)
+        }
+    }
+
+    /// Unit label for text fields that take a length.
+    static var lengthUnit: String { system == .metric ? "m" : "ft" }
+    static func toMetres(_ v: Double) -> Double { system == .metric ? v : v / feetPerMetre }
+    static func fromMetres(_ m: Double) -> Double { system == .metric ? m : m * feetPerMetre }
+}
+
+enum AutoBackup: String, Codable, CaseIterable, Identifiable {
+    case off, afterEachVersion = "after_each_version", daily
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .off: return "Off"
+        case .afterEachVersion: return "After each saved version"
+        case .daily: return "Once a day"
+        }
+    }
+}
+
+struct AppSettings: Codable, Hashable {
+    // General
+    var surveyorName: String = ""
+    var company: String = ""
+    var units: UnitSystem = .metric
+
+    // Scanning
+    var defaultScanMode: ScanMode = .fromScratch
+    var defaultFocus: Set<ScanFocus> = Set(ScanFocus.allCases)
+    var autoVersionOnScan: Bool = true
+    var haptics: Bool = true
+
+    // Access point defaults
+    var apVendor: String = ""
+    var apModel: String = ""
+    var apMountHeightM: Double = 2.7
+    var apMounting: Mounting = .ceiling
+    /// Tokens: {site} {building} {floor} {level} {n} {nn} {nnn}.
+    var apNamePattern: String = "AP-L{level}-{nn}"
+    /// Ask for a mount photo before an AP counts as complete.
+    var requireMountPhoto: Bool = true
+
+    // Export
+    var exportFormats: [String] = []          // ExportFormat raw values; empty = all
+    var exportPxPerM: Double = 50
+    var exportIncludePhotos: Bool = true
+    var exportIncludeRawScans: Bool = true
+
+    // Storage and backup
+    var autoBackup: AutoBackup = .afterEachVersion
+    var keepBackupsPerSite: Int = 5
+
+    init() {}
+
+    // Decode field by field so settings saved by an older build keep working when fields are added.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings.defaultsValue
+        surveyorName = (try? c.decode(String.self, forKey: .surveyorName)) ?? d.surveyorName
+        company = (try? c.decode(String.self, forKey: .company)) ?? d.company
+        units = (try? c.decode(UnitSystem.self, forKey: .units)) ?? d.units
+        defaultScanMode = (try? c.decode(ScanMode.self, forKey: .defaultScanMode)) ?? d.defaultScanMode
+        defaultFocus = (try? c.decode(Set<ScanFocus>.self, forKey: .defaultFocus)) ?? d.defaultFocus
+        autoVersionOnScan = (try? c.decode(Bool.self, forKey: .autoVersionOnScan)) ?? d.autoVersionOnScan
+        haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? d.haptics
+        apVendor = (try? c.decode(String.self, forKey: .apVendor)) ?? d.apVendor
+        apModel = (try? c.decode(String.self, forKey: .apModel)) ?? d.apModel
+        apMountHeightM = (try? c.decode(Double.self, forKey: .apMountHeightM)) ?? d.apMountHeightM
+        apMounting = (try? c.decode(Mounting.self, forKey: .apMounting)) ?? d.apMounting
+        apNamePattern = (try? c.decode(String.self, forKey: .apNamePattern)) ?? d.apNamePattern
+        requireMountPhoto = (try? c.decode(Bool.self, forKey: .requireMountPhoto)) ?? d.requireMountPhoto
+        exportFormats = (try? c.decode([String].self, forKey: .exportFormats)) ?? d.exportFormats
+        exportPxPerM = (try? c.decode(Double.self, forKey: .exportPxPerM)) ?? d.exportPxPerM
+        exportIncludePhotos = (try? c.decode(Bool.self, forKey: .exportIncludePhotos)) ?? d.exportIncludePhotos
+        exportIncludeRawScans = (try? c.decode(Bool.self, forKey: .exportIncludeRawScans)) ?? d.exportIncludeRawScans
+        autoBackup = (try? c.decode(AutoBackup.self, forKey: .autoBackup)) ?? d.autoBackup
+        keepBackupsPerSite = (try? c.decode(Int.self, forKey: .keepBackupsPerSite)) ?? d.keepBackupsPerSite
+    }
+
+    private static let defaultsValue = AppSettings()
+
+    /// The New Scan sheet starts with these.
+    var scanSetup: ScanSetup {
+        var s = ScanSetup.defaults(for: defaultScanMode)
+        if !defaultFocus.isEmpty { s.focus = defaultFocus }
+        return s
+    }
+}
+
+// MARK: AP names
+
+enum APNaming {
+    static let tokens = ["{site}", "{building}", "{floor}", "{level}", "{n}", "{nn}", "{nnn}"]
+
+    /// Fills a name pattern. `index` is 1-based.
+    static func name(pattern: String, site: String, building: String, floor: String, level: Int, index: Int) -> String {
+        let p = pattern.trimmingCharacters(in: .whitespaces).isEmpty ? "AP-L{level}-{nn}" : pattern
+        return p
+            .replacingOccurrences(of: "{site}", with: compact(site))
+            .replacingOccurrences(of: "{building}", with: compact(building))
+            .replacingOccurrences(of: "{floor}", with: compact(floor))
+            .replacingOccurrences(of: "{level}", with: "\(level)")
+            .replacingOccurrences(of: "{nnn}", with: String(format: "%03d", index))
+            .replacingOccurrences(of: "{nn}", with: String(format: "%02d", index))
+            .replacingOccurrences(of: "{n}", with: "\(index)")
+    }
+
+    /// The next free name on a floor: counts up from the floor's AP count until the name is unused in the site.
+    static func next(pattern: String, project: SiteProject, floor: Floor) -> String {
+        let used = Set(project.floors.flatMap { $0.accessPoints.map { $0.name.lowercased() } })
+        let building = SiteHierarchy.building(of: floor, in: project)?.name ?? ""
+        var i = floor.accessPoints.count + 1
+        while true {
+            let n = name(pattern: pattern, site: project.name, building: building, floor: floor.name, level: floor.level, index: i)
+            if !used.contains(n.lowercased()) || i > 9999 { return n }
+            i += 1
+        }
+    }
+
+    /// Names go on device labels and into the NMS: keep them short and free of spaces.
+    private static func compact(_ s: String) -> String {
+        s.split(whereSeparator: { $0.isWhitespace }).joined(separator: "")
+    }
+}
+
+// MARK: AP label scanning
+
+/// Reads a MAC address and serial number out of a scanned label (QR payload, barcode or text).
+enum APLabelParser {
+    struct Result: Hashable { var mac: String?; var serial: String? }
+
+    static func parse(_ raw: String) -> Result {
+        var r = Result()
+        let text = raw.replacingOccurrences(of: "\r", with: "\n")
+
+        // 1. Labelled fields: "MAC: …", "S/N: …", "SN=…", "Serial Number …", also inside URLs (?sn=…&mac=…).
+        let fields = text.components(separatedBy: CharacterSet(charactersIn: "\n;,|&?"))
+        for f in fields {
+            let parts = f.split(maxSplits: 1, whereSeparator: { $0 == ":" || $0 == "=" || $0 == "\t" }).map(String.init)
+            let key: String, value: String
+            if parts.count == 2 {
+                key = parts[0]; value = parts[1]
+            } else {
+                // "SN ABC123" or "MAC 001122334455": key then whitespace.
+                let ws = f.split(maxSplits: 1, whereSeparator: { $0 == " " }).map(String.init)
+                guard ws.count == 2 else { continue }
+                key = ws[0]; value = ws[1]
+            }
+            let k = key.lowercased().filter { $0.isLetter }
+            let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.mac == nil, k.hasSuffix("mac") || k == "ethmac" || k == "macaddress" || k == "basemac" {
+                if let m = mac(in: v) { r.mac = m }
+            } else if r.serial == nil, ["sn", "serial", "serialnumber", "serialno", "psn", "snr"].contains(k) || k.hasPrefix("serial") {
+                let s = v.split(whereSeparator: { $0 == " " }).first.map(String.init) ?? v
+                if s.count >= 4 { r.serial = s.uppercased() }
+            }
+        }
+
+        // 2. Unlabelled: a bare MAC anywhere in the text.
+        if r.mac == nil { r.mac = mac(in: text) }
+
+        // 3. Unlabelled serial: a single alphanumeric token of 8–20 characters with letters and digits
+        //    that isn't the MAC (typical of a 1D barcode payload).
+        if r.serial == nil {
+            let tokens = text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            let macHex = r.mac?.replacingOccurrences(of: ":", with: "").uppercased()
+            let candidates = tokens.filter { t in
+                (8...20).contains(t.count) && t.contains(where: { $0.isLetter }) && t.contains(where: { $0.isNumber })
+                    && t.uppercased() != macHex && !(t.count == 12 && t.allSatisfy { $0.isHexDigit })
+            }
+            if candidates.count == 1 { r.serial = candidates[0].uppercased() }
+        }
+        return r
+    }
+
+    /// Finds a MAC address ("AA:BB:CC:DD:EE:FF", "AA-BB-…", "AABB.CCDD.EEFF", "AABBCCDDEEFF") and normalises it.
+    static func mac(in text: String) -> String? {
+        let tokens = text.uppercased().components(separatedBy: CharacterSet.alphanumerics.inverted.subtracting(CharacterSet(charactersIn: ":-.")))
+        for t in tokens {
+            let stripped = t.trimmingCharacters(in: CharacterSet(charactersIn: ":-."))
+            let hex = stripped.filter { $0.isHexDigit }
+            guard hex.count == 12, hex.count == stripped.filter({ $0 != ":" && $0 != "-" && $0 != "." }).count else { continue }
+            return normalizeMAC(hex)
+        }
+        return nil
+    }
+
+    static func normalizeMAC(_ s: String) -> String {
+        let h = s.lowercased().filter { $0.isHexDigit }
+        guard h.count == 12 else { return s.trimmingCharacters(in: .whitespaces) }
+        var out: [String] = []
+        var i = h.startIndex
+        while i < h.endIndex {
+            let j = h.index(i, offsetBy: 2)
+            out.append(String(h[i..<j]))
+            i = j
+        }
+        return out.joined(separator: ":")
+    }
+}

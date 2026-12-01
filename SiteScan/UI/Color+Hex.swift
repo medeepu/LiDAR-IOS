@@ -26,6 +26,6 @@ extension Color {
 
 extension Double {
     var cm: String { "\(Int((self * 100).rounded())) cm" }
-    var metres: String { String(format: "%.2f m", self) }
+    var metres: String { DisplayUnits.length(self) }
     var dB: String { String(format: "%.0f dB", self) }
 }

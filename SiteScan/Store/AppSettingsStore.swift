@@ -1,0 +1,57 @@
+import Foundation
+import SwiftUI
+
+/// App-wide settings, saved as JSON in UserDefaults. A singleton so non-view code
+/// (AP naming in the AR view, scan defaults) reads the same values the Settings tab edits.
+final class AppSettingsStore: ObservableObject {
+    static let shared = AppSettingsStore()
+
+    private static let key = "appSettings.v1"
+
+    @Published var settings: AppSettings {
+        didSet { persist() }
+    }
+
+    private init() {
+        var s = AppSettings()
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let saved = try? JSONDecoder().decode(AppSettings.self, from: data) {
+            s = saved
+        } else {
+            // First launch of the settings-aware build: keep the surveyor name typed in Site details.
+            s.surveyorName = UserDefaults.standard.string(forKey: "surveyorName") ?? ""
+        }
+        settings = s
+        DisplayUnits.system = s.units
+        Haptics.enabled = s.haptics
+    }
+
+    private func persist() {
+        DisplayUnits.system = settings.units
+        Haptics.enabled = settings.haptics
+        // The audit log reads this key (ProjectStore.userName).
+        UserDefaults.standard.set(settings.surveyorName, forKey: "surveyorName")
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+
+    /// Two-way binding to one setting.
+    func binding<T>(_ key: WritableKeyPath<AppSettings, T>) -> Binding<T> {
+        Binding(get: { self.settings[keyPath: key] }, set: { self.settings[keyPath: key] = $0 })
+    }
+
+    func resetToDefaults() {
+        let name = settings.surveyorName, company = settings.company
+        var s = AppSettings()
+        s.surveyorName = name
+        s.company = company
+        settings = s
+    }
+
+    var appVersion: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+}

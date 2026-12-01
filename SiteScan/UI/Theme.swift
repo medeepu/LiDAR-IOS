@@ -56,11 +56,13 @@ enum Theme {
 // MARK: Haptics
 
 enum Haptics {
-    static func tap() { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7) }
-    static func press() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5) }
-    static func select() { UISelectionFeedbackGenerator().selectionChanged() }
-    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    /// Settings › Scanning › Haptics.
+    static var enabled = true
+    static func tap() { guard enabled else { return }; UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7) }
+    static func press() { guard enabled else { return }; UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5) }
+    static func select() { guard enabled else { return }; UISelectionFeedbackGenerator().selectionChanged() }
+    static func success() { guard enabled else { return }; UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { guard enabled else { return }; UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
 // MARK: Surfaces

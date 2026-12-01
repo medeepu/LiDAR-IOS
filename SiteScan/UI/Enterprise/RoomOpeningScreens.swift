@@ -20,7 +20,7 @@ struct RoomListView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     SearchField(text: $query, prompt: "Search rooms")
                     HStack {
-                        Text("\(rooms.count) rooms · \(String(format: "%.1f", rooms.reduce(0) { $0 + (m.rooms[$1.id]?.area.value ?? 0) })) m²")
+                        Text("\(rooms.count) rooms · \(DisplayUnits.area(rooms.reduce(0) { $0 + (m.rooms[$1.id]?.area.value ?? 0) }))")
                             .font(Theme.caption).foregroundStyle(Theme.textFaint)
                         Spacer()
                         Button(sortByArea ? "By area" : "By name") { sortByArea.toggle() }
@@ -383,7 +383,7 @@ struct ObjectListView: View {
                 HStack(spacing: 6) {
                     Chip(text: o.group.title)
                     if o.shapeSource == "lidar_mesh" {
-                        Chip(text: String(format: "Traced · %.2f m²", abs(polygonArea(o.outline))), color: Theme.good)
+                        Chip(text: "Traced · " + DisplayUnits.area(abs(polygonArea(o.outline))), color: Theme.good)
                     } else {
                         Chip(text: "Box")
                     }

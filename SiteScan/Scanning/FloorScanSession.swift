@@ -155,7 +155,8 @@ final class FloorScanSession: ObservableObject {
         // Save the raw RoomPlan output next to the project (JSON + USDZ), for 3D use and re-processing.
         var files: [String] = []
         let enc = JSONEncoder()
-        let short = String(floorId.prefix(8))
+        // A per-scan stamp keeps earlier scans' files, which older versions of the floor still point at.
+        let short = "\(floorId.prefix(8))_\(Int(Date().timeIntervalSince1970))"
         for (i, r) in rooms.enumerated() {
             let base = "scan_\(short)_room\(i + 1)"
             if let data = try? enc.encode(r) {
@@ -268,7 +269,13 @@ final class FloorScanSession: ObservableObject {
         let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
         let coveragePct = Int((coach.coverageFraction * 100).rounded())
         let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
-        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
+        var versionText = ""
+        if AppSettingsStore.shared.settings.autoVersionOnScan,
+           let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan,
+                                     label: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan") {
+            versionText = " Saved as \(v.title)."
+        }
+        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + versionText
         state = .finished
     }
 }

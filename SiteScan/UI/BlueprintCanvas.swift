@@ -273,7 +273,7 @@ enum BlueprintRenderer {
             var angle = atan2(Double(vb.y - va.y), Double(vb.x - va.x))
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
             let mid = CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2)
-            let label = Text(String(format: "%.2f m", w.length))
+            let label = Text(DisplayUnits.length(w.length))
                 .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundColor(Theme.accent)
             var layer = ctx
@@ -358,7 +358,7 @@ enum BlueprintRenderer {
             if let t = twoLines { fonts.append((t, 10)) }
             fonts.append((upper, 8))
             if let t = twoLines { fonts.append((t, 8)) }
-            let area = ctx.resolve(Text(String(format: "%.1f m²", abs(polygonArea(r.polygon))))
+            let area = ctx.resolve(Text(DisplayUnits.area(abs(polygonArea(r.polygon))))
                 .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
             let areaSz = area.measure(in: CGSize(width: 300, height: 40))
 

@@ -392,7 +392,7 @@ struct WallDetailView: View {
                 }
                 ForEach(rooms) { r in
                     NavigationLink(value: RoomRoute(projectId: projectId, floorId: floorId, roomId: r.id)) {
-                        InventoryRow(symbol: "square.dashed", title: r.name, value: String(format: "%.1f m²", abs(polygonArea(r.polygon))))
+                        InventoryRow(symbol: "square.dashed", title: r.name, value: DisplayUnits.area(abs(polygonArea(r.polygon))))
                     }
                     .buttonStyle(TactileStyle(scale: 0.98))
                 }

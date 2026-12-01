@@ -1,10 +1,13 @@
 import SwiftUI
 import VisionKit
+import PhotosUI
 
 /// Edit an access point: name, MAC/serial (typed or scanned from the label), mounting.
 /// MAC or serial is the key an NMS uses to match this AP to its live device.
 struct APEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var store: ProjectStore
+    let projectId: String
     @State var ap: AccessPoint
     var photo: UIImage?
     var onSave: (AccessPoint) -> Void
@@ -12,8 +15,18 @@ struct APEditorView: View {
 
     @State private var heightText = ""
     @State private var scanTarget: ScanTarget?
+    @State private var scanNote: String?
+    @State private var capture: PhotoRole?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var pickerRole: PhotoRole?
 
-    enum ScanTarget: String, Identifiable { case mac, serial; var id: String { rawValue } }
+    enum ScanTarget: String, Identifiable { case both, mac, serial; var id: String { rawValue } }
+    enum PhotoRole: String, Identifiable { case mount, label; var id: String { rawValue } }
+
+    private var conflicts: [String] {
+        guard let p = store.project(projectId) else { return [] }
+        return SiteInsights.conflicts(for: ap, in: p)
+    }
 
     var body: some View {
         NavigationStack {
@@ -21,7 +34,13 @@ struct APEditorView: View {
                 if let photo {
                     Section { Image(uiImage: photo).resizable().scaledToFit().frame(maxHeight: 180) }
                 }
-                Section("Identity") {
+                Section {
+                    if LabelScannerView.isAvailable {
+                        Button { scanTarget = .both } label: {
+                            Label("Scan the AP's label", systemImage: "qrcode.viewfinder")
+                        }
+                    }
+                    if let scanNote { Text(scanNote).font(Theme.caption).foregroundStyle(Theme.textDim) }
                     TextField("Name", text: $ap.name)
                     HStack {
                         TextField("MAC address", text: $ap.mac)
@@ -36,6 +55,19 @@ struct APEditorView: View {
                         scanButton(.serial)
                     }
                     TextField("Model", text: $ap.model)
+                    ForEach(conflicts, id: \.self) { c in
+                        Label(c, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
+                    }
+                } header: {
+                    Text("Identity")
+                } footer: {
+                    Text("Tap a QR code or barcode on the label to fill in MAC and serial together. The NMS matches this AP to its live device by MAC or serial.")
+                }
+                Section {
+                    photoRow(.mount, file: ap.mountPhotoFile, title: "Mount photo", hint: "The AP as mounted, with its surroundings")
+                    photoRow(.label, file: ap.labelPhotoFile, title: "Label photo", hint: "Close-up of the serial and MAC label")
+                } header: {
+                    Text("Photos")
                 }
                 Section("Asset") {
                     TextField("Vendor", text: optional(\.vendor))
@@ -60,7 +92,7 @@ struct APEditorView: View {
                             .frame(width: 80)
                         Text("m")
                     }
-                    LabeledContent("Position", value: String(format: "x %.2f, y %.2f m", ap.position.x, ap.position.y))
+                    LabeledContent("Position", value: DisplayUnits.point(ap.position.x, ap.position.y))
                     LabeledContent("Placed by", value: ap.placement == .arTap ? "AR tap (LiDAR)" : "Plan tap (approximate)")
                 } header: {
                     Text("Placement")
@@ -98,14 +130,72 @@ struct APEditorView: View {
             .onAppear { heightText = String(format: "%.2f", ap.mountHeightM) }
             .sheet(item: $scanTarget) { target in
                 LabelScannerView { text in
+                    let parsed = APLabelParser.parse(text)
                     switch target {
-                    case .mac: ap.mac = Self.extractMAC(text) ?? text
-                    case .serial: ap.serial = text
+                    case .both:
+                        var found: [String] = []
+                        if let m = parsed.mac { ap.mac = m; found.append("MAC") }
+                        if let s = parsed.serial { ap.serial = s; found.append("serial") }
+                        scanNote = found.isEmpty ? "No MAC or serial found in “\(text.prefix(60))”. Try the other code on the label, or type it."
+                                                 : "Read \(found.joined(separator: " and ")) from the label. Check them before saving."
+                    case .mac: ap.mac = parsed.mac ?? Self.extractMAC(text) ?? text
+                    case .serial: ap.serial = parsed.serial ?? text.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                     scanTarget = nil
                 }
                 .ignoresSafeArea()
             }
+            .fullScreenCover(item: $capture) { role in
+                CameraPicker { data in
+                    if let data { attach(data, role: role) }
+                    capture = nil
+                }
+                .ignoresSafeArea()
+            }
+            .onChange(of: pickerItem) { _, item in
+                guard let item, let role = pickerRole else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) { attach(data, role: role) }
+                    pickerItem = nil
+                }
+            }
+        }
+    }
+
+    private func attach(_ data: Data, role: PhotoRole) {
+        guard let name = store.savePhoto(data, projectId: projectId, prefix: "ap_\(ap.id)_\(role.rawValue)") else { return }
+        switch role {
+        case .mount: ap.mountPhotoFile = name
+        case .label: ap.labelPhotoFile = name
+        }
+        Haptics.success()
+    }
+
+    @ViewBuilder
+    private func photoRow(_ role: PhotoRole, file: String?, title: String, hint: String) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if let file, let img = UIImage(contentsOfFile: store.assetURL(projectId: projectId, file: file).path) {
+                    Image(uiImage: img).resizable().scaledToFill()
+                } else {
+                    Image(systemName: role == .mount ? "camera" : "barcode").foregroundStyle(Theme.textFaint)
+                }
+            }
+            .frame(width: 54, height: 54)
+            .background(Theme.surfaceHigh)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(file == nil ? hint : "Saved").font(Theme.caption).foregroundStyle(file == nil ? Theme.textDim : Theme.good)
+            }
+            Spacer()
+            if CameraPicker.isAvailable {
+                Button { capture = role } label: { Image(systemName: "camera.fill") }.buttonStyle(.borderless)
+            }
+            PhotosPicker(selection: Binding(get: { pickerItem }, set: { pickerRole = role; pickerItem = $0 }), matching: .images) {
+                Image(systemName: "photo.on.rectangle")
+            }
+            .buttonStyle(.borderless)
         }
     }
 
@@ -123,6 +213,7 @@ struct APEditorView: View {
 
     /// Finds a MAC address in scanned text ("AA:BB:CC:DD:EE:FF", "AABB.CCDD.EEFF", "AABBCCDDEEFF").
     static func extractMAC(_ text: String) -> String? {
+        if let m = APLabelParser.mac(in: text) { return m }
         let hex = text.uppercased().filter { $0.isHexDigit }
         let candidates = text.uppercased().components(separatedBy: CharacterSet.alphanumerics.inverted.subtracting(CharacterSet(charactersIn: ":-.")))
         for c in candidates {
@@ -143,6 +234,36 @@ struct APEditorView: View {
             i = j
         }
         return out.joined(separator: ":")
+    }
+}
+
+/// The system camera for one still photo (JPEG data, or nil if cancelled).
+struct CameraPicker: UIViewControllerRepresentable {
+    var onDone: (Data?) -> Void
+
+    static var isAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let vc = UIImagePickerController()
+        vc.sourceType = .camera
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onDone: (Data?) -> Void
+        init(onDone: @escaping (Data?) -> Void) { self.onDone = onDone }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let image = info[.originalImage] as? UIImage
+            onDone(image?.jpegData(compressionQuality: 0.8))
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onDone(nil) }
     }
 }
 
@@ -189,8 +310,9 @@ struct LabelScannerView: UIViewControllerRepresentable {
 }
 
 #Preview("Access point") {
-    APEditorView(ap: AccessPoint(id: "ap1", name: "AP-L0-01", mac: "02:00:00:00:00:01", position: Vec2(5, 6),
+    APEditorView(projectId: "demo", ap: AccessPoint(id: "ap1", name: "AP-L0-01", mac: "02:00:00:00:00:01", position: Vec2(5, 6),
                                  mountHeightM: 2.7, mounting: .ceiling, placement: .planTap),
                  photo: nil, onSave: { _ in })
+        .environmentObject(ProjectStore.preview)
         .preferredColorScheme(.dark)
 }
