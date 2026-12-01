@@ -165,15 +165,41 @@ final class DemoCameraScene {
                 }
             }
         case .coverage:
+            func tint(_ q: CoverageGrid.Quality) -> SCNMaterial {
+                let m = SCNMaterial()
+                m.lightingModel = .constant
+                m.diffuse.contents = UIColor(Color(hex: CoverageGrid.hex(q)))
+                m.transparency = 0.6
+                m.isDoubleSided = true          // the cell quads face down with this winding
+                m.writesToDepthBuffer = false
+                return m
+            }
+            // Floor: each covered cell in its quality colour.
             for q in [CoverageGrid.Quality.low, .fair, .good] {
                 if let g = Self.cellsGeometry(coverage, only: q) {
-                    let m = SCNMaterial()
-                    m.lightingModel = .constant
-                    m.diffuse.contents = UIColor(Color(hex: CoverageGrid.hex(q)))
-                    m.transparency = 0.55
-                    m.writesToDepthBuffer = false
-                    g.materials = [m]
-                    glowRoot.addChildNode(SCNNode(geometry: g))
+                    g.materials = [tint(q)]
+                    let node = SCNNode(geometry: g)
+                    node.renderingOrder = 10
+                    glowRoot.addChildNode(node)
+                }
+            }
+            // Walls: each scanned face in the quality of the floor just in front of it.
+            for w in faces {
+                let mid = w.segment.midpoint, n = w.segment.direction.perpendicular
+                let q = max(coverage.quality(at: mid + n * 0.4), coverage.quality(at: mid - n * 0.4))
+                guard q > .none else { continue }
+                let plane = SCNPlane(width: CGFloat(w.length), height: CGFloat(w.heightM))
+                plane.materials = [tint(q)]
+                let node = SCNNode(geometry: plane)
+                node.position = SCNVector3(Float(mid.x), Float(w.heightM / 2), Float(-mid.y))
+                let d = w.end - w.start
+                node.eulerAngles.y = Float(atan2(d.y, d.x))
+                glowRoot.addChildNode(node)
+            }
+            for o in objects {
+                let q = coverage.quality(at: polygonCentroid(o.outline))
+                if q > .none, let n = Self.extrude(o.outline, height: o.measuredHeightM ?? o.heightM, grow: 0.015, material: tint(q)) {
+                    glowRoot.addChildNode(n)
                 }
             }
         case .off:
@@ -208,9 +234,9 @@ final class DemoCameraScene {
             if let minQuality, cell.quality < minQuality { continue }
             let x = Float(cell.center.x), z = Float(-cell.center.y)
             let b = UInt32(verts.count)
-            verts += [SCNVector3(x - h, 0.006, z - h), SCNVector3(x + h, 0.006, z - h),
-                      SCNVector3(x + h, 0.006, z + h), SCNVector3(x - h, 0.006, z + h)]
-            idx += [b, b + 2, b + 1, b, b + 3, b + 2]
+            verts += [SCNVector3(x - h, 0.02, z - h), SCNVector3(x + h, 0.02, z - h),
+                      SCNVector3(x + h, 0.02, z + h), SCNVector3(x - h, 0.02, z + h)]
+            idx += [b, b + 2, b + 1, b, b + 3, b + 2]   // faces down; materials here are double-sided
         }
         guard !verts.isEmpty else { return nil }
         let normals = [SCNVector3](repeating: SCNVector3(0, 1, 0), count: verts.count)
