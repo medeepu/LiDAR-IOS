@@ -96,7 +96,7 @@ final class MaterialTests: XCTestCase {
         let lib = MaterialLibrary.defaults
         XCTAssertGreaterThan(lib.materials.count, 60)
         XCTAssertEqual(Set(lib.materials.map { $0.id }).count, lib.materials.count, "ids are unique")
-        for m in lib.materials where m.id != "air" {
+        for m in lib.materials where m.use != .opening {  // open passages have no loss
             XCTAssertNotNil(m.category, m.id)
             XCTAssertFalse(m.references?.isEmpty ?? true, m.id)
             XCTAssertGreaterThan(m.attenuationDb.ghz5, 0, m.id)

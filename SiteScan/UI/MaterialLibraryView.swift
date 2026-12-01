@@ -34,10 +34,10 @@ struct MaterialLibraryView: View {
                     Text("5 GHz values follow planning-tool defaults. Other bands are scaled with the ITU-R P.2040 curve for each material. Tap one to see sources and edit it. Add your own, or import your organisation's library (JSON or CSV) from the menu.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                 }
+                .padding(.top, 8)
                 if let importError {
                     Label(importError, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
                 }
-                .padding(.top, 8)
 
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.textFaint)
