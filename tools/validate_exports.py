@@ -45,7 +45,8 @@ def check_json(path, rel):
         doc = json.load(f)
     if rel.startswith("assets/"):
         return ok(rel, "JSON parses")
-    if doc.get("schema") != "sitemodel/0.1":
+    schema = doc.get("schema") or ""
+    if not schema.startswith("sitemodel/"):
         return bad(rel, "schema is %r" % doc.get("schema"))
     problems = []
     for fl in doc.get("floors", []):
@@ -66,9 +67,23 @@ def check_json(path, rel):
     for p in doc.get("ap_pairs", []):
         if p["ap_a"] not in aps or p["ap_b"] not in aps:
             problems.append("pair refers to unknown AP")
+    # sitemodel/0.2: closets and cable runs
+    closets = {c["id"] for fl in doc.get("floors", []) for c in (fl.get("closets") or [])}
+    models = {m.get("id", k) for k, m in (doc.get("ap_models") or {}).items()}
+    for fl in doc.get("floors", []):
+        for a in fl.get("access_points", []):
+            if a.get("catalog_model") and models and a["catalog_model"] not in models:
+                problems.append("AP %s -> unknown model %s" % (a["id"], a["catalog_model"]))
+        for r in fl.get("cable_runs") or []:
+            if r["ap"] not in aps:
+                problems.append("cable %s -> unknown AP" % r["id"])
+            if r["closet"] not in closets:
+                problems.append("cable %s -> unknown closet" % r["id"])
+            if r["channel_m"] + 1e-6 < r["permanent_link_m"]:
+                problems.append("cable %s channel shorter than permanent link" % r["id"])
     if problems:
         return bad(rel, "; ".join(problems[:5]))
-    ok(rel, "sitemodel/0.1, %d floor(s), %d AP pair(s)" % (len(doc.get("floors", [])), len(doc.get("ap_pairs", []))))
+    ok(rel, "%s, %d floor(s), %d AP pair(s)" % (schema, len(doc.get("floors", [])), len(doc.get("ap_pairs", []))))
 
 
 def check_png(path, rel):

@@ -67,6 +67,7 @@ final class ProjectStore: ObservableObject {
         ground.buildingId = b.id
         p.floors = [ground]
         p.schema = SiteHierarchy.currentSchema
+        p.rf = RFSettings.defaults(country: AppSettingsStore.shared.settings.defaultCountry)
         save(p)
         return p
     }
@@ -187,6 +188,8 @@ final class ProjectStore: ObservableObject {
             p.materials.mergeMissingDefaults()   // older projects get the full catalog
             // v0.1 projects become Site > Building > Floor on first launch of this build.
             if SiteHierarchy.migrate(&p) { write(p) }
+            // Sites from before Phase 2 get RF settings for the default country (saved with the next edit).
+            if p.rf == nil { p.rf = RFSettings.defaults(country: AppSettingsStore.shared.settings.defaultCountry) }
             return p
         }.sorted { $0.updatedAt > $1.updatedAt }
         // Floors that already had a plan get a v1 baseline so later edits show up as drafts.

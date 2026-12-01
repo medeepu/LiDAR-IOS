@@ -25,7 +25,14 @@ struct BlueprintLayers: Equatable {
     var coverage = false
     /// Object groups hidden on the plan (furniture, storage, ...).
     var hiddenGroups: Set<ObjectGroup> = []
+    /// Which way each aimed AP faces (an arrow, or a wedge for directional models).
+    var orientation = true
+    /// IDF/MDF closets and cable runs.
+    var infrastructure = true
 }
+
+/// Extra drawing on top of the plan (version diff, route being drawn). Plan -> view through `vp`.
+typealias BlueprintOverlay = (inout GraphicsContext, BlueprintViewport) -> Void
 
 /// Pixel -> view transform for an underlay image, given a plan -> view mapping of
 /// view.x = offset.x + x * scale, view.y = offset.y - y * scale.
@@ -70,7 +77,8 @@ enum BlueprintRenderer {
 
     static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
-                     reserved: [CGRect] = [], underlayImage: Image? = nil) {
+                     reserved: [CGRect] = [], underlayImage: Image? = nil, cableStatus: [String: CableStatus] = [:],
+                     beamwidths: [String: Double] = [:], overlay: BlueprintOverlay? = nil) {
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
         if let img = underlayImage, let u = floor.underlay,
            floor.hasGeometry ? layers.underlayOverScan : layers.underlay {
@@ -113,6 +121,7 @@ enum BlueprintRenderer {
                 if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
             }
         }
+        if layers.infrastructure && !compact { drawCables(&ctx, floor: floor, vp: vp, status: cableStatus, selectedId: selectedId) }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         // Screen space already used, which room labels must keep clear of. `reserved` is where the
@@ -142,7 +151,93 @@ enum BlueprintRenderer {
             drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved,
                            objects: objectBoxes)
         }
+        if layers.infrastructure { drawClosets(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
+        if layers.aps && layers.orientation && !compact { drawOrientation(&ctx, floor: floor, vp: vp, beamwidths: beamwidths) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
+        overlay?(&ctx, vp)
+    }
+
+    static func cableColor(_ s: CableStatus?) -> Color {
+        switch s {
+        case .over: return Theme.bad
+        case .near: return Theme.warn
+        case .ok: return Color(hex: "#6FA8FF")
+        case nil: return Theme.textDim
+        }
+    }
+
+    /// Cable routes from closet to AP: dashed lines, coloured by length status.
+    static func drawCables(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, status: [String: CableStatus],
+                           selectedId: String?) {
+        for r in floor.cableRuns ?? [] {
+            guard let ap = floor.accessPoints.first(where: { $0.id == r.apId }) else { continue }
+            // A closet on another floor: its riser is at the same plan position.
+            guard let from = (floor.closets ?? []).first(where: { $0.id == r.closetId })?.position ?? r.riserPoint else { continue }
+            let pts = r.routing == .drawn && !r.waypoints.isEmpty ? [from] + r.waypoints + [ap.position]
+                                                                   : CablePlanner.autoRoute(from: from, to: ap.position)
+            var path = Path()
+            path.move(to: vp.toView(pts[0]))
+            for q in pts.dropFirst() { path.addLine(to: vp.toView(q)) }
+            let selected = r.id == selectedId
+            ctx.stroke(path, with: .color(cableColor(status[r.id]).opacity(selected ? 1 : 0.75)),
+                       style: StrokeStyle(lineWidth: selected ? 2.6 : 1.4, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+            if r.routing == .drawn {
+                for w in r.waypoints {
+                    let c = vp.toView(w)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(cableColor(status[r.id])))
+                }
+            }
+        }
+    }
+
+    /// IDF/MDF closets: a square tag with the kind.
+    static func drawClosets(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) {
+        for c in floor.closets ?? [] {
+            let p = vp.toView(c.position)
+            let selected = c.id == selectedId
+            let side: CGFloat = selected ? 18 : 14
+            let rect = CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side)
+            let color = c.kind == .mdf ? Color(hex: "#B48CFF") : Color(hex: "#6FA8FF")
+            ctx.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+            ctx.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 5),
+                       with: .color(selected ? Theme.accent : color.opacity(0.6)), lineWidth: selected ? 2 : 1)
+            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .heavy)).foregroundColor(Color(hex: "#0C0D10")))
+            ctx.draw(k, at: p, anchor: .center)
+            if labels {
+                let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)).foregroundColor(color))
+                ctx.draw(t, at: CGPoint(x: p.x, y: p.y - side / 2 - 9), anchor: .center)
+            }
+        }
+    }
+
+    /// Facing of aimed APs: a short arrow, or a beam wedge for directional models.
+    static func drawOrientation(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, beamwidths: [String: Double]) {
+        for ap in floor.accessPoints {
+            guard let az = ap.azimuthDeg else { continue }
+            let c = vp.toView(ap.position)
+            let d = APOrientation.direction(azimuthDeg: az)
+            // Screen y points down, plan y up.
+            let dir = CGPoint(x: CGFloat(d.x), y: -CGFloat(d.y))
+            if let bw = beamwidths[ap.id], bw < 180 {
+                let r: CGFloat = max(34, min(90, CGFloat(6) * vp.scale))
+                let a0 = Angle.radians(atan2(Double(dir.y), Double(dir.x))) - .degrees(bw / 2)
+                var wedge = Path()
+                wedge.move(to: c)
+                wedge.addArc(center: c, radius: r, startAngle: a0, endAngle: a0 + .degrees(bw), clockwise: false)
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .radialGradient(Gradient(colors: [Theme.ap.opacity(0.35), Theme.ap.opacity(0.02)]),
+                                                      center: c, startRadius: 0, endRadius: r))
+                ctx.stroke(wedge, with: .color(Theme.ap.opacity(0.5)), lineWidth: 0.8)
+            } else {
+                let len: CGFloat = 22
+                let tip = CGPoint(x: c.x + dir.x * len, y: c.y + dir.y * len)
+                var a = Path(); a.move(to: CGPoint(x: c.x + dir.x * 10, y: c.y + dir.y * 10)); a.addLine(to: tip)
+                let left = CGPoint(x: tip.x - dir.x * 6 - dir.y * 4, y: tip.y - dir.y * 6 + dir.x * 4)
+                let right = CGPoint(x: tip.x - dir.x * 6 + dir.y * 4, y: tip.y - dir.y * 6 - dir.x * 4)
+                a.move(to: left); a.addLine(to: tip); a.addLine(to: right)
+                ctx.stroke(a, with: .color(Theme.ap), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            }
+        }
     }
 
     static func polygonPath(_ pts: [Vec2], _ vp: BlueprintViewport) -> Path {
@@ -492,6 +587,15 @@ struct BlueprintCanvas: View {
     var onExpand: (() -> Void)? = nil
     /// The floor's imported blueprint image, if any (drawn under the plan once scaled or aligned).
     var underlayImage: UIImage? = nil
+    /// Length status per cable run id, for colouring routes.
+    var cableStatus: [String: CableStatus] = [:]
+    /// Beamwidth per AP id for directional models (drawn as a wedge).
+    var beamwidths: [String: Double] = [:]
+    /// Drawn on top of the plan.
+    var overlay: BlueprintOverlay? = nil
+    /// Fit to these bounds instead of the floor's (two plans side by side share one frame).
+    var fitBounds: Bounds2D? = nil
+    var onTapCloset: ((String) -> Void)? = nil
 
     @State private var vp = BlueprintViewport()
     @State private var size: CGSize = .zero
@@ -500,6 +604,7 @@ struct BlueprintCanvas: View {
     @State private var dragStart: CGPoint?
 
     private var bounds: Bounds2D {
+        if let fitBounds { return fitBounds }
         let under = floor.hasGeometry ? [] : (floor.underlay?.targetPolygon ?? [])
         return Bounds2D(points: floor.allPoints + under) ?? Bounds2D(points: [Vec2(0, 0), Vec2(10, 8)])!
     }
@@ -511,7 +616,8 @@ struct BlueprintCanvas: View {
             Canvas { ctx, sz in
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
                                        layers: layers, selectedId: selectedId, reserved: reservedAreas(sz),
-                                       underlayImage: underlayImage.map { Image(uiImage: $0) })
+                                       underlayImage: underlayImage.map { Image(uiImage: $0) },
+                                       cableStatus: cableStatus, beamwidths: beamwidths, overlay: overlay)
             }
             .contentShape(Rectangle())
             .gesture(SimultaneousGesture(magnify, pan))
@@ -599,6 +705,11 @@ struct BlueprintCanvas: View {
            ap.position.distance(to: p) < 24 * metresPerPoint {
             Haptics.select(); onTapAP(ap.id); return
         }
+        if let onTapCloset, layers.infrastructure,
+           let c = (floor.closets ?? []).min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
+           c.position.distance(to: p) < 24 * metresPerPoint {
+            Haptics.select(); onTapCloset(c.id); return
+        }
         if let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
         if let w = floor.walls.min(by: { $0.segment.distance(to: p) < $1.segment.distance(to: p) }),
            w.segment.distance(to: p) < max(0.12, 18 * metresPerPoint) {
@@ -653,6 +764,10 @@ struct BlueprintCanvas: View {
                 Toggle("Labels", isOn: $layers.labels)
                 Toggle("Grid", isOn: $layers.grid)
                 Toggle("AP range rings (5/10/15 m)", isOn: $layers.rings)
+                Toggle("AP facing", isOn: $layers.orientation)
+                if !(floor.closets ?? []).isEmpty || !(floor.cableRuns ?? []).isEmpty {
+                    Toggle("Closets and cables", isOn: $layers.infrastructure)
+                }
                 Toggle("Material legend", isOn: $layers.legend)
             } label: {
                 roundIcon("square.3.layers.3d")

@@ -47,6 +47,8 @@ extension ProjectStore {
             return nil
         }
         updateFloor(projectId: projectId, floorId: floorId) { f in f.versions = (f.versions ?? []) + [v] }
+        let keep = AppSettingsStore.shared.settings.keepMediaVersions
+        if keep > 0 { StorageUsage.pruneOldVersionMedia(projectId: projectId, store: self, keep: keep) }
         if AppSettingsStore.shared.settings.autoBackup == .afterEachVersion {
             BackupService.scheduleAutoBackup(projectId: projectId, store: self)
         }

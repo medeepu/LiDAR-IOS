@@ -101,7 +101,7 @@ struct ScanLauncherView: View {
     }
 }
 
-/// Library tab: material libraries now; the AP catalogue and requirement profiles join in Phase 2.
+/// Library tab: material libraries, the AP catalogue, requirement profiles and area types.
 struct LibraryView: View {
     @EnvironmentObject var store: ProjectStore
 
@@ -144,12 +144,17 @@ struct LibraryView: View {
                 }
                 .softSurface(padding: 6)
 
-                SectionTitle(title: "Coming in Phase 2")
-                VStack(alignment: .leading, spacing: 10) {
-                    upcoming("wifi.router", "AP catalogue", "Cisco, Meraki, Aruba, Juniper Mist, Ruckus, Extreme, Ubiquiti and Fortinet models with antenna patterns.")
-                    upcoming("target", "Requirement profiles", "Coverage, SNR and capacity targets per area type, such as −67 dBm for offices.")
+                SectionTitle(title: "Wi-Fi planning", trailing: "\(APCatalogStore.shared.models.count) AP models")
+                VStack(spacing: 0) {
+                    libraryRow(.catalog, "wifi.router", "AP catalogue", "Vendor models with bands, power and antenna patterns")
+                    Divider().overlay(Theme.hairline)
+                    libraryRow(.profiles, "target", "Requirement profiles", "\(RequirementProfile.builtIn.count) built in: signal, SNR and overlap targets")
+                    Divider().overlay(Theme.hairline)
+                    libraryRow(.areaTypes, "square.grid.3x3", "Area types", "\(AreaType.builtIn.count) built in: which profile each kind of room uses")
                 }
-                .softSurface()
+                .softSurface(padding: 6)
+                Text("Each site keeps its own copy of profiles and area types under the site's RF settings.")
+                    .font(Theme.caption).foregroundStyle(Theme.textFaint)
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
@@ -158,13 +163,20 @@ struct LibraryView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func upcoming(_ symbol: String, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(Theme.textFaint).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.bodyBold).foregroundStyle(Theme.textDim)
-                Text(text).font(Theme.caption).foregroundStyle(Theme.textFaint)
+    private func libraryRow(_ route: LibraryRoute, _ symbol: String, _ title: String, _ text: String) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).foregroundStyle(Theme.accent).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                    Text(text).font(Theme.caption).foregroundStyle(Theme.textDim)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
             }
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(TactileStyle(scale: 0.98))
     }
 }

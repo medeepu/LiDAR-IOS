@@ -96,6 +96,7 @@ struct RoomDetailView: View {
                         }
                         .tint(Theme.accent)
                     }
+                    RoomTargetCard(projectId: projectId, floorId: floorId, room: room)
                     if let x {
                         DetailCard(title: "Measurements") {
                             MeasureRow(label: "Floor area", measure: x.area)

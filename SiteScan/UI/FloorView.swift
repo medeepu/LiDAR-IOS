@@ -25,6 +25,9 @@ struct FloorView: View {
     @State private var showFullBlueprint = false
     @State private var showAllWalls = false
     @State private var layers = BlueprintLayers()
+    @State private var checkpoint: ScanCheckpoint.Info?
+    @State private var confirmDiscardCheckpoint = false
+    @State private var checkpointMessage: String?
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
@@ -33,6 +36,10 @@ struct FloorView: View {
         if let project, let floor {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let checkpoint { resumeCard(checkpoint) }
+                    if let checkpointMessage {
+                        Label(checkpointMessage, systemImage: "info.circle").font(Theme.caption).foregroundStyle(Theme.textDim)
+                    }
                     blueprintCard(floor, project)
                     statsCard(floor)
                     historyCard(floor)
@@ -123,6 +130,15 @@ struct FloorView: View {
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            .confirmationDialog("Discard the rooms saved from the interrupted scan? The floor's current plan is not changed.",
+                                isPresented: $confirmDiscardCheckpoint, titleVisibility: .visible) {
+                Button("Discard rooms", role: .destructive) {
+                    ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+                    refreshCheckpoint()
+                }
+            }
+            .onAppear { refreshCheckpoint() }
+            .onChange(of: scanSession == nil) { _, _ in refreshCheckpoint() }
             .sheet(isPresented: $showSaveVersion) {
                 SaveVersionSheet(projectId: projectId, floorId: floorId).presentationDetents([.medium, .large])
             }
@@ -172,7 +188,9 @@ struct FloorView: View {
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
                                 onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil,
                                 onExpand: { showFullBlueprint = true },
-                                underlayImage: underlayImage)
+                                underlayImage: underlayImage,
+                                cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
+                                beamwidths: APDefaults.beamwidths(floor))
                     .frame(height: 400)
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
@@ -243,6 +261,14 @@ struct FloorView: View {
                 NavigationLink(value: link(.objects)) {
                     InventoryRow(symbol: "cabinet", title: "Objects", value: "\(floor.obstacles.count)",
                                  warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: InfraRoute(projectId: projectId, floorId: floorId)) {
+                    let runs = floor.cableRuns ?? []
+                    let over = CablePlanner.statuses(project: project, floorId: floor.id).values.filter { $0 == .over }.count
+                    InventoryRow(symbol: "cable.connector", title: "Closets and cables",
+                                 value: "\((floor.closets ?? []).count) closets · \(runs.count) runs",
+                                 warning: over > 0 ? "\(over) over 90 m" : nil)
                 }
                 Divider().overlay(Theme.hairline)
                 Button { showEvidence = true } label: {
@@ -359,6 +385,60 @@ struct FloorView: View {
         .contentShape(Rectangle())
     }
 
+    // MARK: Interrupted scan
+
+    private func refreshCheckpoint() {
+        checkpoint = ScanSupport.isSupported ? ScanCheckpoint.info(projectId: projectId, floorId: floorId, store: store) : nil
+    }
+
+    private func resumeCard(_ info: ScanCheckpoint.Info) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Scan interrupted", systemImage: "exclamationmark.arrow.circlepath").font(Theme.bodyBold).foregroundStyle(Theme.warn)
+            Text("\(info.rooms) room(s) were saved \(info.savedAt.formatted(.relative(presentation: .named))) before the scan stopped. Finish the floor with them, or keep scanning. Rooms scanned now use a new AR session, so check that they line up with the saved ones.")
+                .font(Theme.caption).foregroundStyle(Theme.textDim)
+            HStack(spacing: 10) {
+                Button("Finish with \(info.rooms)") { finishFromCheckpoint() }.buttonStyle(GhostButtonStyle())
+                Button("Keep scanning") { resumeFromCheckpoint() }.buttonStyle(PrimaryButtonStyle())
+            }
+            Button("Discard saved rooms", role: .destructive) { confirmDiscardCheckpoint = true }
+                .font(.system(size: 13, weight: .semibold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softSurface()
+        .padding(.top, 8)
+    }
+
+    private func checkpointSession() -> FloorScanSession {
+        let s = live.start(projectId: projectId, floorId: floorId, setup: ScanSetup.defaults(for: AppSettingsStore.shared.settings.defaultScanMode),
+                           underlay: floor?.underlay)
+        s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+        s.preload(ScanCheckpoint.load(projectId: projectId, floorId: floorId, store: store))
+        return s
+    }
+
+    private func resumeFromCheckpoint() {
+        let s = checkpointSession()
+        guard !s.rooms.isEmpty else {
+            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+            return
+        }
+        scanSession = s
+    }
+
+    private func finishFromCheckpoint() {
+        let s = checkpointSession()
+        guard !s.rooms.isEmpty else {
+            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+            return
+        }
+        checkpointMessage = "Merging the saved rooms…"
+        Task {
+            await s.finish(store: store)
+            if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
+            refreshCheckpoint()
+        }
+    }
+
     private func arSubtitle(_ floor: Floor) -> String {
         if !ScanSupport.isSupported { return "Needs a LiDAR iPhone" }
         if live.session(for: floorId) == nil { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
@@ -367,7 +447,11 @@ struct FloorView: View {
 
     private func startScan(_ setup: ScanSetup) {
         if ScanSupport.isSupported {
-            scanSession = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+            // A new scan replaces whatever an interrupted one left behind.
+            ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+            let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+            s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+            scanSession = s
         } else {
             demoRun = DemoRun(setup: setup)
         }
@@ -391,6 +475,7 @@ struct FloorView: View {
             position: p, mountHeightM: defaults.apMountHeightM, mounting: defaults.apMounting, placement: .planTap)
         ap.model = defaults.apModel
         ap.vendor = defaults.apVendor.isEmpty ? nil : defaults.apVendor
+        APDefaults.applyCatalogue(to: &ap, rf: store.project(projectId)?.rf)
         newPlanAP = ap
     }
 
@@ -487,7 +572,9 @@ struct BlueprintScreen: View {
                 BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
                                 onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
-                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId))
+                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId),
+                                cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
+                                beamwidths: APDefaults.beamwidths(floor))
                     .id(floor.id)   // refit when switching floors
                     .padding(.top, 70)
             }

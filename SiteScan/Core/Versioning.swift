@@ -88,12 +88,16 @@ enum FloorVersioning {
         var ceilingHeightM: Double?
         var underlay: BlueprintUnderlay?
         var notes: String?
+        var closets: [Closet]?
+        var cableRuns: [CableRun]?
 
         init(_ f: Floor) {
             walls = f.walls; openings = f.openings; obstacles = f.obstacles; rooms = f.rooms
             accessPoints = f.accessPoints; dimensions = f.dimensions ?? []
             ceilingHeightM = f.ceilingHeightM; underlay = f.underlay
             notes = (f.notes?.isEmpty ?? true) ? nil : f.notes
+            closets = (f.closets ?? []).isEmpty ? nil : f.closets
+            cableRuns = (f.cableRuns ?? []).isEmpty ? nil : f.cableRuns
         }
     }
 
@@ -249,6 +253,8 @@ enum FloorVersioning {
         if old.ceilingHeightM != new.ceilingHeightM { out.append("Ceiling height changed") }
         if old.underlay != new.underlay { out.append(new.underlay == nil ? "Blueprint removed" : "Blueprint changed") }
         if (old.notes ?? "") != (new.notes ?? "") { out.append("Floor notes edited") }
+        describe(idDiff(old.closets ?? [], new.closets ?? []), "closet")
+        describe(idDiff(old.cableRuns ?? [], new.cableRuns ?? []), "cable run")
         return out.isEmpty ? ["No plan changes"] : out
     }
 

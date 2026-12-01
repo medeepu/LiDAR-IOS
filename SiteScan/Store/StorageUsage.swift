@@ -140,6 +140,53 @@ enum StorageUsage {
         return freed
     }
 
+    /// Photos and meshes that only versions older than the newest `keep` of their floor use.
+    /// The current plan and the newest `keep` versions of every floor keep all their files.
+    static func oldVersionMedia(projectId: String, store: ProjectStore, keep: Int) -> [String] {
+        guard keep > 0, let p = store.project(projectId) else { return [] }
+        let assets = store.assetsFolder(for: projectId)
+        let names = Set(((try? FileManager.default.contentsOfDirectory(atPath: assets.path)) ?? [])
+            .filter { let k = kind(forAsset: $0); return k == .photos || k == .meshes })
+        guard !names.isEmpty else { return [] }
+        var kept = Set<String>(), old = Set<String>()
+        for f in p.floors {
+            kept.formUnion(strings(in: f).intersection(names))
+            let versions = (f.versions ?? []).sorted { $0.number > $1.number }
+            for (i, v) in versions.enumerated() {
+                guard let snap = store.snapshot(projectId: projectId, floorId: f.id, number: v.number) else { continue }
+                let refs = strings(in: snap).intersection(names)
+                if i < keep { kept.formUnion(refs) } else { old.formUnion(refs) }
+            }
+        }
+        return old.subtracting(kept).sorted()
+    }
+
+    /// Deletes the files oldVersionMedia finds. The versions keep their plan data.
+    @discardableResult
+    static func pruneOldVersionMedia(projectId: String, store: ProjectStore, keep: Int) -> Int {
+        let assets = store.assetsFolder(for: projectId)
+        var freed = 0
+        for n in oldVersionMedia(projectId: projectId, store: store, keep: keep) {
+            let url = assets.appendingPathComponent(n)
+            freed += (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            try? FileManager.default.removeItem(at: url)
+        }
+        return freed
+    }
+
+    /// Every string value in a floor's JSON, which includes every asset file name it refers to.
+    private static func strings(in floor: Floor) -> Set<String> {
+        guard let data = try? JSONEncoder().encode(floor), let obj = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        var out = Set<String>()
+        func walk(_ o: Any) {
+            if let s = o as? String { out.insert(s); if s.contains("/") { out.insert((s as NSString).lastPathComponent) } }
+            else if let a = o as? [Any] { a.forEach(walk) }
+            else if let d = o as? [String: Any] { d.values.forEach(walk) }
+        }
+        walk(obj)
+        return out
+    }
+
     static func format(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }

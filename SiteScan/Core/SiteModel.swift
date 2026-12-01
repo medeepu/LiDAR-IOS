@@ -128,6 +128,12 @@ struct Room: Codable, Hashable, Identifiable {
     var ceilingSource: String?
     var notes: String?
     var photoFiles: [String]?
+
+    // Phase 2 (optional so older project files still load).
+    /// AreaType id. Nil derives it from `category`.
+    var areaTypeId: String?
+    /// RequirementProfile id that overrides the area type's.
+    var requirementId: String?
 }
 
 /// A point-to-point measurement taken in AR (or on the plan).
@@ -152,11 +158,12 @@ struct DimensionLine: Codable, Hashable, Identifiable {
 
 /// Lifecycle of an access point in the survey.
 enum APStatus: String, Codable, CaseIterable {
-    case existing, planned, toRemove = "to_remove"
+    case existing, planned, toInstall = "to_install", toRemove = "to_remove"
     var label: String {
         switch self {
         case .existing: return "Existing"
         case .planned: return "Planned"
+        case .toInstall: return "To install"
         case .toRemove: return "To remove"
         }
     }
@@ -211,6 +218,15 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     /// Close-up of the AP's label (serial, MAC, QR).
     var labelPhotoFile: String?
 
+    // Phase 2: catalogue model, orientation and radios (optional so older project files still load).
+    /// APModelSpec id from the AP catalogue.
+    var catalogId: String?
+    /// Direction the AP's front (or a directional antenna's beam) faces: 0° = plan +y, clockwise.
+    var azimuthDeg: Double?
+    /// Downtilt of a directional antenna, degrees below horizontal.
+    var tiltDeg: Double?
+    var radios: [APRadio]?
+
     var allPhotos: [String] {
         [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])
     }
@@ -255,6 +271,11 @@ struct Floor: Codable, Hashable, Identifiable {
     /// Saved versions of this floor, oldest first. Snapshots live in versions/<floorId>/v<n>.json.
     var versions: [ScanVersion]?
 
+    // Phase 2: wiring (optional so older project files still load).
+    var closets: [Closet]?
+    /// One run per AP on this floor, back to a closet on this or another floor.
+    var cableRuns: [CableRun]?
+
     var hasGeometry: Bool { !walls.isEmpty }
 
     func wall(_ id: String?) -> Wall? {
@@ -269,6 +290,7 @@ struct Floor: Codable, Hashable, Identifiable {
             + rooms.flatMap { $0.polygon }
             + accessPoints.map { $0.position }
             + openings.map { $0.center }
+            + (closets ?? []).map { $0.position }
     }
 }
 
@@ -294,6 +316,15 @@ struct SiteProject: Codable, Hashable, Identifiable {
     var contact: String?
     /// Data layout version; see SiteHierarchy.currentSchema.
     var schema: Int?
+
+    // Phase 2 (optional so older project files still load).
+    /// Country, bands, channels, power and coverage targets. Nil until first opened; see `rfSettings`.
+    var rf: RFSettings?
+    /// Exports made from this site, newest last.
+    var exportHistory: [ExportRecord]?
+
+    /// RF settings with the app defaults filled in.
+    var rfSettings: RFSettings { rf ?? RFSettings.defaults(country: "US") }
 
     static func new(name: String) -> SiteProject {
         let now = Date()

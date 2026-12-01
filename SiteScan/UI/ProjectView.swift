@@ -39,7 +39,13 @@ struct ProjectView: View {
                         NavigationLink(value: PairsRoute(projectId: projectId)) {
                             tileLabel("point.3.connected.trianglepath.dotted", "AP pairs", "Distances & walls between")
                         }.buttonStyle(TactileStyle())
-                        ActionTile(symbol: "shippingbox.fill", title: "Export for NMS", subtitle: "JSON, PNG, SVG, DXF",
+                        NavigationLink(value: RFRoute(projectId: projectId)) {
+                            tileLabel("antenna.radiowaves.left.and.right", "RF settings", "\(project.rfSettings.domain.name) · targets per area")
+                        }.buttonStyle(TactileStyle())
+                        NavigationLink(value: CableScheduleRoute(projectId: projectId)) {
+                            tileLabel("cable.connector", "Cable schedule", "\(project.floors.reduce(0) { $0 + ($1.cableRuns?.count ?? 0) }) runs · CSV and XLSX")
+                        }.buttonStyle(TactileStyle())
+                        ActionTile(symbol: "shippingbox.fill", title: "Export for NMS", subtitle: "OpManager, JSON, PNG, DXF",
                                    highlighted: true) { showExport = true }
                         ActionTile(symbol: "slider.horizontal.3", title: "Site details", subtitle: "Client, address, contact") {
                             showDetails = true

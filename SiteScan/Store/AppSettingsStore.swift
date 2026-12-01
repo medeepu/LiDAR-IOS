@@ -46,6 +46,7 @@ final class AppSettingsStore: ObservableObject {
         var s = AppSettings()
         s.surveyorName = name
         s.company = company
+        s.onboardingDone = true
         settings = s
     }
 

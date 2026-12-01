@@ -137,6 +137,7 @@ struct ARAnnotateView: View {
                 placement: .arTap, worldPosition: world)
             ap.model = defaults.apModel
             ap.vendor = defaults.apVendor.isEmpty ? nil : defaults.apVendor
+            APDefaults.applyCatalogue(to: &ap, rf: store.project(projectId)?.rf)
             apDraft = APDraft(ap: ap, photo: hit.snapshot)
 
         case .material:

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings tab. Phase 1 sections; RF, channels, power, requirement profiles and cabling
-/// join in Phase 2 and are listed at the bottom so the team knows where they'll live.
+/// Settings tab: app-wide defaults. Each site keeps its own RF settings, profiles and area
+/// types (Site › RF settings); the values here are what new sites start with.
 struct SettingsView: View {
     @ObservedObject private var app = AppSettingsStore.shared
     @State private var confirmReset = false
@@ -76,10 +76,22 @@ struct SettingsView: View {
                 Stepper("Plan images \(Int(app.settings.exportPxPerM)) px per metre", value: app.binding(\.exportPxPerM), in: 10...200, step: 10)
                 Toggle("Include photos", isOn: app.binding(\.exportIncludePhotos))
                 Toggle("Include raw RoomPlan files", isOn: app.binding(\.exportIncludeRawScans))
+                Picker("Default preset", selection: app.binding(\.defaultExportPresetId)) {
+                    Text("None").tag(String?.none)
+                    ForEach(app.settings.exportPresets) { p in Text(p.name).tag(Optional(p.id)) }
+                }
+                ForEach(app.settings.customExportPresets) { p in
+                    LabeledContent(p.name, value: "\(p.formats.count) formats")
+                }
+                .onDelete { idx in
+                    let removed = idx.map { app.settings.customExportPresets[$0].id }
+                    app.settings.customExportPresets.remove(atOffsets: idx)
+                    if let d = app.settings.defaultExportPresetId, removed.contains(d) { app.settings.defaultExportPresetId = nil }
+                }
             } header: {
                 Text("Export")
             } footer: {
-                Text("The Export screen starts with these choices; you can still change them per export.")
+                Text("The Export screen starts with the default preset, or with these choices when there is none. Save your own presets from the Export screen; swipe one here to delete it.")
             }
             .listRowBackground(Theme.surface)
 
@@ -88,29 +100,48 @@ struct SettingsView: View {
                     ForEach(AutoBackup.allCases) { Text($0.label).tag($0) }
                 }
                 Stepper("Keep \(app.settings.keepBackupsPerSite) backups per site", value: app.binding(\.keepBackupsPerSite), in: 1...50)
+                Stepper(app.settings.keepMediaVersions == 0 ? "Photos and meshes for every version" : "Photos and meshes for the last \(app.settings.keepMediaVersions) versions",
+                        value: app.binding(\.keepMediaVersions), in: 0...50)
                 NavigationLink(value: AppRoute.backups) { Text("Backups") }
                 NavigationLink(value: AppRoute.storage) { Text("Storage") }
             } header: {
                 Text("Storage and backup")
             } footer: {
-                Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone.")
+                Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone. Older versions always keep their plan; when a limit is set, Storage can free the photos and meshes only they use.")
             }
             .listRowBackground(Theme.surface)
 
             Section {
-                upcoming("Country and regulatory domain")
-                upcoming("Bands, channels and widths")
-                upcoming("Transmit power")
-                upcoming("Coverage and capacity requirements")
-                upcoming("Cabling limits")
+                Picker("Country for new sites", selection: app.binding(\.defaultCountry)) {
+                    ForEach(Regulatory.domains) { d in Text(d.name).tag(d.code) }
+                }
+                NavigationLink(value: LibraryRoute.catalog) {
+                    LabeledContent("AP catalogue", value: "\(APCatalogStore.shared.models.count) models · \(app.settings.favouriteModels.count) favourites")
+                }
+                NavigationLink(value: LibraryRoute.profiles) { Text("Requirement profiles") }
+                NavigationLink(value: LibraryRoute.areaTypes) { Text("Area types") }
             } header: {
-                Text("Coming in Phase 2")
+                Text("RF planning")
+            } footer: {
+                Text("A new site takes this country's channels, widths and power limits. Change bands, channels, DFS and targets per site under the site's RF settings. \(Regulatory.caveat)")
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                TextField("Cable type", text: app.binding(\.cableType))
+                Stepper("Service loop \(Int(app.settings.cableSlackM)) m", value: app.binding(\.cableSlackM), in: 0...20)
+                Stepper("Patch cords \(Int(app.settings.cablePatchAllowanceM)) m", value: app.binding(\.cablePatchAllowanceM), in: 0...10)
+                Stepper(String(format: "Tray height %.1f m", app.settings.cableTrayHeightM), value: app.binding(\.cableTrayHeightM), in: 2...12, step: 0.5)
+            } header: {
+                Text("Cabling")
+            } footer: {
+                Text("New cable runs start with these. The permanent link (route plus service loop) must stay within 90 m and the whole channel, with patch cords, within 100 m. SiteScan warns from 80 m. Tray height is used when a floor has no ceiling height.")
             }
             .listRowBackground(Theme.surface)
 
             Section {
                 LabeledContent("Version", value: app.appVersion)
-                LabeledContent("Site model format", value: "sitemodel/0.1")
+                LabeledContent("Site model format", value: SiteModelExporter.schema)
                 LabeledContent("Backup format", value: "\(BackupManifest.formatName) v\(BackupManifest.currentVersion)")
                 Button("Reset settings to defaults", role: .destructive) { confirmReset = true }
             } header: {
@@ -133,10 +164,6 @@ struct SettingsView: View {
         if let v = Double(heightText.replacingOccurrences(of: ",", with: ".")), v > 0, v < 60 {
             app.settings.apMountHeightM = DisplayUnits.toMetres(v)
         }
-    }
-
-    private func upcoming(_ title: String) -> some View {
-        Text(title).foregroundStyle(Theme.textFaint)
     }
 }
 

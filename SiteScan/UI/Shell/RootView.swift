@@ -26,6 +26,20 @@ extension View {
             .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
             .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
             .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
+            .navigationDestination(for: APModelRoute.self) { r in APModelDetailView(modelId: r.id) }
+            .navigationDestination(for: LibraryRoute.self) { r in
+                switch r {
+                case .catalog: APCatalogView()
+                case .profiles: RequirementProfilesView(projectId: nil)
+                case .areaTypes: AreaTypesView(projectId: nil)
+                }
+            }
+            .navigationDestination(for: RFRoute.self) { r in SiteRFSettingsView(projectId: r.projectId) }
+            .navigationDestination(for: ProfilesRoute.self) { r in RequirementProfilesView(projectId: r.projectId) }
+            .navigationDestination(for: AreaTypesRoute.self) { r in AreaTypesView(projectId: r.projectId) }
+            .navigationDestination(for: CompareRoute.self) { r in VersionCompareView(projectId: r.projectId, floorId: r.floorId, older: r.older, newer: r.newer) }
+            .navigationDestination(for: InfraRoute.self) { r in InfrastructureView(projectId: r.projectId, floorId: r.floorId) }
+            .navigationDestination(for: CableScheduleRoute.self) { r in CableScheduleView(projectId: r.projectId) }
             .navigationDestination(for: AppRoute.self) { r in
                 switch r {
                 case .search: SearchView()
@@ -68,6 +82,7 @@ final class AppRouter: ObservableObject {
 struct RootView: View {
     @EnvironmentObject var store: ProjectStore
     @StateObject private var router = AppRouter()
+    @ObservedObject private var app = AppSettingsStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -110,6 +125,11 @@ struct RootView: View {
         .sheet(item: Binding(get: { router.restoreURL.map { IdentifiedURL(url: $0) } },
                              set: { if $0 == nil { router.restoreURL = nil } })) { item in
             RestoreSheet(url: item.url)
+                .environmentObject(router)
+        }
+        .fullScreenCover(isPresented: Binding(get: { !app.settings.onboardingDone }, set: { if !$0 { app.settings.onboardingDone = true } })) {
+            OnboardingView()
+                .environmentObject(store)
                 .environmentObject(router)
         }
         .onChange(of: scenePhase) { _, phase in

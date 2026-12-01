@@ -237,9 +237,10 @@ struct StorageManagerView: View {
     @State private var usage: [StorageUsage.SiteUsage] = []
     @State private var confirm: CleanUp?
     @State private var message: String?
+    private var keep: Int { AppSettingsStore.shared.settings.keepMediaVersions }
 
     struct CleanUp: Identifiable {
-        enum Action { case rawScans, meshes }
+        enum Action { case rawScans, meshes, oldMedia }
         var action: Action
         var projectId: String
         var name: String
@@ -271,6 +272,11 @@ struct StorageManagerView: View {
                     if (u.byKind[.meshes] ?? 0) > 0 {
                         Button("Remove LiDAR meshes…") { confirm = CleanUp(action: .meshes, projectId: u.projectId, name: u.name) }
                     }
+                    if keep > 0 {
+                        Button("Free photos and meshes of versions before the last \(keep)…") {
+                            confirm = CleanUp(action: .oldMedia, projectId: u.projectId, name: u.name)
+                        }
+                    }
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -281,8 +287,12 @@ struct StorageManagerView: View {
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 guard let c = confirm else { return }
-                let freed = c.action == .rawScans ? StorageUsage.removeRawScans(projectId: c.projectId, store: store)
-                                                  : StorageUsage.removeMeshes(projectId: c.projectId, store: store)
+                let freed: Int
+                switch c.action {
+                case .rawScans: freed = StorageUsage.removeRawScans(projectId: c.projectId, store: store)
+                case .meshes: freed = StorageUsage.removeMeshes(projectId: c.projectId, store: store)
+                case .oldMedia: freed = StorageUsage.pruneOldVersionMedia(projectId: c.projectId, store: store, keep: keep)
+                }
                 message = "Freed \(StorageUsage.format(freed))."
                 usage = StorageUsage.usage(store: store)
                 confirm = nil
@@ -295,6 +305,7 @@ struct StorageManagerView: View {
         switch c.action {
         case .rawScans: return "Remove the raw RoomPlan files of \(c.name)? Plans, measurements and photos stay. Exports will no longer include the raw scans."
         case .meshes: return "Remove the LiDAR meshes of \(c.name)? Thickness and ceiling measurements already taken from them stay. Backups made earlier still have them."
+        case .oldMedia: return "Remove photos and meshes that only versions older than the last \(keep) of each floor of \(c.name) use? Those versions keep their plan. The current plan keeps everything."
         }
     }
 }

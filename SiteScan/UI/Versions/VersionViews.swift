@@ -70,6 +70,11 @@ struct FloorTimelineView: View {
                     Label(c, systemImage: "circle.fill").labelStyle(BulletLabelStyle())
                 }
             }
+            if let latest {
+                NavigationLink(value: CompareRoute(projectId: projectId, floorId: floorId, older: latest.number, newer: nil)) {
+                    Label("See the changes on the plan", systemImage: "square.split.2x1").font(Theme.caption).foregroundStyle(Theme.accent)
+                }
+            }
             HStack(spacing: 10) {
                 Button { showSave = true } label: { Label("Save version", systemImage: "square.and.arrow.down") }
                     .buttonStyle(PrimaryButtonStyle())
@@ -200,6 +205,20 @@ struct VersionDetailView: View {
                             Label(c, systemImage: "circle.fill").labelStyle(BulletLabelStyle())
                         }
                     }
+                    HStack(spacing: 10) {
+                        if let prev = previousNumber(floor, v) {
+                            NavigationLink(value: CompareRoute(projectId: projectId, floorId: floorId, older: prev, newer: v.number)) {
+                                compareLabel("Compare with v\(prev)")
+                            }
+                            .buttonStyle(TactileStyle())
+                        }
+                        if !isLatest || store.hasDraft(floor) {
+                            NavigationLink(value: CompareRoute(projectId: projectId, floorId: floorId, older: v.number, newer: nil)) {
+                                compareLabel("Compare with now")
+                            }
+                            .buttonStyle(TactileStyle())
+                        }
+                    }
 
                     if !isLatest || store.hasDraft(floor) {
                         Button { confirmRollback = true } label: {
@@ -237,6 +256,13 @@ struct VersionDetailView: View {
         } else {
             Text("Version not found").foregroundStyle(Theme.textDim)
         }
+    }
+
+    private func compareLabel(_ text: String) -> some View {
+        Label(text, systemImage: "square.split.2x1")
+            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity).padding(.vertical, 13)
+            .background(Capsule().fill(Theme.surfaceHigh).overlay(Capsule().strokeBorder(Theme.hairline)))
     }
 
     private func previousNumber(_ f: Floor, _ v: ScanVersion) -> Int? {

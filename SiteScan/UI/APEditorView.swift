@@ -63,6 +63,7 @@ struct APEditorView: View {
                 } footer: {
                     Text("Tap a QR code or barcode on the label to fill in MAC and serial together. The NMS matches this AP to its live device by MAC or serial.")
                 }
+                APModelSections(ap: $ap, rf: store.project(projectId)?.rfSettings ?? RFSettings())
                 Section {
                     photoRow(.mount, file: ap.mountPhotoFile, title: "Mount photo", hint: "The AP as mounted, with its surroundings")
                     photoRow(.label, file: ap.labelPhotoFile, title: "Label photo", hint: "Close-up of the serial and MAC label")
@@ -74,7 +75,6 @@ struct APEditorView: View {
                     TextField("Asset tag", text: optional(\.assetTag))
                     TextField("IP address", text: optional(\.ipAddress))
                         .keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Channels (e.g. 1 / 36 / 37)", text: optional(\.channels))
                     Picker("Status", selection: Binding(get: { ap.status ?? .existing }, set: { ap.status = $0 })) {
                         ForEach(APStatus.allCases, id: \.self) { Text($0.label).tag($0) }
                     }

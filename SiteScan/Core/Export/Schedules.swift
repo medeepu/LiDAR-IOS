@@ -37,8 +37,9 @@ enum ScheduleBuilder {
             floorsSchedule(floors, measurements),
             walls(project, floors, measurements),
             openings(project, floors, measurements),
-            rooms(floors, measurements),
+            rooms(floors, measurements, rf: project.rfSettings),
             accessPoints(floors, measurements),
+            cables(project),
             apPairs(project),
             objects(project, floors),
             dimensions(floors),
@@ -119,7 +120,7 @@ enum ScheduleBuilder {
                         rows: rows)
     }
 
-    static func rooms(_ floors: [Floor], _ m: [String: FloorMeasurements]) -> Schedule {
+    static func rooms(_ floors: [Floor], _ m: [String: FloorMeasurements], rf: RFSettings = RFSettings()) -> Schedule {
         var rows: [[Cell]] = []
         for f in floors {
             for r in f.rooms {
@@ -129,13 +130,16 @@ enum ScheduleBuilder {
                              n(x.volume.value, 1), n(x.wallArea.value, 1), n(x.windowArea.value), pct(x.glazingRatio.value),
                              .int(x.wallIds.count), .int(x.doorIds.count), .int(x.windowIds.count), .int(x.apIds.count),
                              .text(x.apIds.joined(separator: " ")), .int(x.objectIds.count), n(x.area.confidence),
-                             .text(r.notes ?? "")])
+                             .text(r.notes ?? ""), .text(RFPlanning.areaType(of: r, rf: rf)?.name ?? ""),
+                             .text(RFPlanning.requirement(for: r, rf: rf).profile.name),
+                             n(RFPlanning.requirement(for: r, rf: rf).profile.minSignalDbm, 0)])
             }
         }
         return Schedule(id: "rooms", title: "Room schedule",
                         columns: ["floor", "room_id", "name", "use", "area_m2", "perimeter_m", "length_m", "width_m",
                                   "ceiling_m", "ceiling_source", "volume_m3", "wall_area_m2", "window_area_m2", "glazing_pct",
-                                  "walls", "doors", "windows", "aps", "ap_ids", "objects", "confidence", "notes"],
+                                  "walls", "doors", "windows", "aps", "ap_ids", "objects", "confidence", "notes",
+                                  "area_type", "requirement", "min_signal_dbm"],
                         rows: rows)
     }
 
@@ -152,14 +156,40 @@ enum ScheduleBuilder {
                              x?.ceilingClearance.map { n($0.value) } ?? .empty, .text(x?.nearestWallId ?? ""),
                              x?.nearestWallDistance.map { n($0.value) } ?? .empty, .text(x?.nearestAPId ?? ""),
                              x?.nearestAPDistance.map { n($0.value) } ?? .empty, x?.wallsToNearestAP.map { .int($0) } ?? .empty,
-                             n(x?.mountHeight.confidence ?? 0), .text(a.allPhotos.joined(separator: " ")), .text(a.notes)])
+                             n(x?.mountHeight.confidence ?? 0), .text(a.allPhotos.joined(separator: " ")), .text(a.notes),
+                             .text(a.catalogId ?? ""), a.azimuthDeg.map { n($0, 0) } ?? .empty, a.tiltDeg.map { n($0, 0) } ?? .empty,
+                             .text(radioText(a))])
             }
         }
         return Schedule(id: "access_points", title: "Access point schedule",
                         columns: ["floor", "ap_id", "name", "status", "vendor", "model", "mac", "serial", "asset_tag", "ip",
                                   "channels", "x_m", "y_m", "mount_height_m", "mounting", "placement", "room",
                                   "ceiling_clearance_m", "nearest_wall", "nearest_wall_m", "nearest_ap", "nearest_ap_m",
-                                  "walls_to_nearest_ap", "height_confidence", "photos", "notes"],
+                                  "walls_to_nearest_ap", "height_confidence", "photos", "notes",
+                                  "catalog_model", "azimuth_deg", "tilt_deg", "radios"],
+                        rows: rows)
+    }
+
+    /// "5 GHz ch 36 20 MHz 17 dBm; 6 GHz ch 37 80 MHz" for an AP's enabled radios.
+    static func radioText(_ a: AccessPoint) -> String {
+        (a.radios ?? []).filter { $0.enabled }.map { r -> String in
+            var parts: [String] = [r.band.label]
+            if let c = r.channel { parts.append("ch \(c)") }
+            if let w = r.widthMHz { parts.append("\(w) MHz") }
+            if let p = r.txPowerDbm { parts.append("\(Int(p)) dBm") }
+            return parts.joined(separator: " ")
+        }.joined(separator: "; ")
+    }
+
+    static func cables(_ p: SiteProject) -> Schedule {
+        let rows: [[Cell]] = CablePlanner.schedule(p).map { r in
+            [.text(r.floor), .text(r.ap), .text(r.closet), .text(r.switchName), .text(r.port), .text(r.routing),
+             n(r.horizontalM, 1), n(r.verticalM, 1), n(r.riserM, 1), n(r.slackM, 1), n(r.permanentLinkM, 1), n(r.channelM, 1),
+             .text(r.status.rawValue)]
+        }
+        return Schedule(id: "cables", title: "Cable schedule",
+                        columns: ["floor", "ap", "closet", "switch", "port", "routing", "horizontal_m", "vertical_m", "riser_m",
+                                  "slack_m", "permanent_link_m", "channel_m", "status"],
                         rows: rows)
     }
 

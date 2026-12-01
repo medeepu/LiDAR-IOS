@@ -199,7 +199,7 @@ final class APAnalysisTests: XCTestCase {
 
         let doc = SiteModelExporter.document(project: p, mappings: [p.floors[0].id: drawing.mapping])
         let json = try JSONSerialization.jsonObject(with: SiteModelExporter.jsonData(doc)) as! [String: Any]
-        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.1")
+        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.2")
         let floors = json["floors"] as! [[String: Any]]
         let wall = (floors[0]["walls"] as! [[String: Any]])[0]
         XCTAssertEqual(wall["thickness_m"] as? Double, 0.23)

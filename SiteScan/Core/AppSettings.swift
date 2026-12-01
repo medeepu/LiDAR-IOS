@@ -114,6 +114,25 @@ struct AppSettings: Codable, Hashable {
     // Storage and backup
     var autoBackup: AutoBackup = .afterEachVersion
     var keepBackupsPerSite: Int = 5
+    /// Photos and meshes are kept for the newest N versions of each floor; older versions keep
+    /// their plan data only. 0 keeps everything.
+    var keepMediaVersions: Int = 0
+
+    // Phase 2: RF, catalogue, cabling, export presets
+    /// Country for new sites' RF settings.
+    var defaultCountry: String = "US"
+    /// Catalogue model ids the team deploys; they come first in pickers.
+    var favouriteModels: [String] = []
+    var cableSlackM: Double = 5
+    var cablePatchAllowanceM: Double = 10
+    /// Tray height when a floor has no ceiling height.
+    var cableTrayHeightM: Double = 3
+    var cableType: String = "Cat6A"
+    var customExportPresets: [ExportPreset] = []
+    var defaultExportPresetId: String? = nil
+
+    // Phase 1 gap: first-run onboarding
+    var onboardingDone: Bool = false
 
     init() {}
 
@@ -140,6 +159,25 @@ struct AppSettings: Codable, Hashable {
         exportIncludeRawScans = (try? c.decode(Bool.self, forKey: .exportIncludeRawScans)) ?? d.exportIncludeRawScans
         autoBackup = (try? c.decode(AutoBackup.self, forKey: .autoBackup)) ?? d.autoBackup
         keepBackupsPerSite = (try? c.decode(Int.self, forKey: .keepBackupsPerSite)) ?? d.keepBackupsPerSite
+        keepMediaVersions = (try? c.decode(Int.self, forKey: .keepMediaVersions)) ?? d.keepMediaVersions
+        defaultCountry = (try? c.decode(String.self, forKey: .defaultCountry)) ?? d.defaultCountry
+        favouriteModels = (try? c.decode([String].self, forKey: .favouriteModels)) ?? d.favouriteModels
+        cableSlackM = (try? c.decode(Double.self, forKey: .cableSlackM)) ?? d.cableSlackM
+        cablePatchAllowanceM = (try? c.decode(Double.self, forKey: .cablePatchAllowanceM)) ?? d.cablePatchAllowanceM
+        cableTrayHeightM = (try? c.decode(Double.self, forKey: .cableTrayHeightM)) ?? d.cableTrayHeightM
+        cableType = (try? c.decode(String.self, forKey: .cableType)) ?? d.cableType
+        customExportPresets = (try? c.decode([ExportPreset].self, forKey: .customExportPresets)) ?? d.customExportPresets
+        defaultExportPresetId = try? c.decode(String.self, forKey: .defaultExportPresetId)
+        // Settings saved before onboarding existed belong to someone who already set the app up.
+        onboardingDone = (try? c.decode(Bool.self, forKey: .onboardingDone)) ?? true
+    }
+
+    /// Built-in presets first, then the team's own.
+    var exportPresets: [ExportPreset] { ExportPreset.builtIn + customExportPresets }
+
+    /// A new cable run with the cabling defaults.
+    func cableDefaults() -> CableRun {
+        CableRun(id: "", apId: "", closetId: "", slackM: cableSlackM, patchAllowanceM: cablePatchAllowanceM, cableType: cableType)
     }
 
     private static let defaultsValue = AppSettings()

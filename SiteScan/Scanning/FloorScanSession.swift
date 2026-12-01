@@ -40,6 +40,10 @@ final class FloorScanSession: ObservableObject {
     @Published var lastSummary: String?
     /// Bumped to force a fresh RoomCaptureView for the next room.
     @Published var captureGeneration = 0
+    /// Where finished rooms are checkpointed (ScanCheckpoint). Nil for no checkpoints.
+    var checkpointFolder: URL?
+    /// Rooms brought back from an interrupted scan. They were captured in another AR session.
+    @Published private(set) var resumedRooms = 0
 
     init(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) {
         self.projectId = projectId
@@ -95,8 +99,15 @@ final class FloorScanSession: ObservableObject {
 
     static var isSupported: Bool { ScanSupport.isSupported }
 
+    /// Starts from the rooms an interrupted scan saved.
+    func preload(_ saved: [CapturedRoom]) {
+        rooms = saved
+        resumedRooms = saved.count
+    }
+
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
+        if let checkpointFolder { ScanCheckpoint.save(room, index: rooms.count, in: checkpointFolder) }
         coach.roomFinished(room)
         state = .roomDone
     }
@@ -275,7 +286,10 @@ final class FloorScanSession: ObservableObject {
                                      label: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan") {
             versionText = " Saved as \(v.title)."
         }
-        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + versionText
+        let resumedText = resumedRooms > 0 && rooms.count > resumedRooms
+            ? " \(resumedRooms) room(s) came from the interrupted scan; check that they line up with the rooms scanned after it." : ""
+        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + versionText + resumedText
+        ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         state = .finished
     }
 }

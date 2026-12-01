@@ -8,7 +8,7 @@ struct APListView: View {
     let floorId: String
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", noID = "No MAC/serial", plan = "Plan-placed", planned = "Planned", existing = "Existing"
+        case all = "All", noID = "No MAC/serial", noModel = "No model", plan = "Plan-placed", planned = "Planned", toInstall = "To install", existing = "Existing"
         var id: String { rawValue }
     }
     @State private var query = ""
@@ -23,6 +23,8 @@ struct APListView: View {
                 case .noID: if !(a.mac.isEmpty && a.serial.isEmpty) { return false }
                 case .plan: if a.placement != .planTap { return false }
                 case .planned: if a.status != .planned { return false }
+                case .toInstall: if a.status != .toInstall { return false }
+                case .noModel: if a.catalogId != nil { return false }
                 case .existing: if (a.status ?? .existing) != .existing { return false }
                 }
                 guard !query.isEmpty else { return true }
@@ -115,6 +117,7 @@ struct APDetailView: View {
                         Button { editing = ap } label: { Label("Edit access point", systemImage: "pencil") }
                             .buttonStyle(GhostButtonStyle())
                     }
+                    APRFCard(project: project, floor: floor, ap: ap)
                     if let x {
                         DetailCard(title: "Placement") {
                             MeasureRow(label: "Mount height", measure: x.mountHeight)
