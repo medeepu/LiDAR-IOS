@@ -221,11 +221,12 @@ struct BackupsView: View {
         .themedForm()
         .navigationTitle("Backups")
         .onAppear { files = BackupService.backups() }
-        .confirmationDialog("Delete this backup file?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                            titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                if let f = confirmDelete { BackupService.delete(f); files = BackupService.backups() }
-                confirmDelete = nil
+        .confirmSheet(item: $confirmDelete) { f in
+            ConfirmSpec(title: "Delete this backup?",
+                        message: "The backup file is removed from this phone. Sites already on the phone are not changed.",
+                        confirmLabel: "Delete backup") {
+                BackupService.delete(f)
+                files = BackupService.backups()
             }
         }
     }
@@ -284,9 +285,8 @@ struct StorageManagerView: View {
         .themedForm()
         .navigationTitle("Storage")
         .onAppear { usage = StorageUsage.usage(store: store) }
-        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                guard let c = confirm else { return }
+        .confirmSheet(item: $confirm) { c in
+            ConfirmSpec(title: confirmTitle(c), message: confirmMessage(c), confirmLabel: "Remove", symbol: "externaldrive.badge.minus") {
                 let freed: Int
                 switch c.action {
                 case .rawScans: freed = StorageUsage.removeRawScans(projectId: c.projectId, store: store)
@@ -295,17 +295,23 @@ struct StorageManagerView: View {
                 }
                 message = "Freed \(StorageUsage.format(freed))."
                 usage = StorageUsage.usage(store: store)
-                confirm = nil
             }
         }
     }
 
-    private var confirmTitle: String {
-        guard let c = confirm else { return "" }
+    private func confirmTitle(_ c: CleanUp) -> String {
         switch c.action {
-        case .rawScans: return "Remove the raw RoomPlan files of \(c.name)? Plans, measurements and photos stay. Exports will no longer include the raw scans."
-        case .meshes: return "Remove the LiDAR meshes of \(c.name)? Thickness and ceiling measurements already taken from them stay. Backups made earlier still have them."
-        case .oldMedia: return "Remove photos and meshes that only versions older than the last \(keep) of each floor of \(c.name) use? Those versions keep their plan. The current plan keeps everything."
+        case .rawScans: return "Remove raw RoomPlan files?"
+        case .meshes: return "Remove LiDAR meshes?"
+        case .oldMedia: return "Remove old version media?"
+        }
+    }
+
+    private func confirmMessage(_ c: CleanUp) -> String {
+        switch c.action {
+        case .rawScans: return "From \(c.name). Plans, measurements and photos stay. Exports will no longer include the raw scans."
+        case .meshes: return "From \(c.name). Thickness and ceiling measurements already taken from them stay. Backups made earlier still have them."
+        case .oldMedia: return "Photos and meshes of \(c.name) that only versions older than the last \(keep) of each floor use. Those versions keep their plan; the current plan keeps everything."
         }
     }
 }

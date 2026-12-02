@@ -271,9 +271,15 @@ struct APModelDetailView: View {
                 }
             }
             .sheet(item: $editing) { e in APModelEditorSheet(model: e, isNew: false) }
-            .confirmationDialog(catalog.isBuiltIn(m.id) ? "Put back the starter values for \(m.model)?" : "Delete \(m.model) from the catalogue?",
-                                isPresented: $confirmRevert, titleVisibility: .visible) {
-                Button(catalog.isBuiltIn(m.id) ? "Put back" : "Delete", role: .destructive) { catalog.revert(m.id) }
+            .confirmSheet(isPresented: $confirmRevert) {
+                let builtIn = catalog.isBuiltIn(m.id)
+                return ConfirmSpec(title: builtIn ? "Put back the starter values?" : "Delete \(m.model)?",
+                                   message: builtIn ? "Your edits to \(m.model) are replaced by the catalogue's starter values."
+                                                    : "The model is removed from the catalogue. APs that use it keep their vendor and model text.",
+                                   confirmLabel: builtIn ? "Put back" : "Delete model",
+                                   symbol: builtIn ? "arrow.counterclockwise" : "trash", tone: builtIn ? .caution : .destructive) {
+                    catalog.revert(m.id)
+                }
             }
         } else {
             Text("Model not found").foregroundStyle(Theme.textDim)

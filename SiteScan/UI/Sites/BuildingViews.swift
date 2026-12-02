@@ -110,23 +110,19 @@ struct BuildingView: View {
                 store.update(projectId) { p in if let i = p.floors.firstIndex(where: { $0.id == t.id }) { p.floors[i].name = name } }
             }
             .sheet(item: $duplicate) { f in DuplicateFloorSheet(projectId: projectId, floor: f).presentationDetents([.medium]) }
-            .confirmationDialog("Delete \(building.name) and its \(FloorVersioning.plural(floors.count, "floor"))? Plans, APs and history are removed.",
-                                isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete building", role: .destructive) {
+            .confirmSheet(isPresented: $confirmDelete) {
+                ConfirmSpec(title: "Delete \(building.name)?",
+                            message: "The building and everything scanned in it are removed. This can't be undone, except from a backup.",
+                            details: [("square.stack.3d.up", FloorVersioning.plural(floors.count, "floor") + " with plans and version history"),
+                                      ("wifi.router", FloorVersioning.plural(floors.reduce(0) { $0 + $1.accessPoints.count }, "access point")),
+                                      ("photo.on.rectangle", "Scans, photos and evidence")],
+                            confirmLabel: "Delete building") {
                     for f in floors { store.deleteFloor(projectId: projectId, floorId: f.id) }
                     store.update(projectId) { p in _ = SiteHierarchy.removeBuilding(buildingId, from: &p) }
-                    Haptics.warning()
                     dismiss()
                 }
             }
-            .confirmationDialog("Delete \(confirmDeleteFloor?.name ?? "floor")? Its plan, APs and version history are removed.",
-                                isPresented: Binding(get: { confirmDeleteFloor != nil }, set: { if !$0 { confirmDeleteFloor = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete floor", role: .destructive) {
-                    if let f = confirmDeleteFloor { store.deleteFloor(projectId: projectId, floorId: f.id); Haptics.warning() }
-                    confirmDeleteFloor = nil
-                }
-            }
+            .confirmSheet(item: $confirmDeleteFloor) { f in FloorDeleteSpec.make(f) { store.deleteFloor(projectId: projectId, floorId: f.id) } }
         } else {
             Text("Building not found").foregroundStyle(Theme.textDim)
         }

@@ -12,6 +12,11 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.13.1", date: "2 Dec 2026", items: [
+            "Fixed: a scan could stop with \"World tracking failure\" and a black camera, mostly on a re-scan that went on without lining up with the earlier scan. Tracking now starts afresh in that case, lining up gives up by itself after 30 seconds, and if tracking is still lost the room restarts once on its own.",
+            "New scanning mode: Home, for houses and apartments.",
+            "Deletes and resets now ask in a themed sheet that lists what will be removed. Deleting a whole site asks you to type its name.",
+        ]),
         ReleaseNote(version: "0.13.0", date: "2 Dec 2026", items: [
             "AP detection evidence: an AP found in a scan keeps a close-up of the device, every sighting with how far away it was, how tightly the sightings agree (the AP is within so many centimetres), and whether it looks ceiling, wall or desk mounted and which way it faces.",
             "Printed marker labels: every AP can have a stable ID like AP-7K3M-Q9TD with a QR code. Print a sheet of labels for a floor from the AP list. A scan that reads a label matches that AP wherever it is, and the ID goes to OpManager.",

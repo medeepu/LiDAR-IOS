@@ -121,9 +121,13 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. It first lines up with the earlier scan (or matches walls when it finishes), so APs, materials and device decisions stay in place. If it can't line up, the summary says so.",
-                                isPresented: $confirmRescan, titleVisibility: .visible) {
-                Button("Re-scan", role: .destructive) { showNewScan = true }
+            .confirmSheet(isPresented: $confirmRescan) {
+                ConfirmSpec(title: "Re-scan this floor?",
+                            message: "The new scan replaces the floor's walls, doors and objects. The current plan is kept in version history.",
+                            details: [("scope", "Lines up with the earlier scan first, or matches walls when it finishes"),
+                                      ("wifi.router", "APs, materials and device decisions stay in place"),
+                                      ("text.badge.checkmark", "If it can't line up, the summary says so")],
+                            confirmLabel: "Re-scan", symbol: "arrow.triangle.2.circlepath", tone: .caution) { showNewScan = true }
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
@@ -144,9 +148,10 @@ struct FloorView: View {
             .sheet(isPresented: $showDevices) { DevicesScreen(projectId: projectId, floorId: floorId) }
             .sheet(isPresented: $showRetention) { FloorRetentionView(projectId: projectId, floorId: floorId) }
             .sheet(item: $openDevice) { d in DeviceDetailView(projectId: projectId, floorId: floorId, deviceId: d.id) }
-            .confirmationDialog("Discard the rooms saved from the interrupted scan? The floor's current plan is not changed.",
-                                isPresented: $confirmDiscardCheckpoint, titleVisibility: .visible) {
-                Button("Discard rooms", role: .destructive) {
+            .confirmSheet(isPresented: $confirmDiscardCheckpoint) {
+                ConfirmSpec(title: "Discard the interrupted scan?",
+                            message: "The rooms saved from it are removed. The floor's current plan is not changed.",
+                            confirmLabel: "Discard rooms") {
                     ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
                     refreshCheckpoint()
                 }

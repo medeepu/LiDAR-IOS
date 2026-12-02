@@ -725,9 +725,10 @@ struct FloorRetentionView: View {
             .navigationTitle("Scan data")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Remove what isn't kept from this floor? Removed files can't be brought back, except from a backup.",
-                                isPresented: $confirm, titleVisibility: .visible) {
-                Button("Remove", role: .destructive) {
+            .confirmSheet(isPresented: $confirm) {
+                ConfirmSpec(title: "Remove what isn't kept?",
+                            message: "Detections and files you didn't keep are removed from this floor. They can't be brought back, except from a backup.",
+                            confirmLabel: "Remove") {
                     guard let floor else { return }
                     let files = RetentionPlanner.files(of: floor)
                     done = ScanReview.apply(store: store, projectId: projectId, floorId: floorId, deletable: files, retention: retention)

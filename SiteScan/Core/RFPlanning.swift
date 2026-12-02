@@ -458,6 +458,7 @@ struct AreaType: Codable, Hashable, Identifiable {
         AreaType(id: "server_room", name: "Server or comms room", profileId: "basic", m2PerPerson: nil, devicesPerPerson: nil, symbol: "server.rack", builtIn: true),
         AreaType(id: "bathroom", name: "Washroom", profileId: "none", m2PerPerson: nil, devicesPerPerson: nil, symbol: "drop", builtIn: true),
         AreaType(id: "plant", name: "Plant room, shaft or riser", profileId: "none", m2PerPerson: nil, devicesPerPerson: nil, symbol: "gearshape.2", builtIn: true),
+        AreaType(id: "home", name: "Home living space", profileId: "office_data", m2PerPerson: 15, devicesPerPerson: 4, symbol: "sofa", builtIn: true),
         AreaType(id: "outdoor", name: "Outdoor area", profileId: "basic", m2PerPerson: 10, devicesPerPerson: 1, symbol: "tree", outdoor: true, builtIn: true),
     ]
 

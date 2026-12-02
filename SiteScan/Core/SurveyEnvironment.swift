@@ -13,6 +13,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
     case dataCenter = "data_center"
     case hospital
     case campus
+    case home
 
     var id: String { rawValue }
 
@@ -23,6 +24,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .dataCenter: return "Data center"
         case .hospital: return "Hospital"
         case .campus: return "Campus"
+        case .home: return "Home"
         }
     }
 
@@ -33,6 +35,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .dataCenter: return "Metal racks, containment walls, equipment and restricted areas."
         case .hospital: return "Specialized walls, medical equipment and critical coverage zones."
         case .campus: return "Multiple buildings, repeated layouts and distributed surveyors."
+        case .home: return "Houses and apartments: bedrooms, living areas, brick or timber walls and a router or mesh points."
         }
     }
 
@@ -44,13 +47,14 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .dataCenter: return "server.rack"
         case .hospital: return "cross.case"
         case .campus: return "graduationcap"
+        case .home: return "house"
         }
     }
 
     /// Scan flows to turn on for this mode.
     var focus: Set<ScanFocus> {
         switch self {
-        case .office, .campus, .hospital: return Set(ScanFocus.allCases)
+        case .office, .campus, .hospital, .home: return Set(ScanFocus.allCases)
         case .warehouse: return [.geometry, .obstacles, .materials, .evidence]
         case .dataCenter: return [.geometry, .obstacles, .materials, .thickness, .evidence]
         }
@@ -74,6 +78,9 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .campus:
             return ["Check the building and floor before each scan.",
                     "Line up repeated floors with the floor below."]
+        case .home:
+            return ["Scan every room, bedrooms and bathrooms too: the walls between them decide the coverage.",
+                    "Pause on the router and any mesh points so they are found."]
         }
     }
 
@@ -97,6 +104,9 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
             r.requireMeasuredHeavyWalls = true
         case .campus:
             r.requireBuildingAlignment = true
+        case .home:
+            r.minRoomCoverage = 0.6
+            r.defaultAreaType = "home"
         }
         return r
     }

@@ -37,6 +37,10 @@ final class FloorScanSession: ObservableObject {
     @Published var alignMessage: String?
 
     @Published var state: State = .ready
+    /// A short note for the scan screen ("Tracking was lost, so the room restarted").
+    @Published var scanNotice: String?
+    /// Automatic restarts after RoomPlan lost tracking, since the last room was captured.
+    private var trackingRetries = 0
     @Published private(set) var rooms: [CapturedRoom] = []
     @Published var lastSummary: String?
     /// Bumped to force a fresh RoomCaptureView for the next room.
@@ -156,6 +160,8 @@ final class FloorScanSession: ObservableObject {
 
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
+        trackingRetries = 0
+        scanNotice = nil
         if let checkpointFolder { ScanCheckpoint.save(room, index: rooms.count, in: checkpointFolder) }
         coach.roomFinished(room)
         state = .roomDone
@@ -202,7 +208,14 @@ final class FloorScanSession: ObservableObject {
         case .floorMap:
             inFloorFrame = ok
         }
-        if ok { Haptics.success() }
+        if ok {
+            Haptics.success()
+            scanNotice = nil
+        } else {
+            scanNotice = relocalizeTarget == .floorMap
+                ? "Scanning without lining up first. The new scan is matched to the floor's walls when it finishes."
+                : "Scanning without lining up first. New rooms get their own coordinates."
+        }
     }
 
     /// Saves everything needed to continue later and stops the camera and LiDAR.
@@ -282,7 +295,38 @@ final class FloorScanSession: ObservableObject {
     }
 
     func roomFailed(_ error: Error) {
-        state = .failed(error.localizedDescription)
+        // RoomPlan stops for good when ARKit loses tracking (a black camera, then "World tracking
+        // failure"). Recover once on our own; after that, say what helps and offer to try again.
+        if Self.isTrackingFailure(error), trackingRetries < 1 {
+            trackingRetries += 1
+            retryRoom()
+            scanNotice = "Tracking was lost, so this room restarted. Keep the camera on lit, textured surfaces and move slowly."
+            return
+        }
+        state = .failed(Self.isTrackingFailure(error)
+            ? "The camera lost track of where it is. This happens in dim light, on blank walls or with fast movement. Try this room again; the rooms already captured are kept."
+            : error.localizedDescription)
+    }
+
+    static func isTrackingFailure(_ error: Error) -> Bool {
+        if let e = error as? RoomCaptureSession.CaptureError, case .worldTrackingFailure = e { return true }
+        return error.localizedDescription.localizedCaseInsensitiveContains("tracking")
+    }
+
+    /// Starts the current room again after a failure. Before any room of this session, tracking
+    /// restarts from scratch (there is nothing to stay lined up with). After one, the AR session
+    /// keeps running so the next attempt stays in the same coordinates as the captured rooms.
+    func retryRoom() {
+        let noRoomsYet = rooms.count == resumedRooms
+        if noRoomsYet {
+            RoomCaptureViewController.restartTracking(arSession)
+            // A fresh start loses any lining up done before the first room.
+            relocalizeMap = nil
+            relocalizing = false
+            if inFloorFrame { inFloorFrame = false }
+            if fromEarlierSession { relocalized = false }
+        }
+        scanNextRoom()
     }
 
     func scanNextRoom() {

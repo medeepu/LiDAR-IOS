@@ -114,12 +114,15 @@ struct ProjectListView: View {
                 Button("Cancel", role: .cancel) { newName = "" }
             }
             .renameAlert($renaming, text: $renameText) { t, name in store.update(t.id) { $0.name = name } }
-            .confirmationDialog("Delete \(confirmDelete?.name ?? "site")? This removes its scans and photos.",
-                                isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    if let p = confirmDelete { store.delete(p.id); Haptics.warning() }
-                    confirmDelete = nil
+            .confirmSheet(item: $confirmDelete) { p in
+                ConfirmSpec(title: "Delete \(p.name)?",
+                            message: "The whole site is removed from this phone. This can't be undone, except from a backup.",
+                            details: [("building.2", FloorVersioning.plural(max(1, p.buildings?.count ?? 0), "building")),
+                                      ("square.stack.3d.up", FloorVersioning.plural(p.floors.count, "floor") + " with plans and version history"),
+                                      ("wifi.router", FloorVersioning.plural(p.floors.reduce(0) { $0 + $1.accessPoints.count }, "access point")),
+                                      ("photo.on.rectangle", "Scans, photos and evidence")],
+                            confirmLabel: "Delete site", typeToConfirm: p.name.count <= 40 ? p.name : nil) {
+                    store.delete(p.id)
                 }
             }
         }

@@ -46,7 +46,7 @@ Scan completeness (was the space captured?) and RF readiness (can the RF model t
 
 | Key | What it is |
 |---|---|
-| `floors[].survey_environment` | Scanning mode: `office`, `warehouse`, `data_center`, `hospital`, `campus`. It sets the readiness rules. |
+| `floors[].survey_environment` | Scanning mode: `office`, `warehouse`, `data_center`, `hospital`, `campus`, `home`. It sets the readiness rules. |
 | `floors[].readiness` | `score` (0-100), `state` (`ready` at 85 and above, `verify`, `incomplete` below 70), `completeness` (0-100), `environment`, `categories` (`id`, `score`, `weight`, `applies`, `note`) and `actions` (`id`, `title`, `detail`, `severity`, `category`, `target`, `ids`, `room`). `target` is `walls`, `openings`, `obstacles`, `room`, `access_points`, `slab`, `alignment` or `rescan`, and `ids` names the objects. |
 | `rooms[].readiness`, `rooms[].readiness_issues` | The room's state and short reasons ("Material unknown", "Ceiling not scanned"). |
 

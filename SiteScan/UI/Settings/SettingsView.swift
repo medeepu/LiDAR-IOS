@@ -454,8 +454,9 @@ struct SettingsPageView: View {
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { heightText = String(format: "%.2f", DisplayUnits.fromMetres(app.settings.apMountHeightM)) }
-        .confirmationDialog("Reset every setting except your name and company?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Reset", role: .destructive) {
+        .confirmSheet(isPresented: $confirmReset) {
+            ConfirmSpec(title: "Reset all settings?", message: "Every setting goes back to its default, except your name and company. Sites are not changed.",
+                        confirmLabel: "Reset settings", symbol: "arrow.counterclockwise", tone: .caution) {
                 app.resetToDefaults()
                 heightText = String(format: "%.2f", DisplayUnits.fromMetres(app.settings.apMountHeightM))
             }

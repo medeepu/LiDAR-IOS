@@ -143,7 +143,7 @@ struct FloorReadinessView: View {
     }
 }
 
-/// The five scanning modes as a list, like the scan setup.
+/// The scanning modes as a list, like the scan setup.
 struct EnvironmentPicker: View {
     let selection: SurveyEnvironment
     let onSelect: (SurveyEnvironment) -> Void
