@@ -25,3 +25,34 @@ A floor keeps the same plan coordinates across re-scans. A re-scan first lines u
 when it can't, the app fits the new walls onto the old plan. If neither works, the new scan replaces the plan in its
 own coordinates and nothing (materials, thickness, device decisions) is carried over by position. The scan summary
 in the app says which of these happened. AP positions placed before such a re-scan should be checked on the plan.
+
+## Provenance and uncertainty
+
+Each value that drives the RF model says where it came from. `basis` is one of `measured` (LiDAR), `entered`
+(typed by the surveyor), `confirmed` (picked or confirmed by the surveyor), `estimated` (suggested by the app, not
+confirmed) or `assumed` (not known; a default was used). Ranges are `[low, high]`.
+
+| Key | What it is |
+|---|---|
+| `walls[].uncertainty` | `thickness_basis`, `thickness_source`, `thickness_range_m`, `material_basis`, `material_source`, and `attenuation_range_db` per band (`"2.4"`, `"5"`, `"6"`): the loss over the thickness range and the materials the wall could be. A confirmed, measured wall has a narrow range; an unknown one spans the library's common wall materials. |
+| `rooms[].ceiling` | `height_m`, `basis`, `source`, `range_m`. A ceiling taken from the floor's wall height is `estimated`. |
+| `access_points[].uncertainty` | `position_basis`, `position_source`, `position_radius_m` (the AP is within this distance of `position_m`), `height_basis`, `height_source`, `height_range_m`. |
+
+The ranges are engineering estimates, not a calibrated error model.
+
+## Readiness
+
+Scan completeness (was the space captured?) and RF readiness (can the RF model trust it?) are reported separately.
+
+| Key | What it is |
+|---|---|
+| `floors[].survey_environment` | Scanning mode: `office`, `warehouse`, `data_center`, `hospital`, `campus`. It sets the readiness rules. |
+| `floors[].readiness` | `score` (0-100), `state` (`ready` at 85 and above, `verify`, `incomplete` below 70), `completeness` (0-100), `environment`, `categories` (`id`, `score`, `weight`, `applies`, `note`) and `actions` (`id`, `title`, `detail`, `severity`, `category`, `target`, `ids`, `room`). `target` is `walls`, `openings`, `obstacles`, `room`, `access_points`, `slab`, `alignment` or `rescan`, and `ids` names the objects. |
+| `rooms[].readiness`, `rooms[].readiness_issues` | The room's state and short reasons ("Material unknown", "Ceiling not scanned"). |
+
+## RF calibration measurements
+
+`floors[].rf_measurements` holds RF readings taken with another tool and imported, so an NMS can calibrate its
+propagation model against them. SiteScan does not measure RF itself (iOS has no API for it). Each entry has `id`,
+`position_m`, `height_m`, `band`, `channel`, `bssid`, `access_point` (plan AP id, when known), `rssi_dbm`,
+`snr_db`, `noise_dbm`, `tool` and `measured_at`. The key is left out when there are none.

@@ -256,6 +256,11 @@ struct FloorView: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Inventory and analysis")
             VStack(spacing: 0) {
+                NavigationLink(value: ReadinessRoute(projectId: projectId, floorId: floorId)) {
+                    ReadinessSummaryRow(readiness: SurveyReadiness.evaluate(floor: floor, project: project,
+                                                                            requireMountPhoto: AppSettingsStore.shared.settings.requireMountPhoto))
+                }
+                Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.measurements)) {
                     InventoryRow(symbol: "ruler", title: "Measurements",
                                  value: DisplayUnits.area(s.grossArea.value))

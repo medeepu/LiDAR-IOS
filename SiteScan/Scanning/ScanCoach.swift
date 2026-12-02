@@ -430,6 +430,8 @@ final class ScanCoach: ObservableObject {
         if setup.focus.contains(.obstacles), !live.objectShapes.isEmpty {
             list.append("Walk around large objects so their real outline is captured, not just a box.")
         }
+        // What this kind of space needs (Warehouse: roof deck and rack aisles; Hospital: shielded walls…).
+        list += setup.environment?.prompts ?? []
         guard !list.isEmpty else { return nil }
         // A new tip every 6 seconds.
         return list[(Int(elapsed) / 6) % list.count]

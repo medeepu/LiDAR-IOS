@@ -104,6 +104,9 @@ struct RoomDetailView: View {
                             MeasureRow(label: "Length", measure: x.length)
                             MeasureRow(label: "Width", measure: x.width, showSource: false)
                             MeasureRow(label: "Ceiling height", measure: x.ceilingHeight)
+                            let ceil = Uncertainty.ceiling(room, floor: floor).provenance
+                            Text("Ceiling: \(ceil.basis.label.lowercased()) · \(ceil.source)")
+                                .font(.system(size: 11)).foregroundStyle(ceil.basis.isFirm ? Theme.textFaint : Theme.warn)
                             MeasureRow(label: "Volume", measure: x.volume)
                             MeasureRow(label: "Wall area", measure: x.wallArea)
                             MeasureRow(label: "Window area", measure: x.windowArea, showSource: false)

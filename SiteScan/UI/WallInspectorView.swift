@@ -26,6 +26,25 @@ struct WallInspectorView: View {
                         LabeledContent("Scan confidence", value: wall.detectionConfidence)
                     }
 
+                    Section {
+                        let th = Uncertainty.thickness(wall)
+                        let mat = Uncertainty.material(wall)
+                        let loss = Uncertainty.attenuation(wall, library: library)
+                        let nominal = library.material(wall.materialId).attenuation(thicknessM: wall.thicknessM)
+                        LabeledContent("Thickness", value: wall.thicknessM.cm)
+                        LabeledContent("Thickness source", value: "\(th.basis.label) · \(th.source)")
+                        LabeledContent("Material", value: library.material(wall.materialId).name)
+                        LabeledContent("Material source", value: "\(mat.basis.label) · \(mat.source)")
+                        ForEach(WiFiBand.allCases) { b in
+                            LossRangeBar(band: b, nominal: nominal[b], range: loss.range(b),
+                                         maxDb: max(30, WiFiBand.allCases.map { loss.high[$0] }.max() ?? 30))
+                        }
+                    } header: {
+                        Text("Where the numbers come from")
+                    } footer: {
+                        Text("Predicted loss per pass. The shaded span is the range given what is measured and what is assumed; estimates, not measured RF losses.")
+                    }
+
                     if !wall.materialGuesses.isEmpty {
                         Section {
                             ForEach(wall.materialGuesses, id: \.materialId) { g in

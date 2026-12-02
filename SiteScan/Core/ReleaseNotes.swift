@@ -12,6 +12,13 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.12.0", date: "2 Dec 2026", items: [
+            "RF readiness for each floor: a map with every room marked ready, needs verification or incomplete, and the required actions, each opening the wall, room or AP to fix. Scan completeness and RF readiness are scored separately.",
+            "Every wall thickness, material, ceiling and AP height now shows where it came from (measured, entered, confirmed, estimated or assumed) and how far off it may be. The wall inspector shows the predicted loss per band with its range.",
+            "Export checks readiness first. Below 70% it warns and still lets you export; the file marks every assumed value.",
+            "Scanning modes: Office, Warehouse, Data center, Hospital and Campus. Each changes what the scan asks for and what the floor needs to be RF ready.",
+            "sitemodel 0.3 adds uncertainty ranges, readiness, the scanning mode and a place for RF measurements imported from other tools.",
+        ]),
         ReleaseNote(version: "0.11.0", date: "2 Dec 2026", items: [
             "Re-scans keep the floor's coordinates. Each floor saves ARKit's map of the space when a scan finishes, and a re-scan lines up with it first. If it can't, the new walls are matched onto the old plan when the scan finishes. Materials, measured thickness and device decisions carry over only when the two scans line up, and the scan summary says which happened.",
             "AR marking works after the app restarts: it lines up with the floor's saved map instead of needing a fresh scan.",

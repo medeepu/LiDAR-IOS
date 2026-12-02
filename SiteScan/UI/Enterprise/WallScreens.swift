@@ -321,11 +321,7 @@ struct WallDetailView: View {
                             ValueRow(label: "Base above floor", value: wall.baseM.metres)
                             ValueRow(label: "Scan confidence", value: wall.detectionConfidence.capitalized)
                         }
-                        DetailCard(title: "RF loss per pass") {
-                            BandBars(values: x.lossDb)
-                            Text("\(mat.name) at \(wall.thicknessM.cm). Planning values; edit in the material library.")
-                                .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
-                        }
+                        WallProvenanceCard(wall: wall, library: project.materials)
                     }
                     DetailCard(title: "Material and thickness") {
                         ValueRow(label: "Material", value: mat.name)

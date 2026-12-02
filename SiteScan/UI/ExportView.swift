@@ -13,12 +13,16 @@ struct ExportView: View {
     @State private var savingPreset = false
     @State private var presetName = ""
     @ObservedObject private var app = AppSettingsStore.shared
+    /// RF readiness per floor, computed off the main thread when the site changes.
+    @State private var readiness: [String: FloorReadiness] = [:]
+    @State private var showReadinessGate = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let project = store.project(projectId) {
+                        readinessCard(project)
                         checks(project)
                         presetsCard
                         scopeCard(project)
@@ -36,6 +40,14 @@ struct ExportView: View {
                 .padding(.bottom, 40)
             }
             .themedBackground()
+            .enterpriseDestinations()
+            .task(id: store.project(projectId)?.updatedAt) { await refreshReadiness() }
+            .confirmationDialog(lowReadinessTitle, isPresented: $showReadinessGate, titleVisibility: .visible) {
+                Button("Export anyway") { if let p = store.project(projectId) { runExport(p) } }
+                Button("Review first", role: .cancel) {}
+            } message: {
+                Text("Their RF predictions rest on assumed materials, thickness or heights. The export marks every assumed value and lists the open actions, so OpManager can show them.")
+            }
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -306,22 +318,74 @@ struct ExportView: View {
         .softSurface()
     }
 
+    // MARK: RF readiness check
+
+    private func floorsInScope(_ p: SiteProject) -> [Floor] {
+        p.floors.filter { $0.hasGeometry && (options.scope.floorIds.isEmpty || options.scope.floorIds.contains($0.id)) }
+            .sorted { $0.level < $1.level }
+    }
+
+    private func lowFloors(_ p: SiteProject) -> [Floor] {
+        floorsInScope(p).filter { (readiness[$0.id]?.score ?? 100) < SurveyReadiness.exportWarnBelow }
+    }
+
+    private var lowReadinessTitle: String {
+        guard let p = store.project(projectId) else { return "" }
+        let n = lowFloors(p).count
+        return "\(n) floor\(n == 1 ? " is" : "s are") below \(SurveyReadiness.exportWarnBelow)% RF readiness"
+    }
+
+    private func refreshReadiness() async {
+        guard let p = store.project(projectId) else { return }
+        let mount = app.settings.requireMountPhoto
+        readiness = await Task.detached(priority: .userInitiated) {
+            var out: [String: FloorReadiness] = [:]
+            for f in p.floors where f.hasGeometry { out[f.id] = SurveyReadiness.evaluate(floor: f, project: p, requireMountPhoto: mount) }
+            return out
+        }.value
+    }
+
+    private func readinessCard(_ p: SiteProject) -> some View {
+        let floors = floorsInScope(p)
+        let low = lowFloors(p).count
+        return VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("RF readiness check", color: Theme.accent)
+            if floors.isEmpty {
+                Text("No scanned floors in this export.").font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            ForEach(floors) { f in
+                NavigationLink(value: ReadinessRoute(projectId: projectId, floorId: f.id)) {
+                    HStack(spacing: 10) {
+                        Text(f.name.isEmpty ? "Level \(f.level)" : f.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Spacer()
+                        if let r = readiness[f.id] {
+                            Text("\(r.score)%").font(Theme.mono).foregroundStyle(r.state.color)
+                            Chip(text: r.state.floorBadge, color: r.state.color)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileStyle(scale: 0.98))
+            }
+            Text(low > 0
+                 ? "\(low) floor(s) below \(SurveyReadiness.exportWarnBelow)%. You can still export; assumed values are marked in the file."
+                 : "Scan completeness and RF readiness are scored separately. Tap a floor to see what is assumed.")
+                .font(Theme.caption).foregroundStyle(low > 0 ? Theme.warn : Theme.textDim)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softSurface()
+        .padding(.top, 8)
+    }
+
     private func buildButton(_ project: SiteProject) -> some View {
         Button {
-            working = true
-            error = nil
-            // Let the button redraw before the (synchronous) export runs.
-            DispatchQueue.main.async {
-                do {
-                    let r = try ExportBundle.make(project: project, store: store, options: options)
-                    result = r
-                    record(r, project: project)
-                    Haptics.success()
-                } catch let e {
-                    error = e.localizedDescription
-                    Haptics.warning()
-                }
-                working = false
+            if !lowFloors(project).isEmpty {
+                showReadinessGate = true
+            } else {
+                runExport(project)
             }
         } label: {
             HStack {
@@ -332,6 +396,24 @@ struct ExportView: View {
         .buttonStyle(PrimaryButtonStyle())
         .disabled(working || options.formats.isEmpty)
         .opacity(options.formats.isEmpty ? 0.4 : 1)
+    }
+
+    private func runExport(_ project: SiteProject) {
+        working = true
+        error = nil
+        // Let the button redraw before the (synchronous) export runs.
+        DispatchQueue.main.async {
+            do {
+                let r = try ExportBundle.make(project: project, store: store, options: options)
+                result = r
+                record(r, project: project)
+                Haptics.success()
+            } catch let e {
+                error = e.localizedDescription
+                Haptics.warning()
+            }
+            working = false
+        }
     }
 
     /// Adds the export to the site's history.

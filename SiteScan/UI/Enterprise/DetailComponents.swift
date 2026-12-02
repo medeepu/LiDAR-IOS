@@ -35,6 +35,8 @@ extension View {
             .navigationDestination(for: RoomRoute.self) { r in RoomDetailView(projectId: r.projectId, floorId: r.floorId, roomId: r.roomId) }
             .navigationDestination(for: OpeningRoute.self) { r in OpeningDetailView(projectId: r.projectId, floorId: r.floorId, openingId: r.openingId) }
             .navigationDestination(for: APRoute.self) { r in APDetailView(projectId: r.projectId, floorId: r.floorId, apId: r.apId) }
+            .navigationDestination(for: ReadinessRoute.self) { r in FloorReadinessView(projectId: r.projectId, floorId: r.floorId) }
+            .navigationDestination(for: ReadinessTargetsRoute.self) { r in ReadinessTargetsView(route: r) }
     }
 }
 
