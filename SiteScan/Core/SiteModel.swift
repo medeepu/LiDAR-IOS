@@ -319,12 +319,13 @@ struct Floor: Codable, Hashable, Identifiable {
 
     /// All plan points, for fitting drawings.
     var allPoints: [Vec2] {
-        walls.flatMap { [$0.start, $0.end] }
-            + obstacles.flatMap { $0.polygon }
-            + rooms.flatMap { $0.polygon }
-            + accessPoints.map { $0.position }
-            + openings.map { $0.center }
-            + (closets ?? []).map { $0.position }
+        var out: [Vec2] = walls.flatMap { [$0.start, $0.end] }
+        out += obstacles.flatMap { $0.polygon }
+        out += rooms.flatMap { $0.polygon }
+        out += accessPoints.map { $0.position }
+        out += openings.map { $0.center }
+        out += (closets ?? []).map { $0.position }
+        return out
     }
 }
 

@@ -519,17 +519,12 @@ struct DeviceFusion {
     @discardableResult
     mutating func add(_ o: DeviceObservation) -> (index: Int, isNew: Bool)? {
         let radius = (o.source == .labelText || o.source == .barcode) ? textRadiusM : mergeRadiusM
-        let near = tracks.indices
-            .map { ($0, Self.distance(tracks[$0].world, o.world)) }
-            .filter { $0.1 <= radius }
-            .filter { pair in
-                // Different categories at the same spot stay separate, unless one is still unidentified.
-                guard let c = o.category else { return true }
-                let t = tracks[pair.0].category
-                return t == c || t == .ceilingDevice || t == .other || c == .ceilingDevice || c == .other
-                    || tracks[pair.0].scores[c] != nil
-            }
-            .min { $0.1 < $1.1 }
+        var near: (Int, Double)?
+        for i in tracks.indices {
+            let d = Self.distance(tracks[i].world, o.world)
+            guard d <= radius, Self.compatible(tracks[i], o.category) else { continue }
+            if near == nil || d < near!.1 { near = (i, d) }
+        }
 
         if let hit = near {
             Self.update(&tracks[hit.0], with: o)
@@ -548,6 +543,15 @@ struct DeviceFusion {
         }
         tracks.append(t)
         return (tracks.count - 1, true)
+    }
+
+    /// Different categories at the same spot stay separate, unless one is still unidentified.
+    private static func compatible(_ t: Track, _ c: DeviceCategory?) -> Bool {
+        guard let c else { return true }
+        let tc = t.category
+        if tc == c || tc == .ceilingDevice || tc == .other { return true }
+        if c == .ceilingDevice || c == .other { return true }
+        return t.scores[c] != nil
     }
 
     mutating func markPhotoTaken(_ index: Int) {

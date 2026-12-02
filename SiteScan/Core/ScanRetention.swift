@@ -195,16 +195,20 @@ enum RetentionPlanner {
         if !r.keep.contains(.coverage) { f.coverage = nil }
 
         // Never delete a file something kept still points at.
-        let stillUsed = Set(f.scanFiles + (f.evidence ?? []).compactMap { $0.file }
-                            + f.walls.flatMap { $0.photoFiles ?? [] } + f.obstacles.flatMap { $0.photoFiles ?? [] }
-                            + (f.devices ?? []).compactMap { $0.photoFile } + f.accessPoints.flatMap { $0.allPhotos })
+        var stillUsed = files(of: f)
+        stillUsed.formUnion(f.accessPoints.flatMap { $0.allPhotos })
         res.filesToDelete = drop.subtracting(stillUsed).sorted()
         return res
     }
 
     /// Every asset file the floor refers to (to offer trimming an older scan from the floor page).
     static func files(of f: Floor) -> Set<String> {
-        Set(f.scanFiles + (f.evidence ?? []).compactMap { $0.file } + f.walls.flatMap { $0.photoFiles ?? [] }
-            + f.obstacles.flatMap { $0.photoFiles ?? [] } + (f.devices ?? []).compactMap { $0.photoFile })
+        // Built in steps: one long `+` chain is slow to type-check.
+        var out = Set(f.scanFiles)
+        out.formUnion((f.evidence ?? []).compactMap { $0.file })
+        out.formUnion(f.walls.flatMap { $0.photoFiles ?? [] })
+        out.formUnion(f.obstacles.flatMap { $0.photoFiles ?? [] })
+        out.formUnion((f.devices ?? []).compactMap { $0.photoFile })
+        return out
     }
 }
