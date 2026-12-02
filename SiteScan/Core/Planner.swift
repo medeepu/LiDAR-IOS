@@ -190,7 +190,7 @@ enum Propagation {
     /// Received signal at a point on `target`'s floor from `source`.
     static func signal(from s: RadioSource, band: WiFiBand, to point: Vec2, on target: FloorRF, exponent: Double,
                        settings: PropagationSettings, sourceFloor: FloorRF?) -> Double {
-        let pw = point + target.offset                      // building frame
+        let pw = target.floor.toBuilding(point)              // building frame
         let d2 = s.position.distance(to: pw)
         let zClient = target.floor.elevationM + settings.clientHeightM
         let dz = s.z - zClient
@@ -201,7 +201,7 @@ enum Propagation {
         let gain = s.pattern.gain(azimuthDeg: bearing - s.azimuthDeg, elevationDeg: elev)
         var loss = pathLoss(distanceM: d3, band: band, exponent: exponent)
         if s.floorId == target.floor.id {
-            loss += target.obstruction(from: s.position - target.offset, to: point, band: band)
+            loss += target.obstruction(from: target.floor.fromBuilding(s.position), to: point, band: band)
         } else {
             // Through the slabs between the two floors (each floor's own slab sits under it).
             let lower = min(s.level, target.floor.level), upper = max(s.level, target.floor.level)
@@ -232,6 +232,13 @@ struct RoomCoverage: Codable, Hashable, Identifiable {
     var medianDbm: Double
     /// What most often fails: "signal", "second AP" or "SNR".
     var mainShortfall: String?
+    /// Capacity (when the room's area type gives people per m² and the profile a devices-per-AP limit).
+    var devices: Double? = nil
+    /// APs that are the strongest somewhere in the room.
+    var servingAPs: Int? = nil
+    /// APs the room needs for its devices.
+    var apsForCapacity: Int? = nil
+    var capacityOK: Bool { (apsForCapacity ?? 0) <= (servingAPs ?? 0) || apsForCapacity == nil }
 }
 
 struct WeakSpot: Codable, Hashable {
@@ -254,6 +261,9 @@ struct CoverageResult: Codable, Hashable {
         return p == 0 ? 1 : Double(rooms.reduce(0) { $0 + $1.passing }) / Double(p)
     }
     var areaPerAPM2: Double { apCount == 0 ? 0 : areaM2 / Double(apCount) }
+    /// Devices on the busiest AP (each test point's devices go to its strongest AP). Nil: no capacity data.
+    var busiestAPDevices: Double? = nil
+    var capacityShortRooms: Int { rooms.filter { !$0.capacityOK }.count }
 }
 
 /// Builds the planner's view of a site: floors with their losses, radios and test points.
@@ -301,8 +311,7 @@ struct CoverageModel {
         let eirpCap = rf.allowedTxDbm(band, gainDbi: pattern.peakGainDbi, widthMHz: radio?.widthMHz)
         let tx = min(radio?.txPowerDbm ?? min(plan.maxTxDbm, modelMax > 0 ? modelMax : plan.maxTxDbm),
                      max(eirpCap, plan.minTxDbm))
-        let offset = floor.alignOffset ?? .zero
-        return RadioSource(apId: ap.id, floorId: floor.id, level: floor.level, position: ap.position + offset,
+        return RadioSource(apId: ap.id, floorId: floor.id, level: floor.level, position: floor.toBuilding(ap.position),
                            z: floor.elevationM + ap.mountHeightM, txDbm: tx, pattern: pattern,
                            azimuthDeg: ap.azimuthDeg ?? 0, tiltDeg: ap.tiltDeg ?? 0)
     }
@@ -437,6 +446,16 @@ enum CoverageEvaluator {
             }
         }
         if perBand.isEmpty { for i in points.indices { pointMargin[i] = -100; pointWhy[i] = "signal"; pointBest[i] = -200 } }
+        // Capacity: each point's share of its room's devices goes to the strongest AP there (5 GHz when planned).
+        let capBand = perBand.keys.contains(.ghz5) ? WiFiBand.ghz5 : perBand.keys.sorted { $0.centreMHz < $1.centreMHz }.first
+        let capRows = capBand.flatMap { perBand[$0] } ?? []
+        var server = [Int](repeating: -1, count: points.count)
+        for i in points.indices {
+            var best = -100.0
+            for (r, row) in capRows.enumerated() where i < row.count && row[i] > best { best = row[i]; server[i] = r }
+        }
+        var load = [Double](repeating: 0, count: capRows.count)
+        var anyCapacity = false
         var rooms: [RoomCoverage] = []
         let groups = Dictionary(grouping: points.indices, by: { points[$0].roomId })
         for (roomId, idx) in groups {
@@ -450,16 +469,30 @@ enum CoverageEvaluator {
             let failing = idx.filter { pointMargin[$0] < 0 }.map { pointWhy[$0] }
             let main = Dictionary(grouping: failing, by: { $0 }).max { $0.value.count < $1.value.count }?.key
             let profile = room.map { RFPlanning.requirement(for: $0, rf: rf).profile } ?? (rf.profile(rf.defaultProfileId) ?? RequirementProfile.builtIn[1])
+            var devices: Double?
+            if let room, let a = RFPlanning.areaType(of: room, rf: rf), let m2 = a.m2PerPerson, m2 > 0 {
+                let people = abs(polygonArea(room.polygon)) / m2
+                devices = people * (a.devicesPerPerson ?? 1)
+            }
+            let serving = Set(idx.compactMap { server[$0] >= 0 ? server[$0] : nil })
+            var needed: Int?
+            if let d = devices {
+                anyCapacity = true
+                for k in idx where server[k] >= 0 { load[server[k]] += d / Double(idx.count) }
+                if let per = profile.maxDevicesPerAP, per > 0 { needed = max(1, Int((d / Double(per)).rounded(.up))) }
+            }
             rooms.append(RoomCoverage(roomId: roomId, roomName: room?.name ?? "Whole floor", profileId: profile.id,
                                       targetDbm: profile.minSignalDbm, points: idx.count, passing: passing,
                                       pass: share >= settings.passShare, weakest: weakest,
                                       medianDbm: sorted.isEmpty ? -200 : sorted[sorted.count / 2].rounded(toPlaces: 1),
-                                      mainShortfall: main))
+                                      mainShortfall: main, devices: devices.map { $0.rounded() },
+                                      servingAPs: serving.count, apsForCapacity: needed))
         }
         rooms.sort { ($0.pass ? 1 : 0, $0.share) < ($1.pass ? 1 : 0, $1.share) }
         let area = floor.rooms.isEmpty ? abs(polygonArea(FloorOutlineBuilder.build(floor: floor).polygon))
                                        : floor.rooms.reduce(0) { $0 + abs(polygonArea($1.polygon)) }
-        return CoverageResult(rooms: rooms, bands: perBand.keys.map { $0.rawValue }.sorted(), apCount: apCount, areaM2: area.rounded(toPlaces: 1))
+        return CoverageResult(rooms: rooms, bands: perBand.keys.map { $0.rawValue }.sorted(), apCount: apCount, areaM2: area.rounded(toPlaces: 1),
+                              busiestAPDevices: anyCapacity ? (load.max() ?? 0).rounded() : nil)
     }
 }
 
@@ -474,6 +507,9 @@ struct PlannerSettings: Codable, Hashable {
     var maxAPs: Int = 40
     /// Keep the floor's existing and planned APs and add to them; otherwise plan from scratch (existing APs still count).
     var keepPlannedAPs: Bool = true
+    /// Add APs where a room has more devices than its APs can serve (area type and profile limits).
+    var capacity: Bool? = nil
+    var plansCapacity: Bool { capacity ?? true }
     /// Spots within cable reach (90 m) of a closet only.
     var cableAware: Bool = false
     /// Avoid putting an AP right above or below one on the next floor.
@@ -591,9 +627,8 @@ enum AutoPlanner {
         }
         var stackPenalty = [Double](repeating: 1, count: cands.count)
         if settings.avoidStacking {
-            let others = model.neighbours(of: floor).flatMap { f in f.accessPoints.map { $0.position + (f.alignOffset ?? .zero) } }
-            let off = floor.alignOffset ?? .zero
-            for (i, c) in cands.enumerated() where others.contains(where: { $0.distance(to: c + off) < 2.5 }) { stackPenalty[i] = 0.6 }
+            let others = model.neighbours(of: floor).flatMap { f in f.accessPoints.map { f.toBuilding($0.position) } }
+            for (i, c) in cands.enumerated() where others.contains(where: { $0.distance(to: floor.toBuilding(c)) < 2.5 }) { stackPenalty[i] = 0.6 }
         }
 
         func newAP(_ p: Vec2, _ n: Int) -> AccessPoint {
@@ -689,6 +724,31 @@ enum AutoPlanner {
             current = evaluate(chosen)
         }
 
+        // Capacity: rooms with more devices than their serving APs can take get extra APs inside them,
+        // spread as far as possible from the APs already there.
+        if settings.plansCapacity && shouldStop?() != true {
+            var guardCount = 0
+            while chosen.count < settings.maxAPs, guardCount < settings.maxAPs, shouldStop?() != true,
+                  let short = current.rooms.first(where: { !$0.capacityOK }),
+                  let room = floor.rooms.first(where: { $0.id == short.roomId }) {
+                guardCount += 1
+                let taken = existingAPs.map { $0.position } + chosen.map { cands[$0] }
+                let inside = cands.indices.filter { j in
+                    !chosen.contains(j) && pointInPolygon(cands[j], room.polygon)
+                        && !bands.contains(where: { (candSignals[$0]?[j] ?? []).isEmpty })
+                        && !chosen.contains(where: { cands[$0].distance(to: cands[j]) < settings.minSpacingM })
+                }
+                let pick = inside.max { a, b in
+                    (taken.map { $0.distance(to: cands[a]) }.min() ?? 99) < (taken.map { $0.distance(to: cands[b]) }.min() ?? 99)
+                }
+                guard let j = pick else { break }
+                chosen.append(j)
+                current = evaluate(chosen)
+                progress?(Progress(placed: chosen.count, passingRooms: current.passingRooms, rooms: rooms,
+                                   message: "Placed \(chosen.count): adding capacity in \(short.roomName)"))
+            }
+        }
+
         let suggested = chosen.enumerated().map { n, i in newAP(cands[i], n + 1) }
         let label = name ?? "\(spec?.model ?? "Generic AP") · \(bands.map { $0.label }.joined(separator: " + "))"
         return CoveragePlan(id: planId, name: label, createdAt: Date(), author: author, settings: settings,
@@ -745,7 +805,7 @@ enum ChannelPlanner {
         s.clientHeightM = b.z - fb.floor.elevationM
         s.clientGainDbi = 0
         let n = fb.isOutdoor ? s.outdoorExponent : s.indoorExponent
-        return Propagation.signal(from: a, band: band, to: b.position - fb.offset, on: fb, exponent: n,
+        return Propagation.signal(from: a, band: band, to: fb.floor.fromBuilding(b.position), on: fb, exponent: n,
                                   settings: s, sourceFloor: model.floors[a.floorId])
     }
 
@@ -850,12 +910,12 @@ enum FloorStacking {
 
     /// `other` moved into `floor`'s plan frame using both floors' alignment offsets.
     static func moved(_ other: Floor, into floor: Floor) -> Floor {
-        let d = (other.alignOffset ?? .zero) - (floor.alignOffset ?? .zero)
-        guard d.x != 0 || d.y != 0 else { return other }
+        guard other.isAligned || floor.isAligned else { return other }
+        func m(_ p: Vec2) -> Vec2 { floor.fromBuilding(other.toBuilding(p)) }
         var g = other
-        for i in g.walls.indices { g.walls[i].start = g.walls[i].start + d; g.walls[i].end = g.walls[i].end + d }
-        for i in g.accessPoints.indices { g.accessPoints[i].position = g.accessPoints[i].position + d }
-        for i in g.rooms.indices { g.rooms[i].polygon = g.rooms[i].polygon.map { $0 + d } }
+        for i in g.walls.indices { g.walls[i].start = m(g.walls[i].start); g.walls[i].end = m(g.walls[i].end) }
+        for i in g.accessPoints.indices { g.accessPoints[i].position = m(g.accessPoints[i].position) }
+        for i in g.rooms.indices { g.rooms[i].polygon = g.rooms[i].polygon.map(m) }
         return g
     }
 
@@ -868,5 +928,61 @@ enum FloorStacking {
     static let lidarCeilingLimitM = 5.0
     static func isHighCeiling(_ floor: Floor) -> Bool {
         (floor.ceilingHeightM ?? 0) > lidarCeilingLimitM || floor.rooms.contains { ($0.ceilingHeightM ?? 0) > lidarCeilingLimitM }
+    }
+}
+
+
+// MARK: Floor alignment transform
+
+extension Floor {
+    /// Plan point → building frame: rotate about the plan origin (clockwise degrees), then shift.
+    func toBuilding(_ p: Vec2) -> Vec2 {
+        let r = (alignRotationDeg ?? 0) * .pi / 180
+        let q = r == 0 ? p : Vec2(p.x * cos(r) + p.y * sin(r), -p.x * sin(r) + p.y * cos(r))
+        return q + (alignOffset ?? .zero)
+    }
+
+    /// Building frame → this floor's plan.
+    func fromBuilding(_ q: Vec2) -> Vec2 {
+        let p = q - (alignOffset ?? .zero)
+        let r = -(alignRotationDeg ?? 0) * .pi / 180
+        return r == 0 ? p : Vec2(p.x * cos(r) + p.y * sin(r), -p.x * sin(r) + p.y * cos(r))
+    }
+
+    var isAligned: Bool { (alignRotationDeg ?? 0) != 0 || (alignOffset.map { $0.x != 0 || $0.y != 0 } ?? false) }
+}
+
+enum FloorAlignment {
+    /// Rotation (clockwise degrees) and offset that put plan points `a` onto building points `b`.
+    /// One pair: shift only, keeping `rotationDeg`. Two pairs: rotation and shift (a rigid fit).
+    static func fit(planPoints a: [Vec2], targets b: [Vec2], rotationDeg: Double = 0) -> (rotationDeg: Double, offset: Vec2)? {
+        guard a.count == b.count, !a.isEmpty else { return nil }
+        var rot = rotationDeg
+        if a.count >= 2 {
+            let da = a[1] - a[0], db = b[1] - b[0]
+            guard da.length > 0.05, db.length > 0.05 else { return nil }
+            // Clockwise angle from da to db.
+            let angA = atan2(da.y, da.x), angB = atan2(db.y, db.x)
+            rot = -(angB - angA) * 180 / .pi
+            while rot > 180 { rot -= 360 }
+            while rot <= -180 { rot += 360 }
+        }
+        var f = Floor(id: "_", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
+        f.alignRotationDeg = rot
+        // Offset that lines the centroids up after rotating.
+        let ca = a.reduce(Vec2(0, 0), +) / Double(a.count), cb = b.reduce(Vec2(0, 0), +) / Double(b.count)
+        let off = cb - f.toBuilding(ca)
+        return (rot, off)
+    }
+}
+
+
+enum RackRows {
+    /// Rectangle for a rack row: the tapped line is one long face, the row extends `depthM` to its left.
+    static func outline(from a: Vec2, to b: Vec2, depthM: Double) -> [Vec2] {
+        let d = b - a
+        let len = max(d.length, 1e-6)
+        let n = Vec2(-d.y / len, d.x / len) * depthM
+        return [a, b, b + n, a + n]
     }
 }

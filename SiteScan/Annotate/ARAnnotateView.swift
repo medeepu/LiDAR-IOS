@@ -128,7 +128,7 @@ struct ARAnnotateView: View {
         switch mode {
         case .ap:
             let height = max(0, world.y - floorY)
-            let defaults = AppSettingsStore.shared.settings
+            let defaults = AppSettingsStore.shared.settings.effective(for: project)
             var ap = AccessPoint(
                 id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
                 name: APNaming.next(pattern: defaults.apNamePattern, project: project, floor: floor),

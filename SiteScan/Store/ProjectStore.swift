@@ -57,6 +57,8 @@ final class ProjectStore: ObservableObject {
     // MARK: CRUD
 
     func project(_ id: String) -> SiteProject? { projects.first { $0.id == id } }
+    /// Sites not archived, for lists, Home and Needs attention.
+    var activeProjects: [SiteProject] { projects.filter { !$0.isArchived } }
 
     @discardableResult
     func create(name: String, buildingName: String = SiteHierarchy.defaultBuildingName) -> SiteProject {

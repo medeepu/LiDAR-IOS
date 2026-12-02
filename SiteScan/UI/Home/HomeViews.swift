@@ -12,7 +12,7 @@ struct HomeView: View {
     @State private var storageBytes: Int?
 
     private var issues: [SiteIssue] {
-        store.projects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
+        store.activeProjects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
             .filter { $0.kind != .notScanned && $0.kind != .unsavedDraft }
             .sorted { $0.kind.severity > $1.kind.severity }
     }
@@ -90,12 +90,12 @@ struct HomeView: View {
                         .softSurface(padding: 6)
                     }
 
-                    SectionTitle(title: "Sites", trailing: "\(store.projects.count)")
-                    ForEach(store.projects.prefix(3)) { p in
+                    SectionTitle(title: "Sites", trailing: "\(store.activeProjects.count)")
+                    ForEach(store.activeProjects.prefix(3)) { p in
                         Button { router.openSite(p.id) } label: { SiteRow(project: p) }
                             .buttonStyle(TactileStyle(scale: 0.98))
                     }
-                    if store.projects.count > 3 {
+                    if store.activeProjects.count > 3 {
                         Button { router.tab = .sites } label: { Text("All sites").font(Theme.bodyBold).foregroundStyle(Theme.accent) }
                             .frame(maxWidth: .infinity)
                     }
@@ -289,6 +289,8 @@ enum IssueTarget {
                 FloorTimelineView(projectId: i.projectId, floorId: floorId)
             case .notScanned:
                 FloorView(projectId: i.projectId, floorId: floorId)
+            case .cableOverLimit:
+                InfrastructureView(projectId: i.projectId, floorId: floorId)
             }
         } else {
             ProjectView(projectId: i.projectId)
@@ -304,7 +306,7 @@ struct NeedsAttentionView: View {
     @State private var kind: SiteIssue.Kind?
 
     var body: some View {
-        let all = store.projects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
+        let all = store.activeProjects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
             .filter { $0.kind != .notScanned }
         let shown = all.filter { kind == nil || $0.kind == kind }
         ScrollView {
@@ -346,6 +348,7 @@ struct NeedsAttentionView: View {
         case .apMissingMountPhoto: return "No mount photo"
         case .duplicateMAC: return "Duplicate MAC"
         case .duplicateSerial: return "Duplicate serial"
+        case .cableOverLimit: return "Cable too long"
         }
     }
 }

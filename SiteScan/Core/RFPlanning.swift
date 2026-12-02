@@ -387,6 +387,9 @@ struct RequirementProfile: Codable, Hashable, Identifiable {
     var noCoverage: Bool = false
     var builtIn: Bool = false
     var notes: String?
+    /// Capacity: most people (users) and devices one AP should serve. Nil: no capacity check.
+    var maxUsersPerAP: Int? = nil
+    var maxDevicesPerAP: Int? = nil
 
     var summary: String {
         if noCoverage { return "No coverage needed" }
@@ -395,28 +398,29 @@ struct RequirementProfile: Codable, Hashable, Identifiable {
         parts.append("SNR \(Int(minSNRDb)) dB")
         if let r = minDataRateMbps { parts.append("\(Int(r)) Mbps") }
         if let n = minAudibleAPs, let l = audibleLevelDbm { parts.append("\(n) APs at \(Int(l)) dBm") }
+        if let d = maxDevicesPerAP { parts.append("≤\(d) devices per AP") }
         return parts.joined(separator: " · ")
     }
 
     static let builtIn: [RequirementProfile] = [
         RequirementProfile(id: "basic", name: "Basic connectivity", minSignalDbm: -75, minSecondarySignalDbm: nil, minSNRDb: 15,
                            minDataRateMbps: nil, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: 3,
-                           bands: [.ghz2_4, .ghz5], builtIn: true, notes: "Guest areas, low use."),
+                           bands: [.ghz2_4, .ghz5], builtIn: true, notes: "Guest areas, low use.", maxUsersPerAP: 40, maxDevicesPerAP: 60),
         RequirementProfile(id: "office_data", name: "Office data", minSignalDbm: -70, minSecondarySignalDbm: -75, minSNRDb: 20,
                            minDataRateMbps: 24, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: 2,
-                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Laptops and phones, web and cloud apps."),
+                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Laptops and phones, web and cloud apps.", maxUsersPerAP: 25, maxDevicesPerAP: 50),
         RequirementProfile(id: "voice", name: "Voice and video calls", minSignalDbm: -67, minSecondarySignalDbm: -67, minSNRDb: 25,
                            minDataRateMbps: 12, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: 1,
-                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Wi-Fi calling, Teams and Zoom, VoWLAN handsets. Needs a second AP for roaming."),
+                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Wi-Fi calling, Teams and Zoom, VoWLAN handsets. Needs a second AP for roaming.", maxUsersPerAP: 20, maxDevicesPerAP: 40),
         RequirementProfile(id: "high_density", name: "High density", minSignalDbm: -65, minSecondarySignalDbm: -70, minSNRDb: 25,
                            minDataRateMbps: 54, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: 1,
-                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Auditoriums, classrooms, open plan with many devices."),
+                           bands: [.ghz5, .ghz6], builtIn: true, notes: "Auditoriums, classrooms, open plan with many devices.", maxUsersPerAP: 50, maxDevicesPerAP: 100),
         RequirementProfile(id: "location", name: "Location (RTLS)", minSignalDbm: -67, minSecondarySignalDbm: -72, minSNRDb: 20,
                            minDataRateMbps: nil, minAudibleAPs: 3, audibleLevelDbm: -75, maxCoChannelAPs: 2,
                            bands: [.ghz2_4, .ghz5], builtIn: true, notes: "At least three APs heard everywhere."),
         RequirementProfile(id: "scanners", name: "Scanners and IoT", minSignalDbm: -70, minSecondarySignalDbm: -75, minSNRDb: 20,
                            minDataRateMbps: nil, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: 2,
-                           bands: [.ghz2_4, .ghz5], builtIn: true, notes: "Handheld scanners, vehicle terminals, sensors."),
+                           bands: [.ghz2_4, .ghz5], builtIn: true, notes: "Handheld scanners, vehicle terminals, sensors.", maxUsersPerAP: 30, maxDevicesPerAP: 60),
         RequirementProfile(id: "none", name: "No coverage needed", minSignalDbm: -100, minSecondarySignalDbm: nil, minSNRDb: 0,
                            minDataRateMbps: nil, minAudibleAPs: nil, audibleLevelDbm: nil, maxCoChannelAPs: nil,
                            bands: [], noCoverage: true, builtIn: true, notes: "Lift shafts, risers, plant rooms."),

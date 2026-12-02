@@ -126,7 +126,7 @@ struct PlannerView: View {
     }
 
     private func configure(_ p: SiteProject, _ f: Floor) {
-        let s = app.settings
+        let s = app.settings.effective(for: p)
         if let m = APCatalog.match(vendor: s.apVendor, model: s.apModel, in: catalog.models) { settings.catalogId = m.id }
         else if let fav = s.favouriteModels.first { settings.catalogId = fav }
         settings.mounting = s.apMounting
@@ -167,6 +167,11 @@ struct PlannerView: View {
                     StatTile(value: "\(c.passingRooms)/\(c.rooms.count)", label: "Rooms pass", tint: c.allPass ? Theme.good : Theme.warn)
                     StatTile(value: "\(Int((c.pointShare * 100).rounded()))%", label: "Area meets target")
                     StatTile(value: "\(c.apCount)", label: "APs", tint: Theme.ap)
+                }
+                if let busiest = c.busiestAPDevices {
+                    Label("About \(Int(busiest)) devices on the busiest AP" + (c.capacityShortRooms > 0 ? "; \(c.capacityShortRooms) room\(c.capacityShortRooms == 1 ? "" : "s") short on capacity" : ""),
+                          systemImage: "person.3.fill")
+                        .font(Theme.caption).foregroundStyle(c.capacityShortRooms > 0 ? Theme.warn : Theme.textDim)
                 }
                 ForEach(c.rooms.filter { !$0.pass }.prefix(4)) { r in
                     Label("\(r.roomName): \(Int((r.share * 100).rounded()))% meets \(Int(r.targetDbm)) dBm" + (r.mainShortfall.map { ", short on \($0)" } ?? ""),
@@ -219,6 +224,7 @@ struct PlannerView: View {
             Toggle("Keep earlier planned APs", isOn: $settings.keepPlannedAPs).tint(Theme.accent)
             Toggle("Within cable reach of a closet", isOn: $settings.cableAware).tint(Theme.accent)
             Toggle("Avoid stacking over APs on the next floor", isOn: $settings.avoidStacking).tint(Theme.accent)
+            Toggle("Add APs for capacity (users and devices)", isOn: Binding(get: { settings.plansCapacity }, set: { settings.capacity = $0 })).tint(Theme.accent)
             if running {
                 HStack {
                     ProgressView()
@@ -316,6 +322,10 @@ struct PlannerView: View {
                 InventoryRow(symbol: "nosign", title: "No-AP and mounting zones", value: "\((f.zones ?? []).count)")
             }
             Divider().overlay(Theme.hairline)
+            NavigationLink(value: RackRowsRoute(projectId: projectId, floorId: floorId)) {
+                InventoryRow(symbol: "square.stack.3d.down.right", title: "Rack rows", value: "\(f.obstacles.filter { $0.rackFill != nil }.count)")
+            }
+            Divider().overlay(Theme.hairline)
             NavigationLink(value: ChannelPlanRoute(projectId: projectId)) {
                 InventoryRow(symbol: "dot.radiowaves.left.and.right", title: "Channel and power plan", value: "")
             }
@@ -405,6 +415,10 @@ struct PlanResultView: View {
                 Text("Some rooms still fail. Add a mounting zone, raise the AP limit, try another model, or check the rooms' targets.")
                     .font(Theme.caption).foregroundStyle(Theme.warn)
             }
+            if let busiest = r.busiestAPDevices {
+                Text("Capacity: about \(Int(busiest)) devices on the busiest AP." + (r.capacityShortRooms > 0 ? " \(r.capacityShortRooms) room\(r.capacityShortRooms == 1 ? "" : "s") need more APs for their devices." : " Every room has enough APs for its devices."))
+                    .font(Theme.caption).foregroundStyle(r.capacityShortRooms > 0 ? Theme.warn : Theme.textDim)
+            }
             if recomputing { ProgressView() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -420,7 +434,8 @@ struct PlanResultView: View {
                         Circle().fill(PlannerPainter.color(r)).frame(width: 10, height: 10)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.roomName).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                            Text("\(Int((r.share * 100).rounded()))% meets \(Int(r.targetDbm)) dBm · median \(Int(r.medianDbm)) dBm" + (r.pass ? "" : (r.mainShortfall.map { " · short on \($0)" } ?? "")))
+                            Text("\(Int((r.share * 100).rounded()))% meets \(Int(r.targetDbm)) dBm · median \(Int(r.medianDbm)) dBm" + (r.pass ? "" : (r.mainShortfall.map { " · short on \($0)" } ?? ""))
+                                 + (r.capacityOK ? "" : " · needs \(r.apsForCapacity ?? 0) APs for \(Int(r.devices ?? 0)) devices"))
                                 .font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                         Spacer()
@@ -471,7 +486,7 @@ struct PlanResultView: View {
         VStack(spacing: 10) {
             if !plan.accepted {
                 Button("Accept: add \(plan.suggested.count) planned APs") {
-                    let pattern = app.settings.apNamePattern
+                    let pattern = app.settings.effective(for: p).apNamePattern
                     store.updateFloor(projectId: projectId, floorId: floorId) { fl in
                         fl = AutoPlanner.accept(plan, into: fl, namePattern: pattern, project: p)
                     }
@@ -527,6 +542,17 @@ struct RoomCoverageSheet: View {
                     Text(explanation)
                 }
                 .listRowBackground(Theme.surface)
+                if let d = room.devices {
+                    Section {
+                        LabeledContent("Devices (from its area type)", value: "\(Int(d))")
+                        LabeledContent("APs serving it", value: "\(room.servingAPs ?? 0)")
+                        if let n = room.apsForCapacity { LabeledContent("APs needed for capacity", value: "\(n)") }
+                    } header: { Text("Capacity") } footer: {
+                        Text(room.capacityOK ? "Enough APs for the devices expected here."
+                             : "More devices than its APs should carry. The planner adds APs inside rooms like this when Capacity is on.")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
                 if !room.weakest.isEmpty {
                     Section("Weakest spots") {
                         ForEach(Array(room.weakest.enumerated()), id: \.offset) { _, w in
@@ -774,6 +800,12 @@ struct FloorStackView: View {
             let slabs = p.materials.materials(for: .slab)
             Form {
                 ForEach(groups(p), id: \.0) { title, floors in
+                    Section {
+                        FloorElevationView(floors: floors, library: p.materials, slabDefault: p.rfSettings.propagation?.slabMaterialId ?? "slab")
+                            .frame(height: CGFloat(min(420, 90 + floors.count * 70)))
+                            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    } header: { Text(title + " · elevation") }
+                    .listRowBackground(Theme.surface)
                     Section(title) {
                         ForEach(floors) { f in
                             VStack(alignment: .leading, spacing: 6) {
@@ -788,8 +820,10 @@ struct FloorStackView: View {
                                     Text(f.ceilingHeightM.map { String(format: "%.2f m", $0) } ?? "not set").font(Theme.caption)
                                     if FloorStacking.isHighCeiling(f) { Chip(text: "High ceiling", color: Theme.warn) }
                                     Spacer()
-                                    if let o = f.alignOffset, o.x != 0 || o.y != 0 {
-                                        Text(String(format: "shifted %.1f, %.1f m", o.x, o.y)).font(Theme.caption).foregroundStyle(Theme.textDim)
+                                    if f.isAligned {
+                                        let o = f.alignOffset ?? .zero
+                                        Text(String(format: "shifted %.1f, %.1f m", o.x, o.y) + ((f.alignRotationDeg ?? 0) == 0 ? "" : String(format: ", turned %.1f°", f.alignRotationDeg ?? 0)))
+                                            .font(Theme.caption).foregroundStyle(Theme.textDim)
                                     }
                                 }
                             }
@@ -841,63 +875,159 @@ struct FloorAlignView: View {
     let projectId: String
     let floorId: String
     @State private var offset: Vec2 = .zero
+    @State private var rotation: Double = 0
     @State private var loaded = false
     @State private var step = 0.1
     @State private var layers: BlueprintLayers = { var l = BlueprintLayers(); l.dimensions = false; l.labels = false; l.ghostFloors = true; return l }()
+    /// Anchor matching: tap a feature on this floor, then the same feature on the floor below.
+    @State private var anchoring = false
+    @State private var pendingA: Vec2?
+    @State private var pairs: [AnchorPair] = []
+    @State private var note: String?
+
+    struct AnchorPair: Hashable { var mine: Vec2; var below: Vec2 }
 
     var body: some View {
         if let p = store.project(projectId), let f = p.floors.first(where: { $0.id == floorId }), let below = FloorStacking.below(f, in: p) {
-            var moved = f
-            moved.alignOffset = offset
-            let ghost = FloorStacking.moved(below, into: moved)
-            return AnyView(
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        BlueprintCanvas(floor: f, library: p.materials, layers: $layers, showsMinimap: false, ghosts: [ghost])
-                            .frame(height: 380)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
-                            .padding(.top, 8)
-                        Text("Dashed blue: \(below.name). Move this floor until shared parts line up (stair core, lift shaft, columns, outer walls).")
-                            .font(Theme.caption).foregroundStyle(Theme.textDim)
-                        HStack {
-                            Picker("Step", selection: $step) {
-                                Text("10 cm").tag(0.1); Text("50 cm").tag(0.5); Text("1 m").tag(1.0)
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        HStack(spacing: 12) {
-                            nudge("arrow.left", Vec2(-step, 0))
-                            VStack(spacing: 12) { nudge("arrow.up", Vec2(0, step)); nudge("arrow.down", Vec2(0, -step)) }
-                            nudge("arrow.right", Vec2(step, 0))
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text(String(format: "x %+.2f m", offset.x)).monospacedDigit()
-                                Text(String(format: "y %+.2f m", offset.y)).monospacedDigit()
-                                Button("Reset") { offset = .zero }.font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
-                            }
-                            .font(Theme.bodyBold).foregroundStyle(Theme.text)
-                        }
-                        Button("Save alignment") {
-                            let o = offset
-                            store.updateFloor(projectId: projectId, floorId: floorId) { $0.alignOffset = (o.x == 0 && o.y == 0) ? nil : o }
-                            Haptics.success()
-                            dismiss()
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        Text("Moves are relative to the floor below's own alignment. Rotation isn't supported yet; scans of one building usually share north.")
-                            .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
-                    }
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.bottom, 40)
-                }
-                .themedBackground()
-                .navigationTitle("Align \(f.name)")
-                .navigationBarTitleDisplayMode(.inline)
-                .onAppear { if !loaded { offset = f.alignOffset ?? .zero; loaded = true } }
-            )
+            content(p, f, below)
+        } else {
+            Text("No floor below to line up with.").foregroundStyle(Theme.textDim)
         }
-        return AnyView(Text("No floor below to line up with.").foregroundStyle(Theme.textDim))
+    }
+
+    private func current(_ f: Floor) -> Floor {
+        var m = f
+        m.alignOffset = offset
+        m.alignRotationDeg = rotation
+        return m
+    }
+
+    @ViewBuilder
+    private func content(_ p: SiteProject, _ f: Floor, _ below: Floor) -> some View {
+        let moved = current(f)
+        let ghost = FloorStacking.moved(below, into: moved)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                BlueprintCanvas(floor: f, library: p.materials, layers: $layers, showsMinimap: false,
+                                onTapEmpty: anchoring ? { pt in anchorTap(pt, moved: moved, below: below) } : nil,
+                                overlay: { ctx, vp in drawAnchors(&ctx, vp: vp) },
+                                ghosts: [ghost])
+                    .frame(height: 380)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
+                    .padding(.top, 8)
+                Text("Dashed blue: \(below.name). Line up shared parts: stair core, lift shaft, columns, outer walls.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Match anchor points", isOn: $anchoring.animation()).tint(Theme.accent)
+                        .onChange(of: anchoring) { _, on in if !on { pendingA = nil; pairs = [] }; note = nil }
+                    if anchoring {
+                        Text(pendingA == nil
+                             ? "Tap a feature on this floor (a column or the stair core corner)\(pairs.isEmpty ? "" : ", or apply")."
+                             : "Now tap the same feature on \(below.name) (dashed).")
+                            .font(Theme.caption).foregroundStyle(Theme.text)
+                        HStack {
+                            Text("\(pairs.count) of 2 pairs").font(Theme.caption).foregroundStyle(Theme.textDim)
+                            Spacer()
+                            Button("Clear") { pairs = []; pendingA = nil }.font(Theme.caption)
+                            Button("Apply") { applyAnchors(moved: moved) }.font(Theme.caption.bold()).disabled(pairs.isEmpty)
+                        }
+                        Text("One pair moves the floor. Two pairs, far apart, also turn it.").font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                    }
+                    if let note { Text(note).font(Theme.caption).foregroundStyle(Theme.warn) }
+                }
+                .softSurface()
+
+                Picker("Step", selection: $step) {
+                    Text("10 cm").tag(0.1); Text("50 cm").tag(0.5); Text("1 m").tag(1.0)
+                }
+                .pickerStyle(.segmented)
+                HStack(spacing: 12) {
+                    nudge("arrow.left", Vec2(-step, 0))
+                    VStack(spacing: 12) { nudge("arrow.up", Vec2(0, step)); nudge("arrow.down", Vec2(0, -step)) }
+                    nudge("arrow.right", Vec2(step, 0))
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(String(format: "x %+.2f m", offset.x)).monospacedDigit()
+                        Text(String(format: "y %+.2f m", offset.y)).monospacedDigit()
+                        Text(String(format: "turn %+.1f°", rotation)).monospacedDigit()
+                    }
+                    .font(Theme.bodyBold).foregroundStyle(Theme.text)
+                }
+                HStack(spacing: 12) {
+                    turn("arrow.counterclockwise", -(step >= 1 ? 5 : (step >= 0.5 ? 1 : 0.2)))
+                    turn("arrow.clockwise", step >= 1 ? 5 : (step >= 0.5 ? 1 : 0.2))
+                    Button("Square up") { rotation = (rotation / 90).rounded() * 90; Haptics.select() }
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
+                    Spacer()
+                    Button("Reset") { offset = .zero; rotation = 0; pairs = []; pendingA = nil }
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
+                }
+                Button("Save alignment") {
+                    let o = offset, r = rotation
+                    store.updateFloor(projectId: projectId, floorId: floorId) {
+                        $0.alignOffset = (o.x == 0 && o.y == 0) ? nil : o
+                        $0.alignRotationDeg = r == 0 ? nil : r
+                    }
+                    Haptics.success()
+                    dismiss()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Text("Turns are about the plan's origin, clockwise. The planner uses the alignment for signal between floors and for stacking.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.bottom, 40)
+        }
+        .themedBackground()
+        .navigationTitle("Align \(f.name)")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if !loaded { offset = f.alignOffset ?? .zero; rotation = f.alignRotationDeg ?? 0; loaded = true }
+        }
+    }
+
+    private func anchorTap(_ pt: Vec2, moved: Floor, below: Floor) {
+        if let a = pendingA {
+            guard pairs.count < 2 else { return }
+            pairs.append(AnchorPair(mine: a, below: pt))
+            pendingA = nil
+        } else if pairs.count < 2 {
+            pendingA = pt
+        }
+        Haptics.select()
+    }
+
+    /// The ghost tap is in the current aligned frame of this floor; its building position is where this floor's point should land.
+    private func applyAnchors(moved: Floor) {
+        let a = pairs.map { $0.mine }
+        let b = pairs.map { moved.toBuilding($0.below) }
+        guard let fit = FloorAlignment.fit(planPoints: a, targets: b, rotationDeg: rotation) else {
+            note = "Those points are too close together. Pick two features far apart."
+            return
+        }
+        rotation = (fit.rotationDeg * 10).rounded() / 10
+        offset = fit.offset
+        pairs = []
+        pendingA = nil
+        anchoring = false
+        Haptics.success()
+    }
+
+    private func drawAnchors(_ ctx: inout GraphicsContext, vp: BlueprintViewport) {
+        func mark(_ p: Vec2, _ color: Color, _ label: String) {
+            let c = vp.toView(p)
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(color), lineWidth: 2)
+            ctx.draw(Text(label).font(.system(size: 10, weight: .heavy)).foregroundColor(color), at: CGPoint(x: c.x + 12, y: c.y - 10))
+        }
+        for (i, pr) in pairs.enumerated() {
+            mark(pr.mine, Theme.accent, "\(i + 1)")
+            mark(pr.below, Color(hex: "#6FA8FF"), "\(i + 1)′")
+            var l = Path(); l.move(to: vp.toView(pr.mine)); l.addLine(to: vp.toView(pr.below))
+            ctx.stroke(l, with: .color(Theme.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+        if let a = pendingA { mark(a, Theme.accent, "\(pairs.count + 1)") }
     }
 
     private func nudge(_ symbol: String, _ d: Vec2) -> some View {
@@ -907,5 +1037,56 @@ struct FloorAlignView: View {
         }
         .buttonStyle(TactileStyle())
         .foregroundStyle(Theme.text)
+    }
+
+    private func turn(_ symbol: String, _ deg: Double) -> some View {
+        Button { rotation = ((rotation + deg) * 10).rounded() / 10; Haptics.select() } label: {
+            Image(systemName: symbol).font(.system(size: 18, weight: .bold)).frame(width: 48, height: 40)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceHigh))
+        }
+        .buttonStyle(TactileStyle())
+        .foregroundStyle(Theme.text)
+    }
+}
+
+
+/// Floors of one building drawn in elevation: slabs (with their 5 GHz loss), floor-to-ceiling, and APs at mount height.
+/// Plan x is squeezed onto the width so APs above one another line up.
+struct FloorElevationView: View {
+    let floors: [Floor]
+    let library: MaterialLibrary
+    let slabDefault: String
+
+    var body: some View {
+        Canvas { ctx, size in
+            let sorted = floors.sorted { $0.elevationM < $1.elevationM }
+            guard let first = sorted.first, let last = sorted.last else { return }
+            let top = last.elevationM + (last.ceilingHeightM ?? 3) + 0.5
+            let bottom = first.elevationM - 0.6
+            let left: CGFloat = 92, right: CGFloat = size.width - 10
+            func y(_ e: Double) -> CGFloat { size.height - 8 - CGFloat((e - bottom) / max(top - bottom, 1)) * (size.height - 16) }
+            let xs = sorted.flatMap { f in f.accessPoints.map { f.toBuilding($0.position).x } + f.walls.flatMap { [f.toBuilding($0.start).x, f.toBuilding($0.end).x] } }
+            let minX = xs.min() ?? 0, maxX = max(xs.max() ?? 1, (xs.min() ?? 0) + 1)
+            func x(_ v: Double) -> CGFloat { left + CGFloat((v - minX) / (maxX - minX)) * (right - left) }
+            for f in sorted {
+                let slab = library.material(f.slabMaterialId ?? slabDefault)
+                let slabTop = y(f.elevationM), slabH = max(3, y(f.elevationM - 0.25) - slabTop)
+                ctx.fill(Path(CGRect(x: left, y: slabTop, width: right - left, height: slabH)), with: .color(Color(hex: slab.colorHex).opacity(0.7)))
+                let ceil = f.ceilingHeightM ?? 3
+                let room = CGRect(x: left, y: y(f.elevationM + ceil), width: right - left, height: slabTop - y(f.elevationM + ceil))
+                ctx.stroke(Path(room), with: .color(FloorStacking.isHighCeiling(f) ? Theme.warn : Theme.textFaint), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                ctx.draw(Text(f.name).font(.system(size: 11, weight: .bold)).foregroundColor(Theme.text),
+                         at: CGPoint(x: 6, y: y(f.elevationM + ceil / 2) - 7), anchor: .leading)
+                ctx.draw(Text(String(format: "L%d · %.1f m · %.0f dB", f.level, ceil, slab.attenuation(thicknessM: nil)[.ghz5]))
+                            .font(.system(size: 9, weight: .medium)).foregroundColor(Theme.textDim),
+                         at: CGPoint(x: 6, y: y(f.elevationM + ceil / 2) + 7), anchor: .leading)
+                for ap in f.accessPoints {
+                    let c = CGPoint(x: x(f.toBuilding(ap.position).x), y: y(f.elevationM + ap.mountHeightM))
+                    let col = ap.status == .planned ? Theme.accent : Theme.ap
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 3.5, y: c.y - 3.5, width: 7, height: 7)), with: .color(col))
+                }
+            }
+        }
+        .accessibilityLabel("Floors in elevation with slabs, ceiling heights and APs")
     }
 }

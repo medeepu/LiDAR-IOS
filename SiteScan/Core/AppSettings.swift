@@ -291,6 +291,20 @@ struct AppSettings: Codable, Hashable {
 
     private static let defaultsValue = AppSettings()
 
+    /// These settings with a site's overrides applied (units, AP and cable defaults).
+    func effective(for project: SiteProject?) -> AppSettings {
+        guard let d = project?.siteDefaults else { return self }
+        var s = self
+        if let v = d.units { s.units = v }
+        if let v = d.apVendor { s.apVendor = v }
+        if let v = d.apModel { s.apModel = v }
+        if let v = d.apMountHeightM { s.apMountHeightM = v }
+        if let v = d.apMounting { s.apMounting = v }
+        if let v = d.apNamePattern, !v.trimmingCharacters(in: .whitespaces).isEmpty { s.apNamePattern = v }
+        if let v = d.cableType, !v.isEmpty { s.cableType = v }
+        return s
+    }
+
     /// Pushes the settings that non-view code reads into their static homes.
     func applyGlobals() {
         DisplayUnits.system = units

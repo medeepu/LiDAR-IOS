@@ -7,20 +7,24 @@ struct ProjectListView: View {
     @State private var showNew = false
     @State private var confirmDelete: SiteProject?
     @State private var sort: SiteSort = .recent
+    @State private var showArchived = false
 
     enum SiteSort: String, CaseIterable { case recent = "Recent", name = "Name", completeness = "Completeness" }
 
     private var sortedProjects: [SiteProject] {
+        let list = store.projects.filter { $0.isArchived == showArchived }
         switch sort {
-        case .recent: return store.projects
-        case .name: return store.projects.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        case .completeness: return store.projects.sorted { SiteInsights.completeness($0) < SiteInsights.completeness($1) }
+        case .recent: return list
+        case .name: return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .completeness: return list.sorted { SiteInsights.completeness($0) < SiteInsights.completeness($1) }
         }
     }
+    private var archivedCount: Int { store.projects.filter { $0.isArchived }.count }
 
     var body: some View {
         // A typed [String] path silently refused FloorRoute pushes, so this is a NavigationPath.
         NavigationStack(path: $router.sitesPath) {
+            let _ = SiteUnits.apply(nil)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
@@ -31,7 +35,7 @@ struct ProjectListView: View {
                         emptyState
                     } else {
                         HStack {
-                            SectionTitle(title: "Your sites", trailing: "\(store.projects.count)")
+                            SectionTitle(title: showArchived ? "Archived sites" : "Your sites", trailing: "\(sortedProjects.count)")
                             Menu {
                                 Picker("Sort", selection: $sort) {
                                     ForEach(SiteSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -44,8 +48,21 @@ struct ProjectListView: View {
                             Button { Haptics.tap(); router.sitesPath.append(p.id) } label: { ProjectCard(project: p) }
                                 .buttonStyle(TactileStyle())
                                 .contextMenu {
+                                    Button {
+                                        store.update(p.id) { $0.archivedAt = $0.isArchived ? nil : Date() }
+                                        Haptics.success()
+                                    } label: {
+                                        Label(p.isArchived ? "Unarchive site" : "Archive site", systemImage: p.isArchived ? "tray.and.arrow.up" : "archivebox")
+                                    }
                                     Button(role: .destructive) { confirmDelete = p } label: { Label("Delete site", systemImage: "trash") }
                                 }
+                        }
+                        if archivedCount > 0 || showArchived {
+                            Button(showArchived ? "Back to active sites" : "Archived sites (\(archivedCount))") { showArchived.toggle() }
+                                .buttonStyle(GhostButtonStyle())
+                        }
+                        if !showArchived && sortedProjects.isEmpty {
+                            Text("Every site is archived.").font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                     }
                 }
@@ -53,6 +70,7 @@ struct ProjectListView: View {
                 .padding(.bottom, 120)
             }
             .themedBackground()
+            .onAppear { SiteUnits.apply(nil) }
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 12) {
                     Button { showNew = true } label: { Label("New site", systemImage: "plus") }

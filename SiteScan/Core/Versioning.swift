@@ -93,6 +93,8 @@ enum FloorVersioning {
         var zones: [PlanZone]?
         var slabMaterialId: String?
         var alignOffset: Vec2?
+        var alignRotationDeg: Double?
+        var trays: [CableTray]?
 
         init(_ f: Floor) {
             walls = f.walls; openings = f.openings; obstacles = f.obstacles; rooms = f.rooms
@@ -104,6 +106,8 @@ enum FloorVersioning {
             zones = (f.zones ?? []).isEmpty ? nil : f.zones
             slabMaterialId = f.slabMaterialId
             alignOffset = f.alignOffset
+            alignRotationDeg = (f.alignRotationDeg ?? 0) == 0 ? nil : f.alignRotationDeg
+            trays = (f.trays ?? []).isEmpty ? nil : f.trays
         }
     }
 

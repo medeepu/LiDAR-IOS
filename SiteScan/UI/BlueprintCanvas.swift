@@ -33,6 +33,10 @@ struct BlueprintLayers: Equatable {
     var zones = true
     /// The floors above and below, faintly, for lining up.
     var ghostFloors = false
+    /// APs with status Planned (from the planner or drawn as a proposal).
+    var plannedAPs = true
+    /// Shared cable trays and conduits.
+    var trays = true
 }
 
 /// Extra drawing on top of the plan (version diff, route being drawn). Plan -> view through `vp`.
@@ -83,6 +87,8 @@ enum BlueprintRenderer {
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
                      reserved: [CGRect] = [], underlayImage: Image? = nil, cableStatus: [String: CableStatus] = [:],
                      beamwidths: [String: Double] = [:], overlay: BlueprintOverlay? = nil, ghosts: [Floor] = []) {
+        var floor = floor
+        if !layers.plannedAPs { floor.accessPoints.removeAll { $0.status == .planned } }
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
         if let img = underlayImage, let u = floor.underlay,
            floor.hasGeometry ? layers.underlayOverScan : layers.underlay {
@@ -127,6 +133,7 @@ enum BlueprintRenderer {
                 if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
             }
         }
+        if layers.trays && !compact { drawTrays(&ctx, floor: floor, vp: vp, selectedId: selectedId) }
         if layers.infrastructure && !compact { drawCables(&ctx, floor: floor, vp: vp, status: cableStatus, selectedId: selectedId) }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
@@ -205,14 +212,31 @@ enum BlueprintRenderer {
     }
 
     /// Cable routes from closet to AP: dashed lines, coloured by length status.
+    /// Shared trays: wide translucent bands under the cable lines.
+    static func drawTrays(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?) {
+        for t in floor.trays ?? [] where t.points.count >= 2 {
+            var path = Path()
+            path.move(to: vp.toView(t.points[0]))
+            for q in t.points.dropFirst() { path.addLine(to: vp.toView(q)) }
+            let sel = t.id == selectedId
+            ctx.stroke(path, with: .color(Color(hex: "#6FA8FF").opacity(sel ? 0.45 : 0.22)),
+                       style: StrokeStyle(lineWidth: max(5, CGFloat(0.3) * vp.scale), lineCap: .round, lineJoin: .round))
+            ctx.stroke(path, with: .color(Color(hex: "#6FA8FF").opacity(0.8)), style: StrokeStyle(lineWidth: 0.8, lineJoin: .round))
+        }
+    }
+
     static func drawCables(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, status: [String: CableStatus],
                            selectedId: String?) {
         for r in floor.cableRuns ?? [] {
             guard let ap = floor.accessPoints.first(where: { $0.id == r.apId }) else { continue }
             // A closet on another floor: its riser is at the same plan position.
             guard let from = (floor.closets ?? []).first(where: { $0.id == r.closetId })?.position ?? r.riserPoint else { continue }
-            let pts = r.routing == .drawn && !r.waypoints.isEmpty ? [from] + r.waypoints + [ap.position]
-                                                                   : CablePlanner.autoRoute(from: from, to: ap.position)
+            let pts: [Vec2]
+            switch r.routing {
+            case .drawn where !r.waypoints.isEmpty: pts = [from] + r.waypoints + [ap.position]
+            case .tray: pts = TrayRouting.route(from: from, to: ap.position, trays: floor.trays ?? []) ?? CablePlanner.autoRoute(from: from, to: ap.position)
+            default: pts = CablePlanner.autoRoute(from: from, to: ap.position)
+            }
             var path = Path()
             path.move(to: vp.toView(pts[0]))
             for q in pts.dropFirst() { path.addLine(to: vp.toView(q)) }
@@ -815,6 +839,7 @@ struct BlueprintCanvas: View {
                 Toggle("Walls", isOn: $layers.walls)
                 Toggle("Doors & windows", isOn: $layers.openings)
                 Toggle("Access points", isOn: $layers.aps)
+                if floor.accessPoints.contains(where: { $0.status == .planned }) { Toggle("Planned APs", isOn: $layers.plannedAPs) }
                 Toggle("Rooms", isOn: $layers.rooms)
                 Toggle("Objects", isOn: $layers.obstacles)
                 Menu("Object types") {
@@ -838,6 +863,7 @@ struct BlueprintCanvas: View {
                 Toggle("AP facing", isOn: $layers.orientation)
                 if !(floor.closets ?? []).isEmpty || !(floor.cableRuns ?? []).isEmpty {
                     Toggle("Closets and cables", isOn: $layers.infrastructure)
+                    if !(floor.trays ?? []).isEmpty { Toggle("Cable trays", isOn: $layers.trays) }
                 }
                 if !(floor.zones ?? []).isEmpty { Toggle("No-AP and mounting zones", isOn: $layers.zones) }
                 if !ghosts.isEmpty { Toggle("Floors above and below", isOn: $layers.ghostFloors) }

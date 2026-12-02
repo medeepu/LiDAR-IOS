@@ -142,6 +142,28 @@ struct AntennaPattern: Codable, Hashable {
 }
 
 /// One AP model in the catalogue.
+/// PoE the AP needs for full function (all radios, USB off). Values are the PSE (switch port) power.
+enum PoEClass: String, Codable, CaseIterable, Identifiable {
+    case af = "802.3af", at = "802.3at", bt3 = "802.3bt-3", bt4 = "802.3bt-4"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .af: return "802.3af (15.4 W)"
+        case .at: return "802.3at (30 W)"
+        case .bt3: return "802.3bt type 3 (60 W)"
+        case .bt4: return "802.3bt type 4 (90 W)"
+        }
+    }
+    var watts: Double {
+        switch self {
+        case .af: return 15.4
+        case .at: return 30
+        case .bt3: return 60
+        case .bt4: return 90
+        }
+    }
+}
+
 struct APModelSpec: Codable, Hashable, Identifiable {
     var id: String
     var vendor: String
@@ -167,6 +189,10 @@ struct APModelSpec: Codable, Hashable, Identifiable {
     var source: String
     /// True once gain and power were checked against the vendor's own data.
     var verified: Bool
+    /// PoE needed for full function. Nil: unknown (older catalogue files).
+    var poeClass: PoEClass? = nil
+    /// Mounts the vendor supports (brackets and kits). Nil: unknown.
+    var mounts: [Mounting]? = nil
 
     var displayName: String { "\(vendor) \(model)" }
 
@@ -302,7 +328,24 @@ enum APCatalog {
                            antenna: antenna, bands: b, maxTxDbm: tx, peakGainDbi: gain, spatialStreams: nil,
                            defaultMounting: mounting ?? (env == .outdoor ? .wall : .ceiling),
                            beamwidthH: beam?.0, beamwidthV: beam?.1, patterns: nil, notes: note,
-                           source: "starter", verified: false)
+                           source: "starter", verified: false,
+                           poeClass: typicalPoE(gen, env), mounts: typicalMounts(env, antenna: antenna))
+    }
+
+    /// GUESS: typical PoE for the class of AP. Tri-band Wi-Fi 7 and 4x4 outdoor units usually need 802.3bt.
+    static func typicalPoE(_ gen: WiFiGeneration, _ env: APEnvironment) -> PoEClass {
+        switch gen {
+        case .wifi5: return .at
+        case .wifi6: return .at
+        case .wifi6e: return env == .outdoor ? .bt3 : .at
+        case .wifi7: return .bt3
+        }
+    }
+
+    static func typicalMounts(_ env: APEnvironment, antenna: AntennaKind) -> [Mounting] {
+        if env == .outdoor { return [.wall, .pole] }
+        if antenna == .internalDirectional { return [.wall, .ceiling, .pole] }
+        return [.ceiling, .wall, .aboveCeiling, .dropRod]
     }
 
     static let vendors = ["Cisco", "Cisco Meraki", "HPE Aruba", "Juniper Mist", "Ruckus", "Extreme", "Ubiquiti", "Fortinet"]

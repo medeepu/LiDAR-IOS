@@ -56,3 +56,11 @@ final class AppSettingsStore: ObservableObject {
         return "\(v) (\(b))"
     }
 }
+
+/// Units follow the open site's override, or the app setting outside a site.
+enum SiteUnits {
+    static func apply(_ project: SiteProject?) {
+        let u = AppSettingsStore.shared.settings.effective(for: project).units
+        if DisplayUnits.system != u { DisplayUnits.system = u }
+    }
+}

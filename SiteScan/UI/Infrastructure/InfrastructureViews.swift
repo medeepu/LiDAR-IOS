@@ -12,7 +12,7 @@ struct InfrastructureView: View {
     let projectId: String
     let floorId: String
 
-    enum Mode: Equatable { case idle, placeCloset, moveCloset(String), drawRoute(String) }
+    enum Mode: Equatable { case idle, placeCloset, moveCloset(String), drawRoute(String), drawTray }
     @State private var mode: Mode = .idle
     @State private var layers: BlueprintLayers = {
         var l = BlueprintLayers()
@@ -43,6 +43,8 @@ struct InfrastructureView: View {
 
                     HStack(spacing: 10) {
                         Button { mode = .placeCloset; message = nil } label: { Label("Add closet", systemImage: "plus.square") }
+                            .buttonStyle(GhostButtonStyle())
+                        Button { mode = .drawTray; draft = []; message = nil } label: { Label("Add tray", systemImage: "line.diagonal") }
                             .buttonStyle(GhostButtonStyle())
                         Button { connectAll(project, floor) } label: { Label("Connect APs", systemImage: "cable.connector") }
                             .buttonStyle(GhostButtonStyle())
@@ -79,6 +81,39 @@ struct InfrastructureView: View {
                     }
                     .softSurface(padding: 6)
 
+                    if !(floor.trays ?? []).isEmpty {
+                        SectionTitle(title: "Trays", trailing: "\((floor.trays ?? []).count)")
+                        VStack(spacing: 0) {
+                            ForEach(Array((floor.trays ?? []).enumerated()), id: \.element.id) { i, t in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                let users = runs.filter { $0.routing == .tray }.count
+                                HStack {
+                                    Image(systemName: "line.diagonal").foregroundStyle(Color(hex: "#6FA8FF"))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(t.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                                        Text("\(DisplayUnits.length(t.length, digits: 1)) · \(users) run\(users == 1 ? "" : "s") follow the trays")
+                                            .font(Theme.caption).foregroundStyle(Theme.textDim)
+                                    }
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                                            f.trays?.removeAll { $0.id == t.id }
+                                            if (f.trays ?? []).isEmpty {
+                                                f.trays = nil
+                                                for k in (f.cableRuns ?? []).indices where f.cableRuns?[k].routing == .tray { f.cableRuns?[k].routing = .auto }
+                                            }
+                                        }
+                                    } label: { Image(systemName: "trash") }
+                                    .foregroundStyle(Theme.bad)
+                                }
+                                .padding(10)
+                                .contentShape(Rectangle())
+                                .onTapGesture { selectedId = t.id }
+                            }
+                        }
+                        .softSurface(padding: 6)
+                    }
+
                     SectionTitle(title: "Cable runs", trailing: "\(runs.count)")
                     VStack(spacing: 0) {
                         ForEach(Array(runs.enumerated()), id: \.element.id) { i, r in
@@ -106,7 +141,7 @@ struct InfrastructureView: View {
             .navigationTitle("Closets and cables")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editCloset) { c in
-                ClosetEditorSheet(closet: c, isNew: !(floor.closets ?? []).contains { $0.id == c.id },
+                ClosetEditorSheet(closet: c, isNew: !(floor.closets ?? []).contains { $0.id == c.id }, projectId: projectId,
                                   onSave: { saved in saveCloset(saved) },
                                   onMove: { mode = .moveCloset(c.id) },
                                   onDelete: { deleteCloset(c.id) })
@@ -122,7 +157,12 @@ struct InfrastructureView: View {
 
     private func canvas(_ project: SiteProject, _ floor: Floor, status: [String: CableStatus]) -> some View {
         let beams = APDefaults.beamwidths(floor)
-        let drawing: [Vec2]? = { if case .drawRoute = mode { return draft } else { return nil } }()
+        let drawing: [Vec2]? = {
+            switch mode {
+            case .drawRoute, .drawTray: return draft
+            default: return nil
+            }
+        }()
         let tapEmpty: ((Vec2) -> Void)? = mode == .idle ? nil : { p in handlePlanTap(p) }
         return BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
                                onTapAP: { id in
@@ -154,11 +194,14 @@ struct InfrastructureView: View {
             Image(systemName: "hand.tap").foregroundStyle(Theme.accent)
             Text(modeText).font(Theme.caption).foregroundStyle(Theme.text)
             Spacer()
-            if case .drawRoute = mode, !draft.isEmpty {
+            if mode != .placeCloset, !draft.isEmpty {
                 Button("Undo") { draft.removeLast() }.font(Theme.caption)
             }
             if case .drawRoute(let id) = mode {
                 Button("Done") { finishRoute(id) }.font(Theme.caption.bold())
+            }
+            if mode == .drawTray {
+                Button("Done") { finishTray() }.font(Theme.caption.bold()).disabled(draft.count < 2)
             }
             Button("Cancel") { mode = .idle; draft = [] }.font(Theme.caption)
         }
@@ -172,6 +215,7 @@ struct InfrastructureView: View {
         case .placeCloset: return "Tap where the closet is."
         case .moveCloset: return "Tap the closet's new spot."
         case .drawRoute: return "Tap the route's corners from the closet toward the AP, along the tray."
+        case .drawTray: return "Tap the tray's corners along its run. Cables set to follow trays take the shortest way along it."
         }
     }
 
@@ -191,9 +235,25 @@ struct InfrastructureView: View {
             }
             mode = .idle
             Haptics.success()
-        case .drawRoute:
+        case .drawRoute, .drawTray:
             draft.append(p)
         }
+    }
+
+    private func finishTray() {
+        let pts = draft
+        guard pts.count >= 2 else { return }
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            let used = (f.trays ?? []).map { $0.id }
+            let t = CableTray(id: IDMaker.next(prefix: "tray", existing: used), name: "Tray \((f.trays ?? []).count + 1)", points: pts)
+            f.trays = (f.trays ?? []) + [t]
+            // Runs on automatic routes now follow the trays.
+            for i in (f.cableRuns ?? []).indices where f.cableRuns?[i].routing == .auto { f.cableRuns?[i].routing = .tray }
+        }
+        draft = []
+        mode = .idle
+        layers.trays = true
+        Haptics.success()
     }
 
     private func finishRoute(_ runId: String) {
@@ -210,7 +270,7 @@ struct InfrastructureView: View {
     }
 
     private func connectAll(_ project: SiteProject, _ floor: Floor) {
-        var defaults = app.settings.cableDefaults()
+        var defaults = app.settings.effective(for: project).cableDefaults()
         if floor.ceilingHeightM == nil { defaults.trayHeightM = app.settings.cableTrayHeightM }
         let new = CablePlanner.autoAssign(floor: floor, in: project, defaults: defaults)
         guard !new.isEmpty else {
@@ -269,7 +329,7 @@ struct InfrastructureView: View {
             Circle().fill(BlueprintRenderer.cableColor(e?.status)).frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ap?.name ?? "Missing AP").font(Theme.bodyBold).foregroundStyle(Theme.text)
-                Text("from \(closet.map { $0.0.name + ($0.1.id == floor.id ? "" : " (\($0.1.name))") } ?? "missing closet") · \(r.routing == .drawn ? "drawn route" : "auto route")")
+                Text("from \(closet.map { $0.0.name + ($0.1.id == floor.id ? "" : " (\($0.1.name))") } ?? "missing closet") · \(r.routing == .drawn ? "drawn route" : (r.routing == .tray ? "along trays" : "auto route"))")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
             Spacer()
@@ -291,6 +351,7 @@ struct ClosetEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var closet: Closet
     let isNew: Bool
+    var projectId: String = ""
     var onSave: (Closet) -> Void
     var onMove: () -> Void
     var onDelete: () -> Void
@@ -331,6 +392,15 @@ struct ClosetEditorSheet: View {
                     TextField("Location, access, labels", text: Binding(get: { closet.notes ?? "" }, set: { closet.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
                 }
                 .listRowBackground(Theme.surface)
+                Section {
+                    PhotosCard(projectId: projectId, files: closet.photoFiles ?? [], prefix: "closet_\(closet.id)",
+                               onAdd: { f in closet.photoFiles = (closet.photoFiles ?? []) + [f] },
+                               onDelete: { f in closet.photoFiles?.removeAll { $0 == f } })
+                } footer: {
+                    Text("Rack fronts, patch panels and the door label. Saved with the closet when you tap Save.")
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 if !isNew {
                     Section {
                         Button("Move on the plan") { onSave(closet); dismiss(); onMove() }
@@ -488,7 +558,7 @@ struct CableScheduleView: View {
     var body: some View {
         if let project = store.project(projectId) {
             let rows = CablePlanner.schedule(project)
-            let poe = CablePlanner.poeChecks(project)
+            let poe = CablePlanner.poeChecks(project, catalog: APCatalogStore.shared.models)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 8) {

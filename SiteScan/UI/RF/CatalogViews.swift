@@ -223,6 +223,8 @@ struct APModelDetailView: View {
                         }
                         if let s = m.spatialStreams { ValueRow(label: "Spatial streams", value: "\(s)") }
                         ValueRow(label: "Default mount", value: m.defaultMounting.label)
+                        ValueRow(label: "PoE", value: m.poeClass?.label ?? "Not set")
+                        ValueRow(label: "Mounts", value: (m.mounts ?? []).isEmpty ? "Not set" : (m.mounts ?? []).map { $0.label }.joined(separator: ", "))
                         if let n = m.notes { Text(n).font(Theme.caption).foregroundStyle(Theme.textDim) }
                     }
 
@@ -335,6 +337,21 @@ struct APModelEditorSheet: View {
                     Picker("Use", selection: $model.environment) { ForEach(APEnvironment.allCases) { Text($0.label).tag($0) } }
                     Picker("Antennas", selection: $model.antenna) { ForEach(AntennaKind.allCases) { Text($0.label).tag($0) } }
                     Picker("Default mount", selection: $model.defaultMounting) { ForEach(Mounting.allCases, id: \.self) { Text($0.label).tag($0) } }
+                    Picker("PoE", selection: $model.poeClass) {
+                        Text("Not set").tag(PoEClass?.none)
+                        ForEach(PoEClass.allCases) { Text($0.label).tag(Optional($0)) }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+                Section("Supported mounts") {
+                    ForEach(Mounting.allCases, id: \.self) { m in
+                        Toggle(m.label, isOn: Binding(get: { (model.mounts ?? []).contains(m) },
+                                                      set: { on in
+                                                          var list = model.mounts ?? []
+                                                          if on { if !list.contains(m) { list.append(m) } } else { list.removeAll { $0 == m } }
+                                                          model.mounts = list.isEmpty ? nil : Mounting.allCases.filter { list.contains($0) }
+                                                      }))
+                    }
                 }
                 .listRowBackground(Theme.surface)
                 ForEach(WiFiBand.allCases) { b in

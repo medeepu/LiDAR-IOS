@@ -39,8 +39,81 @@ enum CableRouting: String, Codable, CaseIterable, Identifiable {
     case auto
     /// Waypoints drawn by the surveyor.
     case drawn
+    /// Along the floor's shared cable trays: closet to the nearest tray, along it, then down to the AP.
+    case tray
     var id: String { rawValue }
-    var label: String { self == .auto ? "Automatic (right angles)" : "Drawn on the plan" }
+    var label: String {
+        switch self {
+        case .auto: return "Automatic (right angles)"
+        case .drawn: return "Drawn on the plan"
+        case .tray: return "Along the shared trays"
+        }
+    }
+}
+
+/// A shared cable tray or conduit drawn on a floor. Runs set to `.tray` follow it.
+struct CableTray: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var points: [Vec2]
+    /// Height above the floor; nil uses the run's tray height.
+    var heightM: Double?
+    var length: Double { CablePlanner.polylineLength(points) }
+}
+
+enum TrayRouting {
+    /// Closest point on a polyline and its distance along it.
+    static func project(_ p: Vec2, on pts: [Vec2]) -> (point: Vec2, along: Double, distance: Double)? {
+        guard pts.count >= 2 else { return nil }
+        var best: (Vec2, Double, Double)?
+        var walked = 0.0
+        for (a, b) in zip(pts, pts.dropFirst()) {
+            let seg = Segment(a: a, b: b)
+            let t = max(0, min(1, seg.closestParameter(to: p)))
+            let q = a + (b - a) * t
+            let d = q.distance(to: p)
+            if best == nil || d < best!.2 { best = (q, walked + seg.length * t, d) }
+            walked += seg.length
+        }
+        return best.map { (point: $0.0, along: $0.1, distance: $0.2) }
+    }
+
+    /// The part of a polyline between two distances along it, in travel order.
+    static func slice(_ pts: [Vec2], from s0: Double, to s1: Double) -> [Vec2] {
+        let lo = min(s0, s1), hi = max(s0, s1)
+        var out: [Vec2] = []
+        var walked = 0.0
+        func at(_ s: Double) -> Vec2 {
+            var w = 0.0
+            for (a, b) in zip(pts, pts.dropFirst()) {
+                let l = a.distance(to: b)
+                if s <= w + l || l == 0 { return l == 0 ? a : a + (b - a) * ((s - w) / l) }
+                w += l
+            }
+            return pts.last!
+        }
+        out.append(at(lo))
+        for (i, p) in pts.enumerated() where i > 0 {
+            walked += pts[i - 1].distance(to: p)
+            if walked > lo && walked < hi { out.append(p) }
+        }
+        out.append(at(hi))
+        return s0 <= s1 ? out : out.reversed()
+    }
+
+    /// Best route from `a` to `b` along one of the trays: straight to the tray, along it, straight off.
+    /// Nil when there are no trays, or going direct is shorter.
+    static func route(from a: Vec2, to b: Vec2, trays: [CableTray]) -> [Vec2]? {
+        var best: ([Vec2], Double)?
+        for t in trays where t.points.count >= 2 {
+            guard let pa = project(a, on: t.points), let pb = project(b, on: t.points) else { continue }
+            let mid = slice(t.points, from: pa.along, to: pb.along)
+            let path = [a] + mid + [b]
+            let len = CablePlanner.polylineLength(path)
+            if best == nil || len < best!.1 { best = (path, len) }
+        }
+        return best?.0
+    }
 }
 
 /// One cable from a closet to an AP, stored on the AP's floor.
@@ -142,6 +215,9 @@ enum CablePlanner {
         let path: [Vec2]
         switch run.routing {
         case .drawn where !run.waypoints.isEmpty: path = [start] + run.waypoints + [ap.position]
+        case .tray:
+            // On another floor the cable arrives by the riser above the closet, then takes this floor's trays.
+            path = TrayRouting.route(from: start, to: ap.position, trays: floor.trays ?? []) ?? autoRoute(from: start, to: ap.position)
         default: path = autoRoute(from: start, to: ap.position)
         }
         let horizontal = polylineLength(path)
@@ -210,7 +286,7 @@ enum CablePlanner {
                 run.closetId = c.id
                 run.closetFloorId = cf.id == floor.id ? nil : cf.id
                 run.riserPoint = cf.id == floor.id ? nil : c.position
-                run.routing = .auto
+                run.routing = (floor.trays ?? []).contains { $0.points.count >= 2 } ? .tray : .auto
                 run.waypoints = []
                 guard let e = estimate(run, floor: floor, closet: c, closetFloor: cf.id == floor.id ? nil : cf) else { continue }
                 if best == nil || e.channelM < best!.1 { best = (run, e.channelM) }
@@ -232,7 +308,14 @@ enum CablePlanner {
     }
 
     /// Port and PoE use of every switch in the site.
-    static func poeChecks(_ project: SiteProject) -> [PoECheck] {
+    static func poeChecks(_ project: SiteProject, catalog: [APModelSpec] = APCatalog.starter) -> [PoECheck] {
+        // A run without its own PoE takes the AP model's class from the catalogue, else 802.3at.
+        var apPoE: [String: Double] = [:]
+        for f in project.floors {
+            for a in f.accessPoints {
+                if let id = a.catalogId, let w = catalog.first(where: { $0.id == id })?.poeClass?.watts { apPoE[a.id] = w }
+            }
+        }
         var runsBySwitch: [String: [CableRun]] = [:]
         for f in project.floors { for r in f.cableRuns ?? [] { if let s = r.switchId { runsBySwitch[s, default: []].append(r) } } }
         var out: [PoECheck] = []
@@ -240,7 +323,7 @@ enum CablePlanner {
             for c in f.closets ?? [] {
                 for s in c.switches ?? [] {
                     let runs = runsBySwitch[s.id] ?? []
-                    out.append(PoECheck(switchName: s.name, closetName: c.name, drawW: runs.reduce(0) { $0 + ($1.poeW ?? 30) },
+                    out.append(PoECheck(switchName: s.name, closetName: c.name, drawW: runs.reduce(0) { $0 + ($1.poeW ?? apPoE[$1.apId] ?? 30) },
                                         budgetW: s.poeBudgetW, portsUsed: runs.count, ports: s.ports))
                 }
             }

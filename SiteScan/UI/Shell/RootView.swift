@@ -52,6 +52,9 @@ extension View {
             }
             .enterpriseDestinations()
             .plannerDestinations()
+            .navigationDestination(for: ClosetListRoute.self) { r in ClosetListView(projectId: r.projectId) }
+            .navigationDestination(for: RackRowsRoute.self) { r in RackRowsView(projectId: r.projectId, floorId: r.floorId) }
+            .navigationDestination(for: SiteDefaultsRoute.self) { r in SiteDefaultsView(projectId: r.projectId) }
     }
 }
 

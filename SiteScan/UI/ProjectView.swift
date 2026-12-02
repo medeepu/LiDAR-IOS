@@ -20,6 +20,8 @@ struct ProjectView: View {
 
     var body: some View {
         if let project {
+            // Lengths on this site use its own units when it overrides the app setting.
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     hero(project)
@@ -42,8 +44,15 @@ struct ProjectView: View {
                         NavigationLink(value: RFRoute(projectId: projectId)) {
                             tileLabel("antenna.radiowaves.left.and.right", "RF settings", "\(project.rfSettings.domain.name) · targets per area")
                         }.buttonStyle(TactileStyle())
+                        NavigationLink(value: ClosetListRoute(projectId: projectId)) {
+                            tileLabel("server.rack", "Closets", "\(project.floors.reduce(0) { $0 + ($1.closets?.count ?? 0) }) IDF and MDF")
+                        }.buttonStyle(TactileStyle())
                         NavigationLink(value: CableScheduleRoute(projectId: projectId)) {
                             tileLabel("cable.connector", "Cable schedule", "\(project.floors.reduce(0) { $0 + ($1.cableRuns?.count ?? 0) }) runs · CSV and XLSX")
+                        }.buttonStyle(TactileStyle())
+                        NavigationLink(value: SiteDefaultsRoute(projectId: projectId)) {
+                            tileLabel("slider.horizontal.below.square.filled.and.square", "Site defaults",
+                                      project.siteDefaults == nil ? "Uses the app settings" : "Overrides app settings")
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: ChannelPlanRoute(projectId: projectId)) {
                             tileLabel("dial.medium", "Channel plan", "Auto channels across floors")

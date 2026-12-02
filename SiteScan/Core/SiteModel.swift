@@ -174,7 +174,7 @@ enum APStatus: String, Codable, CaseIterable {
 }
 
 enum Mounting: String, Codable, CaseIterable {
-    case ceiling, wall, desk, aboveCeiling = "above_ceiling"
+    case ceiling, wall, desk, aboveCeiling = "above_ceiling", pole, dropRod = "drop_rod"
 
     var label: String {
         switch self {
@@ -182,6 +182,8 @@ enum Mounting: String, Codable, CaseIterable {
         case .wall: return "Wall"
         case .desk: return "Desk / shelf"
         case .aboveCeiling: return "Above false ceiling"
+        case .pole: return "Pole / mast"
+        case .dropRod: return "Drop rod (high ceilings)"
         }
     }
 }
@@ -291,6 +293,13 @@ struct Floor: Codable, Hashable, Identifiable {
     var alignOffset: Vec2?
     /// Coverage plans made by the auto-planner, newest last.
     var plans: [CoveragePlan]?
+    /// Shared cable trays and conduits (Infrastructure). Nil: none.
+    var trays: [CableTray]?
+    /// Floor alignment rotation about the plan origin, degrees clockwise, applied before `alignOffset`.
+    var alignRotationDeg: Double?
+    /// How the ceiling height was set: nil (scan), "manual" or "ar_plane_estimate"; and a confidence note.
+    var ceilingSource: String?
+    var ceilingNote: String?
 
     var hasGeometry: Bool { !walls.isEmpty }
 
@@ -338,6 +347,14 @@ struct SiteProject: Codable, Hashable, Identifiable {
     var rf: RFSettings?
     /// Exports made from this site, newest last.
     var exportHistory: [ExportRecord]?
+    /// Settings completion: archived sites leave the main lists and Needs attention. Nil: active.
+    var archivedAt: Date?
+    /// Site overrides of app defaults. Nil: use the app's setting.
+    var siteDefaults: SiteDefaults?
+    var isArchived: Bool { archivedAt != nil }
+
+    /// Units this site shows in, when it overrides the app setting.
+    var unitsOverride: UnitSystem? { siteDefaults?.units }
 
     /// RF settings with the app defaults filled in.
     var rfSettings: RFSettings { rf ?? RFSettings.defaults(country: "US") }
@@ -384,4 +401,18 @@ enum IDMaker {
         while used.contains("\(prefix)\(n)") { n += 1 }
         return "\(prefix)\(n)"
     }
+}
+
+
+/// What a site overrides of the app's defaults (Settings). Each nil field falls back to the app.
+struct SiteDefaults: Codable, Hashable {
+    var units: UnitSystem?
+    var apVendor: String?
+    var apModel: String?
+    var apMountHeightM: Double?
+    var apMounting: Mounting?
+    var apNamePattern: String?
+    var cableType: String?
+
+    var isEmpty: Bool { self == SiteDefaults() }
 }

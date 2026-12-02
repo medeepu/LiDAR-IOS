@@ -5,7 +5,7 @@ import Foundation
 
 struct SiteIssue: Hashable, Identifiable {
     enum Kind: String, Hashable, CaseIterable {
-        case notScanned, unsavedDraft, outlineGaps, unconfirmedWalls, apMissingID, apMissingMountPhoto, duplicateMAC, duplicateSerial
+        case notScanned, unsavedDraft, outlineGaps, unconfirmedWalls, apMissingID, apMissingMountPhoto, duplicateMAC, duplicateSerial, cableOverLimit
 
         var symbol: String {
             switch self {
@@ -16,13 +16,14 @@ struct SiteIssue: Hashable, Identifiable {
             case .apMissingID: return "barcode.viewfinder"
             case .apMissingMountPhoto: return "camera"
             case .duplicateMAC, .duplicateSerial: return "exclamationmark.2"
+            case .cableOverLimit: return "cable.connector"
             }
         }
         /// Higher sorts first.
         var severity: Int {
             switch self {
             case .duplicateMAC, .duplicateSerial: return 3
-            case .apMissingID, .outlineGaps: return 2
+            case .apMissingID, .outlineGaps, .cableOverLimit: return 2
             case .unconfirmedWalls, .apMissingMountPhoto, .unsavedDraft: return 1
             case .notScanned: return 0
             }
@@ -66,6 +67,13 @@ enum SiteInsights {
                     out.append(SiteIssue(kind: .unconfirmedWalls, projectId: p.id, floorId: f.id,
                                          title: "\(FloorVersioning.plural(unconfirmed, "wall")) unconfirmed", detail: where_))
                 }
+            }
+            for r in f.cableRuns ?? [] {
+                guard let e = CablePlanner.estimate(r, floor: f, in: p), e.status == .over else { continue }
+                let ap = f.accessPoints.first { $0.id == r.apId }?.name ?? "an AP"
+                out.append(SiteIssue(kind: .cableOverLimit, projectId: p.id, floorId: f.id, objectId: r.id,
+                                     title: String(format: "Cable to %@ is %.0f m", ap, e.channelM),
+                                     detail: (e.warning ?? "") + " " + where_))
             }
             for a in f.accessPoints {
                 if a.mac.isEmpty && a.serial.isEmpty {

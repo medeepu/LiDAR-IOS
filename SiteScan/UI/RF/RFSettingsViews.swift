@@ -304,6 +304,17 @@ struct RequirementProfileEditor: View {
                         optionalStepper("Data rate", value: $profile.minDataRateMbps, defaultValue: 24, range: 1...1200, unit: "Mbps", step: 6)
                     }
                     .listRowBackground(Theme.surface)
+                    Section {
+                        Stepper(value: Binding(get: { profile.maxUsersPerAP ?? 0 }, set: { profile.maxUsersPerAP = $0 == 0 ? nil : $0 }), in: 0...200, step: 5) {
+                            ValueRow(label: "Users per AP", value: profile.maxUsersPerAP.map { "up to \($0)" } ?? "No limit")
+                        }
+                        Stepper(value: Binding(get: { profile.maxDevicesPerAP ?? 0 }, set: { profile.maxDevicesPerAP = $0 == 0 ? nil : $0 }), in: 0...400, step: 5) {
+                            ValueRow(label: "Devices per AP", value: profile.maxDevicesPerAP.map { "up to \($0)" } ?? "No limit")
+                        }
+                    } header: { Text("Capacity") } footer: {
+                        Text("People per room come from its area type (m² per person, devices per person). The planner adds APs where a room has more devices than this allows. Typical values; tune them to the apps in use.")
+                    }
+                    .listRowBackground(Theme.surface)
                     Section("Location and interference") {
                         Stepper(value: Binding(get: { profile.minAudibleAPs ?? 0 }, set: { profile.minAudibleAPs = $0 == 0 ? nil : $0; if $0 > 0 && profile.audibleLevelDbm == nil { profile.audibleLevelDbm = -75 } }),
                                 in: 0...6) {

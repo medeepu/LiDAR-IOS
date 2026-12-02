@@ -34,6 +34,8 @@ struct FloorView: View {
 
     var body: some View {
         if let project, let floor {
+            // Lengths on this site use its own units when it overrides the app setting.
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let checkpoint { resumeCard(checkpoint) }
@@ -481,7 +483,7 @@ struct FloorView: View {
     }
 
     private func addPlanAP(at p: Vec2, floor: Floor, project: SiteProject) {
-        let defaults = AppSettingsStore.shared.settings
+        let defaults = AppSettingsStore.shared.settings.effective(for: project)
         var ap = AccessPoint(
             id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
             name: APNaming.next(pattern: defaults.apNamePattern, project: project, floor: floor),
@@ -509,6 +511,7 @@ struct FloorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
     let floorId: String
+    @State private var measureCeiling = false
 
     private var floor: Floor? { store.project(projectId)?.floors.first { $0.id == floorId } }
 
@@ -534,13 +537,22 @@ struct FloorSettingsView: View {
                             Spacer()
                             TextField("not set",
                                       value: Binding(get: { floor.ceilingHeightM.map { DisplayUnits.fromMetres($0) } },
-                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.ceilingHeightM = v.map { DisplayUnits.toMetres($0) } } }),
+                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) {
+                                                         $0.ceilingHeightM = v.map { DisplayUnits.toMetres($0) }
+                                                         $0.ceilingSource = "manual"; $0.ceilingNote = nil
+                                                     } }),
                                       format: .number.precision(.fractionLength(2)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                             Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                         }
+                        if let note = floor.ceilingNote {
+                            Label(note, systemImage: "ruler").font(Theme.caption).foregroundStyle(Theme.textDim)
+                        }
+                        if ScanSupport.isSupported {
+                            Button { measureCeiling = true } label: { Label("Measure the ceiling with AR", systemImage: "arrow.up.and.down.text.horizontal") }
+                        }
                         if FloorStacking.isHighCeiling(floor) {
-                            Label("High ceiling: LiDAR reaches about 5 m, so a scanned height above that is a lower bound. Type the height from drawings or a laser measure. The planner keeps APs at or below it.",
+                            Label("High ceiling: LiDAR reaches about 5 m, so a scanned height above that is a lower bound. Measure it with AR (plane estimate), or type it from drawings or a laser measure. The planner keeps APs at or below it.",
                                   systemImage: "arrow.up.to.line")
                                 .font(Theme.caption).foregroundStyle(Theme.warn)
                         }
@@ -570,6 +582,7 @@ struct FloorSettingsView: View {
             }
             .themedForm()
             .navigationTitle("Floor settings")
+            .fullScreenCover(isPresented: $measureCeiling) { CeilingEstimateView(projectId: projectId, floorId: floorId) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
