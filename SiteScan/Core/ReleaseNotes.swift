@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.10.0", date: "2 Dec 2026", items: [
+            "Library › Material library is now the app's own library: always there, even with no sites. Add your own materials there; new sites start with a copy, and new materials are added to existing sites too.",
+            "New device and appliance catalogue in Library: about 40 common network, security, IoT, AV and power models, plus microwaves, fridges, vending machines and DECT phones, with size, mounting, PoE and what each does to Wi-Fi. Add your own, import and export.",
+            "A detected device can be linked to a catalogue model from its page; the model fills in vendor, model and type.",
+            "New device types: microwave oven, refrigerator and DECT / cordless phone, under Appliances.",
+        ]),
         ReleaseNote(version: "0.9.0", date: "2 Dec 2026", items: [
             "New look: neutral greys with one blue accent, in light and dark, following the iPhone's appearance. New app icon.",
             "Scanning no longer freezes after a few minutes: the floor outline is built in the background, camera frames are released at once, and older scan sessions are freed.",

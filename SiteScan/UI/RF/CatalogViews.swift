@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 // used by the AP editor.
 
 struct APModelRoute: Hashable { var id: String }
-enum LibraryRoute: Hashable { case catalog, profiles, areaTypes }
+enum LibraryRoute: Hashable { case catalog, profiles, areaTypes, materials, devices }
 
 // MARK: Polar plot
 

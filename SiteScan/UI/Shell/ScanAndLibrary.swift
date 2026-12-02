@@ -104,6 +104,8 @@ struct ScanLauncherView: View {
 /// Library tab: material libraries, the AP catalogue, requirement profiles and area types.
 struct LibraryView: View {
     @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var house = MaterialLibraryStore.shared
+    @ObservedObject private var devices = DeviceCatalogStore.shared
 
     var body: some View {
         ScrollView {
@@ -111,69 +113,28 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Eyebrow("Library", color: Theme.accent)
                     Text("Reference data").font(Theme.serif(32)).foregroundStyle(Theme.text)
-                    Text("Materials found shows only what your scans found on each site, building and floor. The full catalogue is the list scans choose from; each site keeps its own copy, so edits for one site never change another.")
+                    Text("Catalogues are shared by every site and are here even before your first site. Add your own materials, AP models and devices, or import your team's lists.")
                         .font(Theme.body).foregroundStyle(Theme.textDim)
                 }
                 .padding(.top, 24)
 
-                SectionTitle(title: "Materials found", trailing: "\(store.projects.count) site(s)")
-                if store.projects.isEmpty {
-                    Text("Create a site to see the materials its scans find.").font(Theme.caption).foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading).softSurface()
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
-                            if i > 0 { Divider().overlay(Theme.hairline) }
-                            NavigationLink(value: ScannedMaterialsRoute(projectId: p.id, buildingId: nil)) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "square.split.bottomrightquarter").foregroundStyle(Theme.accent).frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(p.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                                        let found = ScannedMaterials.summary(floors: p.floors, library: p.materials).filter { !$0.isUnknown }.count
-                                        let b = p.buildings?.count ?? 1
-                                        Text("\(found) found · \(b) building(s) · \(p.floors.count) floor(s)")
-                                            .font(Theme.caption).foregroundStyle(Theme.textDim)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
-                                }
-                                .padding(.horizontal, 12).padding(.vertical, 11)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(TactileStyle(scale: 0.98))
-                        }
-                    }
-                    .softSurface(padding: 6)
-                }
-
-                SectionTitle(title: "Full catalogue", trailing: "\(MaterialLibrary.defaults.materials.count) built in")
+                SectionTitle(title: "Catalogues")
                 VStack(spacing: 0) {
-                    ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
-                        if i > 0 { Divider().overlay(Theme.hairline) }
-                        NavigationLink(value: MaterialsRoute(projectId: p.id)) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Theme.accent).frame(width: 28)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(p.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                                    let custom = p.materials.materials.filter { $0.custom == true }.count
-                                    Text("\(p.materials.materials.count) to choose from, with loss values" + (custom > 0 ? " · \(custom) custom" : ""))
-                                        .font(Theme.caption).foregroundStyle(Theme.textDim)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
-                            }
-                            .padding(.horizontal, 12).padding(.vertical, 11)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(TactileStyle(scale: 0.98))
-                    }
+                    let custom = house.custom.count
+                    libraryRow(.materials, "square.stack.3d.up.fill", "Material library",
+                               "\(house.library.materials.count - 1) materials with loss per band" + (custom > 0 ? " · \(custom) your own" : ""))
+                    Divider().overlay(Theme.hairline)
+                    libraryRow(.catalog, "wifi.router", "AP catalogue", "\(APCatalogStore.shared.models.count) models with bands, power and antenna patterns")
+                    Divider().overlay(Theme.hairline)
+                    let ownDevices = devices.local.filter { !devices.isBuiltIn($0.id) }.count
+                    libraryRow(.devices, "refrigerator", "Device and appliance catalogue",
+                               "\(devices.models.count) models: network, security, IoT, AV and appliances that affect Wi-Fi"
+                               + (ownDevices > 0 ? " · \(ownDevices) your own" : ""))
                 }
                 .softSurface(padding: 6)
 
-                SectionTitle(title: "Wi-Fi planning", trailing: "\(APCatalogStore.shared.models.count) AP models")
+                SectionTitle(title: "Wi-Fi planning")
                 VStack(spacing: 0) {
-                    libraryRow(.catalog, "wifi.router", "AP catalogue", "Vendor models with bands, power and antenna patterns")
-                    Divider().overlay(Theme.hairline)
                     libraryRow(.profiles, "target", "Requirement profiles", "\(RequirementProfile.builtIn.count) built in: signal, SNR and overlap targets")
                     Divider().overlay(Theme.hairline)
                     libraryRow(.areaTypes, "square.grid.3x3", "Area types", "\(AreaType.builtIn.count) built in: which profile each kind of room uses")
@@ -181,12 +142,58 @@ struct LibraryView: View {
                 .softSurface(padding: 6)
                 Text("Each site keeps its own copy of profiles and area types under the site's RF settings.")
                     .font(Theme.caption).foregroundStyle(Theme.textFaint)
+
+                if !store.projects.isEmpty {
+                    SectionTitle(title: "Materials found", trailing: "\(store.projects.count) site(s)")
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
+                            if i > 0 { Divider().overlay(Theme.hairline) }
+                            NavigationLink(value: ScannedMaterialsRoute(projectId: p.id, buildingId: nil)) {
+                                let found = ScannedMaterials.summary(floors: p.floors, library: p.materials).filter { !$0.isUnknown }.count
+                                siteRow("square.split.bottomrightquarter", p.name,
+                                        "\(found) found · \(p.buildings?.count ?? 1) building(s) · \(p.floors.count) floor(s)")
+                            }
+                            .buttonStyle(TactileStyle(scale: 0.98))
+                        }
+                    }
+                    .softSurface(padding: 6)
+
+                    SectionTitle(title: "Each site's materials")
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
+                            if i > 0 { Divider().overlay(Theme.hairline) }
+                            NavigationLink(value: MaterialsRoute(projectId: p.id)) {
+                                let custom = p.materials.materials.filter { $0.custom == true }.count
+                                siteRow("square.stack.3d.up", p.name,
+                                        "\(p.materials.materials.count) to choose from" + (custom > 0 ? " · \(custom) custom" : ""))
+                            }
+                            .buttonStyle(TactileStyle(scale: 0.98))
+                        }
+                    }
+                    .softSurface(padding: 6)
+                    Text("Each site keeps its own copy, so a change for one site never changes another.")
+                        .font(Theme.caption).foregroundStyle(Theme.textFaint)
+                }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
         }
         .themedBackground()
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func siteRow(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(Theme.accent).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                Text(text).font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .contentShape(Rectangle())
     }
 
     private func libraryRow(_ route: LibraryRoute, _ symbol: String, _ title: String, _ text: String) -> some View {

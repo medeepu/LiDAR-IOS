@@ -1,10 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The project's material catalog: search, filter by category, per-band loss, sources.
+/// A material catalogue: search, filter by category, per-band loss, sources. With a site it
+/// edits that site's own copy; without one (Library tab) it edits the app's library, which new
+/// sites start from and whose added materials are copied into existing sites.
 struct MaterialLibraryView: View {
     @EnvironmentObject var store: ProjectStore
-    let projectId: String
+    @ObservedObject private var house = MaterialLibraryStore.shared
+    let projectId: String?
     @State private var editing: Material?
     @State private var confirmReset = false
     @State private var query = ""
@@ -16,7 +19,17 @@ struct MaterialLibraryView: View {
     @State private var importError: String?
     @State private var exportURL: URL?
 
-    private var library: MaterialLibrary { store.project(projectId)?.materials ?? .defaults }
+    private var library: MaterialLibrary { projectId.flatMap { store.project($0)?.materials } ?? house.library }
+
+    /// Changes the site's copy, or the app library (then copies new materials into the sites).
+    private func mutate(_ change: (inout MaterialLibrary) -> Void) {
+        if let projectId {
+            store.update(projectId) { change(&$0.materials) }
+        } else {
+            house.update(change)
+            store.addMissingMaterials(house.custom)
+        }
+    }
 
     private var filtered: [Material] {
         library.materials.filter { m in
@@ -33,6 +46,10 @@ struct MaterialLibraryView: View {
                     Text("Loss per pass, 2.4 / 5 / 6 GHz").font(Theme.serif(24)).foregroundStyle(Theme.text)
                     Text("5 GHz values follow planning-tool defaults. Other bands are scaled with the ITU-R P.2040 curve for each material. Tap one to see sources and edit it. Add your own, or import your organisation's library (JSON or CSV) from the menu.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    Text(projectId == nil
+                         ? "This is the app's library. New sites start with a copy of it, and materials you add here are also added to existing sites. Each site can still change its own copy."
+                         : "This site's own copy. Changes here stay with this site. Materials for every site go in Library › Material library.")
+                        .font(Theme.caption).foregroundStyle(Theme.textFaint)
                 }
                 .padding(.top, 8)
                 if let importError {
@@ -93,7 +110,7 @@ struct MaterialLibraryView: View {
             .padding(.bottom, 40)
         }
         .themedBackground()
-        .navigationTitle("Materials")
+        .navigationTitle(projectId == nil ? "Material library" : "Site materials")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -118,15 +135,15 @@ struct MaterialLibraryView: View {
         }
         .sheet(item: $editing) { m in
             MaterialEditor(material: m,
-                           onSave: { saved in store.update(projectId) { $0.materials.upsert(saved) } },
+                           onSave: { saved in mutate { $0.upsert(saved) } },
                            onDelete: m.custom == true && library.contains(m.id)
-                               ? { store.update(projectId) { $0.materials.remove(m.id) }; Haptics.warning() } : nil,
+                               ? { mutate { $0.remove(m.id) }; Haptics.warning() } : nil,
                            canDuplicate: true)
                 .id(m.id)
         }
         .sheet(item: $importPlan) { box in
             MaterialImportSheet(plan: box.plan, fileName: importName) { replace in
-                store.update(projectId) { MaterialLibraryIO.apply(box.plan, to: &$0.materials, replaceChanged: replace) }
+                mutate { MaterialLibraryIO.apply(box.plan, to: &$0, replaceChanged: replace) }
                 Haptics.success()
             }
         }
@@ -150,7 +167,10 @@ struct MaterialLibraryView: View {
         }
         .confirmationDialog("Reset all materials to the built-in catalog? Your edits are lost.", isPresented: $confirmReset,
                             titleVisibility: .visible) {
-            Button("Reset", role: .destructive) { store.update(projectId) { $0.materials = .defaults }; Haptics.warning() }
+            Button("Reset", role: .destructive) {
+                if let projectId { store.update(projectId) { $0.materials = .defaults } } else { house.reset() }
+                Haptics.warning()
+            }
         }
     }
 }
@@ -163,7 +183,7 @@ extension MaterialLibraryView {
 
     func export(_ kind: FileKind, customOnly: Bool) {
         let list = customOnly ? library.materials.filter { $0.custom == true } : library.materials
-        let projectName = store.project(projectId)?.name ?? "SiteScan"
+        let projectName = projectId.flatMap { store.project($0)?.name } ?? "SiteScan"
         let base = "\(projectName) materials\(customOnly ? " (custom)" : "")"
             .replacingOccurrences(of: "/", with: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(base + (kind == .json ? ".json" : ".csv"))

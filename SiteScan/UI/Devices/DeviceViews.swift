@@ -372,6 +372,18 @@ struct DeviceDetailView: View {
                             ForEach(DeviceStatus.allCases, id: \.self) { s in Text(s.label).tag(s) }
                         }
                         TextField("Name", text: optional(d.name))
+                        NavigationLink {
+                            DeviceModelPicker(category: d.wrappedValue.category, selectedId: d.catalogModelId) { m in
+                                guard let m else { return }
+                                // The catalogue model fills in vendor, model and type.
+                                d.wrappedValue.vendor = m.vendor.isEmpty ? d.wrappedValue.vendor : m.vendor
+                                d.wrappedValue.model = m.model.isEmpty ? d.wrappedValue.model : m.model
+                                d.wrappedValue.category = m.category
+                            }
+                        } label: {
+                            LabeledContent("Catalogue model",
+                                           value: DeviceCatalogStore.shared.model(d.wrappedValue.catalogModelId)?.title ?? "None")
+                        }
                         TextField("Vendor", text: optional(d.vendor))
                         TextField("Model", text: optional(d.model))
                         TextField("MAC", text: optional(d.mac)).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -395,6 +407,9 @@ struct DeviceDetailView: View {
                         LabeledContent("Seen in", value: "\(d.wrappedValue.observations ?? 1) frame(s)")
                         LabeledContent("Position", value: DisplayUnits.point(d.wrappedValue.position.x, d.wrappedValue.position.y))
                         if let t = d.wrappedValue.labelText { LabeledContent("Label text", value: t) }
+                        if let m = DeviceCatalogStore.shared.model(d.wrappedValue.catalogModelId), let rf = m.rfNote {
+                            LabeledContent("Wi-Fi", value: rf)
+                        }
                         if d.wrappedValue.category.typicalPoEW > 0 {
                             LabeledContent("Typical PoE", value: "\(Int(d.wrappedValue.category.typicalPoEW)) W")
                         }

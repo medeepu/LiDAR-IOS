@@ -15,7 +15,7 @@ import Foundation
 
 /// Broad groups, for filters and colours.
 enum DeviceFamily: String, Codable, CaseIterable, Identifiable, Hashable {
-    case network, security, building, av, endpoints, power, other
+    case network, security, building, av, endpoints, power, appliances, other
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -25,6 +25,7 @@ enum DeviceFamily: String, Codable, CaseIterable, Identifiable, Hashable {
         case .av: return "Displays and AV"
         case .endpoints: return "Endpoints"
         case .power: return "Power"
+        case .appliances: return "Appliances"
         case .other: return "Unidentified"
         }
     }
@@ -36,6 +37,7 @@ enum DeviceFamily: String, Codable, CaseIterable, Identifiable, Hashable {
         case .av: return "#6FA8FF"
         case .endpoints: return "#B48CFF"
         case .power: return "#FF9F43"
+        case .appliances: return "#3FB5C4"
         case .other: return "#9AA3AD"
         }
     }
@@ -47,6 +49,7 @@ enum DeviceFamily: String, Codable, CaseIterable, Identifiable, Hashable {
         case .av: return "tv"
         case .endpoints: return "desktopcomputer"
         case .power: return "bolt"
+        case .appliances: return "refrigerator"
         case .other: return "questionmark.circle"
         }
     }
@@ -81,6 +84,8 @@ enum DeviceCategory: String, Codable, CaseIterable, Identifiable, Hashable {
     case printer, computer, voipPhone = "voip_phone", kiosk
     // Power
     case ups, pdu
+    // Appliances that matter for Wi-Fi (interference or a large metal body)
+    case microwave, refrigerator, cordlessPhone = "cordless_phone"
     // Found by shape only
     case ceilingDevice = "ceiling_device", other
 
@@ -117,6 +122,9 @@ enum DeviceCategory: String, Codable, CaseIterable, Identifiable, Hashable {
         case .kiosk: return "Kiosk / POS"
         case .ups: return "UPS"
         case .pdu: return "PDU"
+        case .microwave: return "Microwave oven"
+        case .refrigerator: return "Refrigerator"
+        case .cordlessPhone: return "DECT / cordless phone"
         case .ceilingDevice: return "Ceiling device (not identified)"
         case .other: return "Other device"
         }
@@ -153,6 +161,9 @@ enum DeviceCategory: String, Codable, CaseIterable, Identifiable, Hashable {
         case .kiosk: return "cart"
         case .ups: return "battery.100.bolt"
         case .pdu: return "powerplug"
+        case .microwave: return "microwave"
+        case .refrigerator: return "refrigerator"
+        case .cordlessPhone: return "phone.connection"
         case .ceilingDevice: return "circle.dashed"
         case .other: return "questionmark.circle"
         }
@@ -166,6 +177,7 @@ enum DeviceCategory: String, Codable, CaseIterable, Identifiable, Hashable {
         case .display, .television, .projector, .speaker, .videoConference: return .av
         case .printer, .computer, .voipPhone, .kiosk: return .endpoints
         case .ups, .pdu: return .power
+        case .microwave, .refrigerator, .cordlessPhone: return .appliances
         case .ceilingDevice, .other: return .other
         }
     }
@@ -241,6 +253,9 @@ enum DeviceCategory: String, Codable, CaseIterable, Identifiable, Hashable {
         case "phone", "desk_phone", "ip_phone": return .voipPhone
         case "loudspeaker", "ceiling_speaker": return .speaker
         case "occupancy_sensor", "pir": return .motionSensor
+        case "microwave_oven", "oven": return .microwave
+        case "fridge", "freezer": return .refrigerator
+        case "dect_phone", "cordless": return .cordlessPhone
         default: return nil
         }
     }
@@ -308,6 +323,8 @@ struct DetectedDevice: Codable, Hashable, Identifiable {
     /// Kept as a marking on the blueprint, the 3D model and the plan exports (PNG, SVG, DXF, PDF).
     /// Nil follows the default: confirmed devices are drawn, the others are not.
     var onPlan: Bool?
+    /// The device catalogue model this device is (DeviceCatalog), when one was picked.
+    var catalogModelId: String? = nil
 
     var family: DeviceFamily { category.family }
     /// Drawn on the blueprint and in the plan exports. Devices that became an AP are drawn as that AP.
@@ -393,6 +410,9 @@ enum DeviceKeywords {
         // Power
         ("smart ups", .ups, "APC", 0.85), ("apc", .ups, "APC", 0.45), ("eaton", .ups, "Eaton", 0.45), ("liebert", .ups, "Vertiv", 0.75),
         ("cyberpower", .ups, "CyberPower", 0.75), ("ups", .ups, nil, 0.35),
+        // Appliances that matter for Wi-Fi
+        ("microwave", .microwave, nil, 0.7), ("refrigerator", .refrigerator, nil, 0.6), ("fridge", .refrigerator, nil, 0.5),
+        ("gigaset", .cordlessPhone, "Gigaset", 0.75), ("dect", .cordlessPhone, nil, 0.55),
         ("pdu", .pdu, nil, 0.7), ("raritan", .pdu, "Raritan", 0.75), ("servertech", .pdu, "Server Technology", 0.75),
     ]
 

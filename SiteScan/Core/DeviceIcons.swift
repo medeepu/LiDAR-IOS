@@ -194,6 +194,15 @@ struct DeviceIcon: Hashable {
             return [rect(3.5, 8.5, 20.5, 15.5),
                     .circle(Vec2(7.5, 12), r: 1.7, filled: false), .circle(Vec2(12, 12), r: 1.7, filled: false),
                     .circle(Vec2(16.5, 12), r: 1.7, filled: false)]
+        case .microwave:
+            // Oven door with its window and two knobs.
+            return [rect(3.5, 6.5, 20.5, 17.5), rect(6, 9, 14.5, 15), dot(17.5, 10.3, 1), dot(17.5, 13.7, 1)]
+        case .refrigerator:
+            return [rect(7, 3.5, 17, 20.5), line(7, 10, 17, 10), line(9.5, 5.5, 9.5, 8), line(9.5, 12, 9.5, 15.5)]
+        case .cordlessPhone:
+            // Handset with an aerial and a radio wave.
+            return [rect(8.5, 8.5, 14.5, 20), line(13, 8.5, 13, 4.5), dot(11.5, 12, 0.9), line(10.5, 16.5, 12.5, 16.5),
+                    arcShape(13, 5, r: 3.8, from: -50, to: 40)]
         case .ceilingDevice:
             // Something on the ceiling, type not known yet.
             return [.circle(Vec2(12, 12), r: 6.5, filled: false), .circle(Vec2(12, 12), r: 1.6, filled: true),

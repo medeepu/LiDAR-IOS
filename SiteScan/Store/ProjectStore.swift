@@ -79,8 +79,24 @@ final class ProjectStore: ObservableObject {
         p.floors = [ground]
         p.schema = SiteHierarchy.currentSchema
         p.rf = RFSettings.defaults(country: AppSettingsStore.shared.settings.defaultCountry)
+        // A new site starts from the app's material library (built-in plus the organisation's own).
+        p.materials = MaterialLibraryStore.shared.library
         save(p)
         return p
+    }
+
+    /// Copies materials into every site that doesn't have them yet (matched by id). A site's own
+    /// copies and edits are left alone. Not an edit by the surveyor, so no audit entries.
+    func addMissingMaterials(_ ms: [Material]) {
+        guard !ms.isEmpty else { return }
+        for p in projects {
+            let missing = ms.filter { !p.materials.contains($0.id) }
+            guard !missing.isEmpty else { continue }
+            var q = p
+            for m in missing { q.materials.upsert(m) }
+            replaceInMemory(q)
+            scheduleWrite(q)
+        }
     }
 
     /// Name recorded in the audit trail. Set in Site details ("Surveyor").

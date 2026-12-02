@@ -31,6 +31,8 @@ extension View {
             .navigationDestination(for: LibraryRoute.self) { r in
                 switch r {
                 case .catalog: APCatalogView()
+                case .materials: MaterialLibraryView(projectId: nil)
+                case .devices: DeviceCatalogView()
                 case .profiles: RequirementProfilesView(projectId: nil)
                 case .areaTypes: AreaTypesView(projectId: nil)
                 }

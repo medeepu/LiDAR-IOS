@@ -30,6 +30,13 @@ final class AppSettingsStore: ObservableObject {
             UserDefaults.standard.set(true, forKey: themeKey)
             if s.appearance == .dark { s.appearance = .system; migrated = true }
         }
+        // Appliances (microwaves, fridges, DECT) arrived with the device catalogue: draw them on
+        // plans like every other type unless the surveyor turns them off.
+        let appliancesKey = "devices.appliances.v1"
+        if !UserDefaults.standard.bool(forKey: appliancesKey) {
+            UserDefaults.standard.set(true, forKey: appliancesKey)
+            if !s.devicePlanFamilies.contains(.appliances) { s.devicePlanFamilies.insert(.appliances); migrated = true }
+        }
         settings = s
         s.applyGlobals()
         Haptics.enabled = s.haptics
