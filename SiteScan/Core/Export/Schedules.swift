@@ -238,12 +238,12 @@ enum ScheduleBuilder {
                              .text(d.status.label), pct(d.confidence * 100), .text(d.sources.map { $0.label }.joined(separator: "; ")),
                              .text(d.vendor ?? ""), .text(d.model ?? ""), .text(d.mac ?? ""), .text(d.serial ?? ""),
                              n(d.position.x, 3), n(d.position.y, 3), n(d.heightM), .text(d.linkedAPId ?? ""), .text(d.linkedClosetId ?? ""),
-                             n(d.category.typicalPoEW, 0), .text(d.photoFile ?? ""), .text(d.notes ?? "")])
+                             n(d.category.typicalPoEW, 0), .text(d.isOnPlan ? "yes" : "no"), .text(d.photoFile ?? ""), .text(d.notes ?? "")])
             }
         }
         return Schedule(id: "devices", title: "IT and IoT devices",
                         columns: ["floor", "id", "name", "category", "family", "status", "confidence_pct", "found_by", "vendor", "model",
-                                  "mac", "serial", "x", "y", "height_m", "access_point", "closet", "typical_poe_w", "photo", "notes"],
+                                  "mac", "serial", "x", "y", "height_m", "access_point", "closet", "typical_poe_w", "on_plan", "photo", "notes"],
                         rows: rows)
     }
 

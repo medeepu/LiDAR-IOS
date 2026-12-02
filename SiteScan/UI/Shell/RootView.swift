@@ -24,6 +24,7 @@ extension View {
             .navigationDestination(for: TimelineRoute.self) { r in FloorTimelineView(projectId: r.projectId, floorId: r.floorId) }
             .navigationDestination(for: VersionRoute.self) { r in VersionDetailView(projectId: r.projectId, floorId: r.floorId, number: r.number) }
             .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
+            .navigationDestination(for: ScannedMaterialsRoute.self) { r in ScannedMaterialsView(projectId: r.projectId, buildingId: r.buildingId) }
             .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
             .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
             .navigationDestination(for: APModelRoute.self) { r in APModelDetailView(modelId: r.id) }

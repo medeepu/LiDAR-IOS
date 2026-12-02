@@ -18,6 +18,7 @@ final class FloorScanSession: ObservableObject {
         case roomDone
         case merging
         case finished
+        case paused           // saved to continue later
         case failed(String)
     }
 
@@ -50,6 +51,31 @@ final class FloorScanSession: ObservableObject {
     private(set) var writtenFiles: Set<String> = []
     /// Devices found by this scan (for the Review button).
     @Published private(set) var devicesFound = 0
+
+    // Pause and continue later (ScanPauseRecord).
+    /// Stop after the room being scanned and pause.
+    var pauseAfterRoom = false
+    @Published private(set) var pausing = false
+    /// Map from the paused session, waiting for the capture screen to relocalise with it.
+    private(set) var relocalizeMap: ARWorldMap?
+    /// Lining up with the paused session's map before the next room starts.
+    @Published private(set) var relocalizing = false
+    /// The paused session's coordinates were recovered, so old and new rooms share one frame.
+    @Published private(set) var relocalized = false
+    /// This scan continues a paused one.
+    private(set) var pauseRecord: ScanPauseRecord?
+    /// LiDAR mesh points and mesh files from the sessions before this one (a paused scan).
+    private var priorSamples: [MeshSample] = []
+    private var priorMeshFiles: [String] = []
+    /// This session continues a scan saved by an earlier session.
+    private var fromEarlierSession = false
+    /// The mesh file this session's pauses write (one per session, rewritten on each pause).
+    private var thisSessionPart: String?
+    /// Earlier sessions' mesh points, when they share the coordinates of the rooms being merged:
+    /// this session lined up with them, or no new room was scanned in this session.
+    private var earlierSamples: [MeshSample] {
+        fromEarlierSession && (relocalized || rooms.count == resumedRooms) ? priorSamples : []
+    }
 
     init(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) {
         self.projectId = projectId
@@ -118,6 +144,100 @@ final class FloorScanSession: ObservableObject {
         if let checkpointFolder { ScanCheckpoint.save(room, index: rooms.count, in: checkpointFolder) }
         coach.roomFinished(room)
         state = .roomDone
+        if pauseAfterRoom {
+            pauseAfterRoom = false
+            Task { await pause() }
+        }
+    }
+
+    // MARK: Pause and continue later
+
+    /// Continues a paused scan: its photos come back now, and the capture screen lines the
+    /// new session up with the saved map before the next room starts.
+    func restore(_ loaded: ScanCheckpoint.Loaded) {
+        pauseRecord = loaded.record
+        fromEarlierSession = true
+        priorSamples = loaded.samples
+        priorMeshFiles = loaded.record.meshFiles
+        coach.restore(loaded.photos)
+        relocalizeMap = loaded.map
+        relocalizing = loaded.map != nil
+    }
+
+    /// Called by the capture screen when lining up ends: `ok` when ARKit relocalised, false when
+    /// the surveyor chose to go on without it.
+    func relocalizationEnded(ok: Bool) {
+        relocalizeMap = nil
+        relocalizing = false
+        relocalized = ok
+        if ok { Haptics.success() }
+    }
+
+    /// Saves everything needed to continue later and stops the camera and LiDAR.
+    /// The rooms are already checkpointed; this adds ARKit's map, the mesh and photos so far.
+    func pause() async {
+        guard let folder = checkpointFolder, !rooms.isEmpty else {
+            lastSummary = "Finish at least one room before pausing."
+            return
+        }
+        pausing = true
+        await coach.waitForPhotos()
+        let status = arSession.currentFrame.map { Self.mapStatus($0.worldMappingStatus) } ?? "not_available"
+        let map: ARWorldMap? = await withCheckedContinuation { c in
+            arSession.getCurrentWorldMap { map, _ in c.resume(returning: map) }
+        }
+        var photos: [EvidenceItem] = []
+        var jpegs: [(name: String, jpeg: Data)] = []
+        for (i, e) in coach.evidence.enumerated() {
+            var item = e.item
+            if let d = e.jpeg {
+                let name = String(format: "ev_%03d.jpg", i + 1)
+                item.file = name
+                jpegs.append((name, d))
+            } else {
+                item.file = nil
+            }
+            photos.append(item)
+        }
+        // Mesh from before an earlier pause only counts when this session lined up with it.
+        let samples = MeshSampleCodec.merge(earlierSamples, MeshSampler.samples(from: arSession))
+        var meshFiles = priorMeshFiles
+        let part = thisSessionPart ?? "mesh_part\(priorMeshFiles.count + 1).obj"
+        if MeshSampler.writeOBJ(from: arSession, to: folder.appendingPathComponent(part)) > 0 {
+            meshFiles.append(part)
+            thisSessionPart = part
+        }
+        let record = ScanPauseRecord(pausedAt: Date(), setup: setup, rooms: rooms.count, hasWorldMap: map != nil, mapStatus: status,
+                                     photos: photos, meshSamples: samples.count, meshFiles: meshFiles,
+                                     parts: (pauseRecord?.parts ?? 0) + 1,
+                                     scanSeconds: (pauseRecord?.scanSeconds ?? 0) + coach.elapsed)
+        let photoFiles = jpegs
+        let ok = await Task.detached(priority: .utility) {
+            ScanCheckpoint.writePause(record, map: map, samples: samples, photos: photoFiles, in: folder)
+        }.value
+        // Nothing needs the camera or LiDAR until the surveyor continues.
+        arSession.pause()
+        pausing = false
+        lastSummary = ok
+            ? "Paused with \(rooms.count) room(s) and \(photos.count) photo(s) saved. Continue from the floor page whenever you're back. " + record.resumeAdvice
+            : "The rooms are saved, but the map of the space couldn't be written (storage full?). You can still continue later; check that the rooms line up."
+        state = .paused
+        Haptics.success()
+    }
+
+    /// Continues straight away after a pause, in the same session.
+    func continueAfterPause() {
+        scanNextRoom()
+    }
+
+    private static func mapStatus(_ s: ARFrame.WorldMappingStatus) -> String {
+        switch s {
+        case .mapped: return "mapped"
+        case .extending: return "extending"
+        case .limited: return "limited"
+        case .notAvailable: return "not_available"
+        @unknown default: return "limited"
+        }
     }
 
     func roomFailed(_ error: Error) {
@@ -170,7 +290,8 @@ final class FloorScanSession: ObservableObject {
                                             library: project.materials)
 
         // True object outlines and heights from the LiDAR mesh (RoomPlan only gives boxes).
-        let samples = MeshSampler.samples(from: arSession)
+        // Mesh points from before a pause count when the sessions were lined up.
+        let samples = MeshSampleCodec.merge(earlierSamples, MeshSampler.samples(from: arSession))
         var obstacles = out.obstacles
         let traced = ObjectShape.refine(&obstacles, samples: samples, floorY: out.floorWorldY)
 
@@ -213,6 +334,19 @@ final class FloorScanSession: ObservableObject {
             evidence.append(EvidenceItem(id: "ev_mesh", kind: .mesh, file: meshName, objectType: "floor", objectId: floorId,
                                          at: Date(), cameraPosition: nil, cameraHeadingRad: nil,
                                          detail: "LiDAR mesh, \(meshVerts) vertices (OBJ, ARKit world metres)"))
+        }
+        // Mesh of each part scanned before a pause, kept as evidence too.
+        if let checkpointFolder {
+            for (i, part) in priorMeshFiles.enumerated() {
+                let name = "scan_\(short)_mesh_part\(i + 1).obj"
+                let dest = store.assetURL(projectId: projectId, file: name)
+                try? FileManager.default.removeItem(at: dest)
+                guard (try? FileManager.default.copyItem(at: checkpointFolder.appendingPathComponent(part), to: dest)) != nil else { continue }
+                files.append(name)
+                evidence.append(EvidenceItem(id: "ev_mesh_part\(i + 1)", kind: .mesh, file: name, objectType: "floor", objectId: floorId,
+                                             at: pauseRecord?.pausedAt ?? Date(), cameraPosition: nil, cameraHeadingRad: nil,
+                                             detail: "LiDAR mesh scanned before pause \(i + 1) (OBJ, \(relocalized ? "same" : "its own") coordinates)"))
+            }
         }
         for o in obstacles where o.shapeSource == "lidar_mesh" {
             evidence.append(EvidenceItem(id: "ev_shape_\(o.id)", kind: .measurement, file: nil, objectType: "obstacle", objectId: o.id,
@@ -318,8 +452,14 @@ final class FloorScanSession: ObservableObject {
                                                      retention: settings.retention,
                                                      versionLabel: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan")
         }
-        let resumedText = resumedRooms > 0 && rooms.count > resumedRooms
-            ? " \(resumedRooms) room(s) came from the interrupted scan; check that they line up with the rooms scanned after it." : ""
+        let resumedText: String
+        if resumedRooms > 0 && rooms.count > resumedRooms {
+            resumedText = fromEarlierSession && relocalized
+                ? " \(resumedRooms) room(s) came from the paused scan and were lined up with its saved map."
+                : " \(resumedRooms) room(s) came from an earlier session; check that they line up with the rooms scanned after it."
+        } else {
+            resumedText = ""
+        }
         lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
             + deviceText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)

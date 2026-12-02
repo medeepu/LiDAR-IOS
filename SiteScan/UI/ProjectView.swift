@@ -45,8 +45,12 @@ struct ProjectView: View {
 
                     SectionTitle(title: "Model & export")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                        NavigationLink(value: ScannedMaterialsRoute(projectId: projectId, buildingId: nil)) {
+                            tileLabel("square.split.bottomrightquarter", "Materials scanned",
+                                      "\(Set(project.floors.flatMap { $0.walls.map { $0.materialId } }).subtracting([MaterialLibrary.unknownId]).count) found on this site")
+                        }.buttonStyle(TactileStyle())
                         NavigationLink(value: MaterialsRoute(projectId: projectId)) {
-                            tileLabel("square.stack.3d.up.fill", "Materials", "\(project.materials.materials.count) with dB per band")
+                            tileLabel("square.stack.3d.up.fill", "Material library", "\(project.materials.materials.count) with dB per band")
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: PairsRoute(projectId: projectId)) {
                             tileLabel("point.3.connected.trianglepath.dotted", "AP pairs", "Distances & walls between")

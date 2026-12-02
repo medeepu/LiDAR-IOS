@@ -144,6 +144,13 @@ Honest limits: without a trained model, cameras, smoke detectors, sensors and ne
 
 **Heat and battery.** Live detection runs on one camera frame every 1 s while cool and every 2.5 s when warm (`PowerBudget.detectionS`), and stops when hot or in Battery saver while warm. Each pass is a low-priority background job (fast text mode, the model on the Neural Engine every other pass), skipped while the last one is still running and when tracking is poor; only the pixel buffer is held, never the ARFrame. After-the-scan detection runs once on the mesh samples the scan already reads. The 3D view draws only when it changes; the mesh file loads only when its view is opened. Setting detection to *After the scan* adds no camera work at all.
 
+### Pause a scan, materials scanned, devices on the blueprint
+
+- **Pause and continue later.** During a scan, "Finish this room and pause" (or "Pause and continue later" after a room) saves the rooms, ARKit's map of the space (ARWorldMap), the LiDAR mesh points and the photos so far in `<site>/inprogress/<floorId>/`, then stops the camera and LiDAR. The floor page and Home ("Scans to continue") offer "Continue scan" any day after. Continuing first lines the new AR session up with the saved map (point the camera at walls you already scanned), so new rooms join the saved ones in the same coordinates and StructureBuilder merges them. If the place changed or it takes too long, "Start without lining up" goes on in new coordinates, as an interrupted scan always did. "Finish with N" finishes from the saved rooms and mesh without scanning more. A scan can be paused any number of times; each part's mesh is kept as evidence.
+- **Materials scanned.** Each site (Model & export › Materials scanned) and each building has a list of only the materials found there: walls, length, area, thickness range, doors, windows and objects per material, how many walls are confirmed, and the floors they're on. Filter to confirmed only; share as CSV. The full library is still under Material library.
+- **Devices on the blueprint.** Each detected device has a pin: kept on the blueprint or left off. Kept devices are drawn on the 2D plan, the 3D model and the PNG, SVG, DXF (layers DEVICE and DEVICE_LABEL) and PDF exports. Left-off devices stay in the device list, the devices schedule (`on_plan` column) and the JSON (`on_plan`). In bulk: the "Blueprint" menu in the device review keeps or leaves off what the list shows, all confirmed, or one type. Settings › IT and IoT device detection › On the blueprint when confirmed picks which types go on automatically when you confirm them (all by default).
+- **Heat and battery.** Pausing stops the camera and LiDAR at once. Saving the map, mesh and photos runs once, off the main thread (a few MB to a few tens of MB). Lining up checks tracking twice a second and nothing else runs until it's done. The materials list is one pass over the walls when the screen opens. Device markings are a few shapes per device. None of these add work while scanning.
+
 ### Scanning and editing
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
@@ -280,6 +287,8 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Verify]** `RoomCaptureView(frame:arSession:)` and `captureSession.stop(pauseARSession: false)` (iOS 17 multi-room APIs).
 - **[Verify]** `StructureBuilder(options: [.beautifyObjects]).capturedStructure(from:)` and the `CapturedStructure` properties (`walls`, `doors`, `windows`, `openings`, `floors`, `objects`, `rooms`). There's a fallback if merging fails at runtime.
 - **[Verify]** `CapturedRoom.Section.Label` cases used for room names.
+- **[Verify]** Continuing a paused scan: running the shared ARSession with `ARWorldTrackingConfiguration.initialWorldMap`, waiting for `.normal` tracking, then starting `RoomCaptureSession` on that ARSession keeps the relocalised coordinates (WWDC23 "Explore enhancements to RoomPlan" describes this). If the new rooms land offset from the saved ones, this is where to look.
+- **[Guess]** An ARWorldMap of a large floor can be 10 to 50 MB. It is deleted when the floor scan finishes or is discarded.
 - **[Verify]** Re-running the shared ARSession with an `ARWorldTrackingConfiguration` (mesh + depth) *without* reset options keeps the scan's world origin. If AP spheres don't sit where you tapped relative to the wall overlay, this is the place to look.
 
 ## 7. Roadmap

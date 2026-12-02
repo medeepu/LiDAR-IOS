@@ -6,14 +6,15 @@ import Foundation
 //   WALL_<MATERIAL>   wall centrelines, one layer per material id
 //   WALLFACE          both faces of each wall (offset by half the thickness), for CAD viewers
 //   DOOR / WINDOW / OPENING, DOOR_SWING, OBSTACLE, ROOM, ROOM_LABEL, OUTLINE (stitched building outline),
-//   WALL_TAG (id + thickness), DIMENSION (AR-measured lines), AP, AP_LABEL, TEXT
+//   WALL_TAG (id + thickness), DIMENSION (AR-measured lines), AP, AP_LABEL, DEVICE, DEVICE_LABEL
+//   (IT and IoT devices kept on the plan), TEXT
 
 enum DXFExporter {
     static func dxf(floor: Floor, library: MaterialLibrary) -> String {
         var layers: [String: Int] = [
             "WALLFACE": 8, "DOOR": 30, "WINDOW": 4, "OPENING": 9, "OBSTACLE": 6,
             "ROOM": 254, "AP": 3, "AP_LABEL": 3, "TEXT": 7,
-            "DOOR_SWING": 30, "ROOM_LABEL": 7, "OUTLINE": 1, "WALL_TAG": 8, "DIMENSION": 2,
+            "DOOR_SWING": 30, "ROOM_LABEL": 7, "OUTLINE": 1, "WALL_TAG": 8, "DIMENSION": 2, "DEVICE": 5, "DEVICE_LABEL": 5,
         ]
         for w in floor.walls {
             let name = wallLayer(w.materialId)
@@ -86,6 +87,11 @@ enum DXFExporter {
         for ap in floor.accessPoints {
             e.circle(ap.position, radius: 0.2, layer: "AP")
             e.text(ap.name, at: ap.position + Vec2(0.3, 0.3), height: 0.25, layer: "AP_LABEL")
+        }
+        for d in floor.planDevices {
+            let p = d.position, h = 0.1
+            e.polyline([p + Vec2(-h, -h), p + Vec2(h, -h), p + Vec2(h, h), p + Vec2(-h, h)], layer: "DEVICE", closed: true)
+            e.text(d.displayName, at: p + Vec2(0.2, -0.3), height: 0.15, layer: "DEVICE_LABEL")
         }
         e.pair(0, "ENDSEC")
         e.pair(0, "EOF")

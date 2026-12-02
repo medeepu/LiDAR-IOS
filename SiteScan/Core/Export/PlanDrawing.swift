@@ -23,6 +23,8 @@ struct PlanStyle {
     var showOutline: Bool = true
     var showRoomAreas: Bool = true
     var showDimensions: Bool = true
+    /// IT and IoT devices kept on the plan (DetectedDevice.isOnPlan).
+    var showDevices: Bool = true
     var title: String? = nil
 }
 
@@ -148,6 +150,20 @@ struct PlanDrawing {
                                  stroke: selected ? "#FF1744" : "#1B5E20", strokeWidthPx: 2))
             prims.append(.text(at: ap.position + Vec2(0, 14 / ppm), text: ap.name, sizePx: 11,
                                color: "#1B5E20", anchor: .middle, bold: true))
+        }
+
+        // IT and IoT devices kept on the plan: a small square in the family colour, with a label.
+        if style.showDevices {
+            let h = 5 / ppm
+            for d in floor.planDevices {
+                let p = d.position
+                let selected = d.id == selectedId
+                prims.append(.polygon(points: [p + Vec2(-h, -h), p + Vec2(h, -h), p + Vec2(h, h), p + Vec2(-h, h)],
+                                      fill: d.family.colorHex, fillOpacity: 1, stroke: selected ? "#FF1744" : "#263238",
+                                      strokeWidthPx: selected ? 2 : 1))
+                prims.append(.text(at: p + Vec2(0, -12 / ppm), text: d.displayName, sizePx: 9,
+                                   color: "#37474F", anchor: .middle, bold: false))
+            }
         }
 
         // Footer: title, scale bar, legend.

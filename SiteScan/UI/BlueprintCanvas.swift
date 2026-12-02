@@ -78,7 +78,7 @@ extension BlueprintLayers {
     func shownDevices(_ floor: Floor) -> [DetectedDevice] {
         guard devices else { return [] }
         return floor.activeDevices.filter { d in
-            d.linkedAPId == nil && !hiddenDeviceFamilies.contains(d.family) && (unconfirmedDevices || d.status == .confirmed)
+            !hiddenDeviceFamilies.contains(d.family) && d.isShown(includeUnconfirmed: unconfirmedDevices)
         }
     }
 }

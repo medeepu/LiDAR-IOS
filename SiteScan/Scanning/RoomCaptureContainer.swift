@@ -12,9 +12,14 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     var onError: ((Error) -> Void)?
     var onLiveUpdate: ((LiveRoomSnapshot) -> Void)?
     var onInstruction: ((String) -> Void)?
+    /// A paused scan's map: the session first relocalises with it, then the room starts.
+    var initialWorldMap: ARWorldMap?
+    /// true when ARKit relocalised, false when the surveyor went on without it.
+    var onRelocalized: ((Bool) -> Void)?
 
     private var captureView: RoomCaptureView!
     private var isRunning = false
+    private var relocTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -29,9 +34,60 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !isRunning, relocTimer == nil else { return }
+        if let map = initialWorldMap { relocalize(with: map) } else { startCapture() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        relocTimer?.invalidate()
+        relocTimer = nil
+    }
+
+    private func startCapture() {
         guard !isRunning else { return }
         isRunning = true
         captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    }
+
+    // MARK: Continuing a paused scan
+
+    /// Runs world tracking with the saved map until ARKit recognises the place, then starts the
+    /// room on the same session, so new rooms land in the paused scan's coordinates.
+    /// [Verify] WWDC23 "Explore enhancements to RoomPlan": relocalise the ARSession with the saved
+    /// ARWorldMap first, then run RoomCaptureSession on that ARSession.
+    private func relocalize(with map: ARWorldMap) {
+        let cfg = ARWorldTrackingConfiguration()
+        cfg.initialWorldMap = map
+        cfg.planeDetection = [.horizontal, .vertical]
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            cfg.sceneReconstruction = .meshWithClassification
+        }
+        arSession.run(cfg, options: [.resetTracking, .removeExistingAnchors])
+        // Twice a second is plenty to notice tracking change; nothing else runs meanwhile.
+        relocTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkRelocalization() }
+        }
+    }
+
+    private func checkRelocalization() {
+        // With an initial map, tracking stays limited (relocalizing) until ARKit matches the place.
+        guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
+        endRelocalization(ok: true)
+    }
+
+    /// Goes on without lining up (the place changed, or it's taking too long).
+    func skipRelocalization() {
+        guard initialWorldMap != nil else { return }
+        endRelocalization(ok: false)
+    }
+
+    private func endRelocalization(ok: Bool) {
+        relocTimer?.invalidate()
+        relocTimer = nil
+        initialWorldMap = nil
+        onRelocalized?(ok)
+        startCapture()
     }
 
     /// Ends this room but keeps the ARSession running for the next room / AR annotation.
@@ -71,6 +127,7 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 final class RoomCaptureHandle: ObservableObject {
     weak var controller: RoomCaptureViewController?
     func stopRoom() { controller?.stopRoom() }
+    func skipRelocalization() { controller?.skipRelocalization() }
 }
 
 struct RoomCaptureContainer: UIViewControllerRepresentable {
@@ -84,6 +141,8 @@ struct RoomCaptureContainer: UIViewControllerRepresentable {
         vc.onError = { error in Task { @MainActor in session.roomFailed(error) } }
         vc.onLiveUpdate = { snap in Task { @MainActor in session.coach.update(snap) } }
         vc.onInstruction = { id in Task { @MainActor in session.coach.instruction(id) } }
+        vc.initialWorldMap = session.relocalizing ? session.relocalizeMap : nil
+        vc.onRelocalized = { ok in Task { @MainActor in session.relocalizationEnded(ok: ok) } }
         handle.controller = vc
         return vc
     }
@@ -413,6 +472,19 @@ struct ScanFloorView: View {
     @ViewBuilder
     private var controls: some View {
         switch session.state {
+        case .ready where session.relocalizing, .scanning where session.relocalizing:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Lining up with the paused scan…").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                }
+                Text(session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+                Button("Start without lining up") { handle.skipRelocalization() }
+                    .buttonStyle(GhostButtonStyle())
+                Text("Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+            }
         case .ready, .scanning:
             let checklist = ScanCompleteness.progress(coach.roomChecklist)
             let progress = ScanProgress.overall(coverage: coach.coverageFraction, checklist: checklist, mode: session.setup.mode)
@@ -428,6 +500,16 @@ struct ScanFloorView: View {
                     handle.stopRoom()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                if session.checkpointFolder != nil {
+                    Button {
+                        session.pauseAfterRoom = true
+                        session.state = .processing
+                        handle.stopRoom()
+                    } label: {
+                        Label("Finish this room and pause", systemImage: "pause.circle").font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.textDim)
+                }
             }
         case .processing:
             HStack { ProgressView(); Text("Processing room…").font(Theme.bodyBold).foregroundStyle(Theme.text) }
@@ -435,9 +517,34 @@ struct ScanFloorView: View {
             VStack(spacing: 8) {
                 Text("Room \(session.rooms.count) captured. Walk through the door to the next room with the camera up, so the rooms line up. Scanning both sides of a wall measures its thickness.")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
+                if session.pausing {
+                    HStack { ProgressView(); Text("Saving the scan to continue later…").font(Theme.caption).foregroundStyle(Theme.text) }
+                } else {
+                    HStack {
+                        Button("Scan next room") { session.scanNextRoom() }.buttonStyle(GhostButtonStyle())
+                        Button("Finish floor") { Task { await session.finish(store: store) } }.buttonStyle(PrimaryButtonStyle())
+                    }
+                    if session.checkpointFolder != nil {
+                        Button {
+                            Task { await session.pause() }
+                        } label: {
+                            Label("Pause and continue later", systemImage: "pause.circle").font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.textDim)
+                    }
+                }
+            }
+        case .paused:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Scan paused", systemImage: "pause.circle.fill").font(Theme.bodyBold).foregroundStyle(Theme.accent)
+                if let s = session.lastSummary { Text(s).font(Theme.caption).foregroundStyle(Theme.textDim) }
                 HStack {
-                    Button("Scan next room") { session.scanNextRoom() }.buttonStyle(GhostButtonStyle())
-                    Button("Finish floor") { Task { await session.finish(store: store) } }.buttonStyle(PrimaryButtonStyle())
+                    Button("Keep scanning now") { session.continueAfterPause() }.buttonStyle(GhostButtonStyle())
+                    Button("Close") {
+                        coach.stop()
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
             }
         case .merging:

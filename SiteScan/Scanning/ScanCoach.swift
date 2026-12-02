@@ -445,6 +445,13 @@ final class ScanCoach: ObservableObject {
         }
     }
 
+    /// Photo evidence from before a pause, put back first so numbering and counts carry on.
+    func restore(_ items: [(item: EvidenceItem, jpeg: Data?)]) {
+        guard !items.isEmpty else { return }
+        evidence = items + evidence
+        evidenceCount = evidence.count
+    }
+
     static func jpeg(_ frame: ARFrame) -> Data? { jpeg(frame.capturedImage) }
 
     /// Camera image, upright for portrait, half size, as JPEG.

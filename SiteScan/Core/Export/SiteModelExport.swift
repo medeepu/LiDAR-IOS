@@ -249,6 +249,8 @@ struct SiteModelDocument: Codable {
         var accessPoint: String?
         var closet: String?
         var typicalPoeW: Double?
+        /// Drawn on the blueprint and plan exports.
+        var onPlan: Bool?
     }
 
     struct ScanDTO: Codable {
@@ -469,7 +471,7 @@ enum SiteModelExporter {
                                     status: d.status.rawValue, confidence: d.confidence, sources: d.sources.map { $0.rawValue },
                                     positionM: d.position, heightM: d.heightM.rounded(toPlaces: 3), vendor: d.vendor, model: d.model,
                                     mac: d.mac, serial: d.serial, photo: d.photoFile, accessPoint: d.linkedAPId, closet: d.linkedClosetId,
-                                    typicalPoeW: d.category.typicalPoEW > 0 ? d.category.typicalPoEW : nil)
+                                    typicalPoeW: d.category.typicalPoEW > 0 ? d.category.typicalPoEW : nil, onPlan: d.isOnPlan)
     }
 
     static func closetDTO(_ c: Closet) -> SiteModelDocument.ClosetDTO {

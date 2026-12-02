@@ -74,6 +74,11 @@ struct SettingsView: View {
                 Toggle("Photo of each new device", isOn: app.binding(\.detectionPhotos))
                     .disabled(app.settings.detectionMode != .live)
                 Toggle("Review devices and data after each scan", isOn: app.binding(\.reviewAfterScan))
+                NavigationLink { DevicePlanFamiliesView() } label: {
+                    LabeledContent("On the blueprint when confirmed",
+                                   value: app.settings.devicePlanFamilies.count == DeviceFamily.allCases.count ? "All types"
+                                       : "\(app.settings.devicePlanFamilies.count) of \(DeviceFamily.allCases.count) types")
+                }
                 NavigationLink { DetectionModelView() } label: {
                     LabeledContent("Detection model", value: DeviceModelStore.installedName ?? "None")
                 }
@@ -306,6 +311,32 @@ private struct ViewLayersSettingsView: View {
         .scrollContentBackground(.hidden)
         .themedBackground()
         .navigationTitle(is3D ? "3D layers" : "2D layers")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings › Device detection › On the blueprint: which device types are drawn on the plan and
+/// in plan exports when confirmed. Each device can still be kept or left off on its own.
+struct DevicePlanFamiliesView: View {
+    @ObservedObject private var app = AppSettingsStore.shared
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(DeviceFamily.allCases) { f in
+                    Toggle(isOn: Binding(get: { app.settings.devicePlanFamilies.contains(f) },
+                                         set: { on in if on { app.settings.devicePlanFamilies.insert(f) } else { app.settings.devicePlanFamilies.remove(f) } })) {
+                        Label(f.title, systemImage: f.symbol)
+                    }
+                }
+            } footer: {
+                Text("When you confirm a device of a type that is on here, it is kept as a marking on the 2D plan, the 3D model and the PNG, SVG, DXF and PDF exports. Types that are off stay in the device list and the device schedule but aren't drawn. You can change any single device in the review or on the device's page.")
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .scrollContentBackground(.hidden)
+        .themedBackground()
+        .navigationTitle("On the blueprint")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

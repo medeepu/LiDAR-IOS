@@ -255,6 +255,9 @@ struct AppSettings: Codable, Hashable {
     var retention: ScanRetention = ScanRetention()
     /// Default view and layers for 2D and 3D.
     var views: ViewPrefs = ViewPrefs()
+    /// Device families that go on the blueprint and plan exports when confirmed. Each device can
+    /// still be kept or left out on its own.
+    var devicePlanFamilies: Set<DeviceFamily> = Set(DeviceFamily.allCases)
 
     init() {}
 
@@ -307,6 +310,7 @@ struct AppSettings: Codable, Hashable {
         reviewAfterScan = (try? c.decode(Bool.self, forKey: .reviewAfterScan)) ?? d.reviewAfterScan
         retention = (try? c.decode(ScanRetention.self, forKey: .retention)) ?? d.retention
         views = (try? c.decode(ViewPrefs.self, forKey: .views)) ?? d.views
+        devicePlanFamilies = (try? c.decode(Set<DeviceFamily>.self, forKey: .devicePlanFamilies)) ?? d.devicePlanFamilies
     }
 
     /// Built-in presets first, then the team's own.

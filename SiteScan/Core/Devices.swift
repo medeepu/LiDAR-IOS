@@ -305,8 +305,17 @@ struct DetectedDevice: Codable, Hashable, Identifiable {
     var detectedAt: Date?
     /// Camera frames that saw it.
     var observations: Int?
+    /// Kept as a marking on the blueprint, the 3D model and the plan exports (PNG, SVG, DXF, PDF).
+    /// Nil follows the default: confirmed devices are drawn, the others are not.
+    var onPlan: Bool?
 
     var family: DeviceFamily { category.family }
+    /// Drawn on the blueprint and in the plan exports. Devices that became an AP are drawn as that AP.
+    var isOnPlan: Bool { status != .rejected && linkedAPId == nil && (onPlan ?? (status == .confirmed)) }
+    /// Shown in the app's 2D and 3D views: on the plan, or still to review (dimmed) when that layer is on.
+    func isShown(includeUnconfirmed: Bool) -> Bool {
+        isOnPlan || (includeUnconfirmed && status == .suggested && onPlan != false && linkedAPId == nil)
+    }
     var displayName: String { (name?.isEmpty == false ? name! : nil) ?? [vendor, model].compactMap { $0 }.joined(separator: " ").nonEmpty ?? category.title }
 }
 
@@ -851,4 +860,27 @@ enum DevicePromotion {
 extension Floor {
     /// Devices not rejected.
     var activeDevices: [DetectedDevice] { (devices ?? []).filter { $0.status != .rejected } }
+    /// Devices kept as markings on the blueprint and in the plan exports.
+    var planDevices: [DetectedDevice] { (devices ?? []).filter { $0.isOnPlan } }
+}
+
+/// Keeping devices on the blueprint, one at a time or in bulk.
+enum DevicePlanMarking {
+    /// Confirms a device. A device not yet decided goes on the plan when its family is one of
+    /// `planFamilies` (Settings › Device detection › On the blueprint).
+    static func confirm(_ d: inout DetectedDevice, planFamilies: Set<DeviceFamily>) {
+        d.status = .confirmed
+        if d.onPlan == nil { d.onPlan = planFamilies.contains(d.family) }
+    }
+
+    /// Sets on/off for the devices that match. Rejected devices are left alone. Returns how many changed.
+    @discardableResult
+    static func set(_ on: Bool, in devices: inout [DetectedDevice], where match: (DetectedDevice) -> Bool) -> Int {
+        var n = 0
+        for i in devices.indices where devices[i].status != .rejected && match(devices[i]) {
+            if devices[i].onPlan != on || devices[i].isOnPlan != on { n += 1 }
+            devices[i].onPlan = on
+        }
+        return n
+    }
 }

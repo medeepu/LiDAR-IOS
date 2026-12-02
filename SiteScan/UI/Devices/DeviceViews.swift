@@ -116,6 +116,7 @@ struct DeviceReviewList: View {
                 }
             }
             if showsBulk && all.contains(where: { $0.status == .suggested }) { bulk }
+            if all.contains(where: { $0.status != .rejected && $0.linkedAPId == nil }) { planBulk }
             if shown.isEmpty {
                 Text(all.isEmpty ? "No IT or IoT devices found. Racks, TVs and ceiling-mounted devices are found from the LiDAR scan; labels and QR codes are read when the camera is close. You can add devices by hand from the floor page."
                                  : "Nothing here with these filters.")
@@ -126,9 +127,10 @@ struct DeviceReviewList: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, d in
                         if i > 0 { Divider().overlay(Theme.hairline) }
                         DeviceRow(device: d, photo: photo(d),
-                                  onConfirm: { set(d.id) { $0.status = .confirmed } },
+                                  onConfirm: { set(d.id) { DevicePlanMarking.confirm(&$0, planFamilies: planFamilies) } },
                                   onReject: { set(d.id) { $0.status = .rejected } },
-                                  onChange: { c in set(d.id) { $0.category = c; $0.status = .confirmed } },
+                                  onChange: { c in set(d.id) { $0.category = c; DevicePlanMarking.confirm(&$0, planFamilies: planFamilies) } },
+                                  onTogglePlan: { set(d.id) { $0.onPlan = !$0.isOnPlan } },
                                   onOpen: { open = IdentifiedString(id: d.id) })
                     }
                 }
@@ -166,10 +168,57 @@ struct DeviceReviewList: View {
         }
     }
 
-    private func bulkSet(to s: DeviceStatus, _ match: (DetectedDevice) -> Bool) {
+    private var planFamilies: Set<DeviceFamily> { AppSettingsStore.shared.settings.devicePlanFamilies }
+
+    /// Keep devices on the blueprint (and the plan exports) or leave them off, in bulk.
+    private var planBulk: some View {
+        let candidates = all.filter { $0.status != .rejected && $0.linkedAPId == nil }
+        let onCount = candidates.filter { $0.isOnPlan }.count
+        let families = DeviceFamily.allCases.filter { f in candidates.contains { $0.family == f } }
+        return HStack(spacing: 10) {
+            Label("\(onCount) of \(candidates.count) on the blueprint", systemImage: "mappin.and.ellipse")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textDim)
+            Spacer(minLength: 0)
+            Menu {
+                Section("Shown in this list") {
+                    Button { planSet(true) { d in shown.contains { $0.id == d.id } } } label: { Label("Keep on the blueprint", systemImage: "mappin") }
+                    Button { planSet(false) { d in shown.contains { $0.id == d.id } } } label: { Label("Leave off the blueprint", systemImage: "mappin.slash") }
+                }
+                Section("Confirmed") {
+                    Button("Keep all confirmed") { planSet(true) { $0.status == .confirmed } }
+                    Button("Leave all confirmed off") { planSet(false) { $0.status == .confirmed } }
+                }
+                Section("By type") {
+                    ForEach(families) { fam in
+                        Menu {
+                            Button { planSet(true) { $0.family == fam } } label: { Label("Keep on the blueprint", systemImage: "mappin") }
+                            Button { planSet(false) { $0.family == fam } } label: { Label("Leave off", systemImage: "mappin.slash") }
+                        } label: { Label(fam.title, systemImage: fam.symbol) }
+                    }
+                }
+            } label: {
+                Label("Blueprint", systemImage: "square.and.pencil").font(.system(size: 13, weight: .bold))
+            }
+            .buttonStyle(GhostButtonStyle())
+        }
+    }
+
+    private func planSet(_ on: Bool, _ match: (DetectedDevice) -> Bool) {
         Haptics.select()
         store.updateFloor(projectId: projectId, floorId: floorId) { f in
-            for i in f.devices?.indices ?? (0..<0) where match(f.devices![i]) { f.devices![i].status = s }
+            guard var list = f.devices else { return }
+            DevicePlanMarking.set(on, in: &list, where: match)
+            f.devices = list
+        }
+    }
+
+    private func bulkSet(to s: DeviceStatus, _ match: (DetectedDevice) -> Bool) {
+        Haptics.select()
+        let fams = planFamilies
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            for i in f.devices?.indices ?? (0..<0) where match(f.devices![i]) {
+                if s == .confirmed { DevicePlanMarking.confirm(&f.devices![i], planFamilies: fams) } else { f.devices![i].status = s }
+            }
         }
     }
 
@@ -207,6 +256,7 @@ struct DeviceRow: View {
     var onConfirm: () -> Void
     var onReject: () -> Void
     var onChange: (DeviceCategory) -> Void
+    var onTogglePlan: () -> Void = {}
     var onOpen: () -> Void
 
     var body: some View {
@@ -240,6 +290,15 @@ struct DeviceRow: View {
                 }
             }
             .buttonStyle(TactileStyle(scale: 0.98))
+            if d.status != .rejected && d.linkedAPId == nil {
+                // On the blueprint or not: one tap.
+                Button(action: onTogglePlan) {
+                    Image(systemName: d.isOnPlan ? "mappin.circle.fill" : "mappin.slash")
+                        .font(.system(size: 15, weight: .bold)).foregroundStyle(d.isOnPlan ? Theme.accent : Theme.textFaint)
+                        .frame(width: 34, height: 34).background(Circle().fill(Theme.surfaceHigh))
+                }
+                .accessibilityLabel(d.isOnPlan ? "On the blueprint. Tap to leave it off" : "Not on the blueprint. Tap to keep it")
+            }
             if d.status == .suggested {
                 Menu {
                     Section("Change type") {
@@ -346,12 +405,27 @@ struct DeviceDetailView: View {
                     .listRowBackground(Theme.surface)
 
                     Section {
+                        if d.wrappedValue.linkedAPId != nil {
+                            Text("Drawn on the blueprint as its AP.").foregroundStyle(Theme.textDim)
+                        } else {
+                            Toggle("Keep on the blueprint", isOn: Binding(get: { d.wrappedValue.isOnPlan },
+                                                                          set: { d.wrappedValue.onPlan = $0 }))
+                                .disabled(d.wrappedValue.status == .rejected)
+                        }
+                    } header: {
+                        Text("Blueprint")
+                    } footer: {
+                        Text("Kept devices are drawn as a marking on the 2D plan and 3D model, and in the PNG, SVG, DXF and PDF exports. Devices left off stay in this list, the device schedule and the JSON, marked as not on the plan.")
+                    }
+                    .listRowBackground(Theme.surface)
+
+                    Section {
                         if d.wrappedValue.category == .accessPoint {
                             if let ap = d.wrappedValue.linkedAPId {
                                 LabeledContent("On the plan as", value: floor?.accessPoints.first { $0.id == ap }?.name ?? ap)
                             } else {
                                 Button("Confirm and add as an AP") {
-                                    d.wrappedValue.status = .confirmed
+                                    DevicePlanMarking.confirm(&d.wrappedValue, planFamilies: AppSettingsStore.shared.settings.devicePlanFamilies)
                                     save()
                                     promote()
                                 }
@@ -425,7 +499,7 @@ struct DeviceDetailView: View {
         guard let project, let floor, var dev = d else { return }
         let c = DevicePromotion.closet(for: dev, floor: floor, project: project)
         dev.linkedClosetId = c.id
-        dev.status = .confirmed
+        DevicePlanMarking.confirm(&dev, planFamilies: AppSettingsStore.shared.settings.devicePlanFamilies)
         d = dev
         store.updateFloor(projectId: projectId, floorId: floorId) { f in
             f.closets = (f.closets ?? []) + [c]

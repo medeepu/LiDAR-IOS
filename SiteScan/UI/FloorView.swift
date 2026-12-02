@@ -30,6 +30,7 @@ struct FloorView: View {
     @State private var showAllWalls = false
     @State private var layers = BlueprintLayers(prefs: AppSettingsStore.shared.settings.views)
     @State private var checkpoint: ScanCheckpoint.Info?
+    @State private var loadingPause = false
     @State private var confirmDiscardCheckpoint = false
     @State private var checkpointMessage: String?
 
@@ -436,13 +437,21 @@ struct FloorView: View {
 
     private func resumeCard(_ info: ScanCheckpoint.Info) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Scan interrupted", systemImage: "exclamationmark.arrow.circlepath").font(Theme.bodyBold).foregroundStyle(Theme.warn)
-            Text("\(info.rooms) room(s) were saved \(info.savedAt.formatted(.relative(presentation: .named))) before the scan stopped. Finish the floor with them, or keep scanning. Rooms scanned now use a new AR session, so check that they line up with the saved ones.")
-                .font(Theme.caption).foregroundStyle(Theme.textDim)
+            if let p = info.pause {
+                Label("Scan paused", systemImage: "pause.circle.fill").font(Theme.bodyBold).foregroundStyle(Theme.accent)
+                Text("\(info.rooms) room(s) and \(p.photos.count) photo(s) saved \(p.pausedAt.formatted(date: .abbreviated, time: .shortened))"
+                     + (p.parts > 1 ? ", in \(p.parts) parts" : "") + ". " + p.resumeAdvice)
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+            } else {
+                Label("Scan interrupted", systemImage: "exclamationmark.arrow.circlepath").font(Theme.bodyBold).foregroundStyle(Theme.warn)
+                Text("\(info.rooms) room(s) were saved \(info.savedAt.formatted(.relative(presentation: .named))) before the scan stopped. Finish the floor with them, or keep scanning. Rooms scanned now use a new AR session, so check that they line up with the saved ones.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
             HStack(spacing: 10) {
                 Button("Finish with \(info.rooms)") { finishFromCheckpoint() }.buttonStyle(GhostButtonStyle())
-                Button("Keep scanning") { resumeFromCheckpoint() }.buttonStyle(PrimaryButtonStyle())
+                Button(info.pause != nil ? "Continue scan" : "Keep scanning") { resumeFromCheckpoint() }.buttonStyle(PrimaryButtonStyle())
             }
+            .disabled(loadingPause)
             Button("Discard saved rooms", role: .destructive) { confirmDiscardCheckpoint = true }
                 .font(.system(size: 13, weight: .semibold))
         }
@@ -451,31 +460,46 @@ struct FloorView: View {
         .padding(.top, 8)
     }
 
-    private func checkpointSession() -> FloorScanSession {
-        let s = live.start(projectId: projectId, floorId: floorId, setup: ScanSetup.defaults(for: AppSettingsStore.shared.settings.defaultScanMode),
-                           underlay: floor?.underlay)
+    private func checkpointSession(_ paused: ScanCheckpoint.Loaded?) -> FloorScanSession {
+        let setup = paused?.record.setup ?? ScanSetup.defaults(for: AppSettingsStore.shared.settings.defaultScanMode)
+        let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
         s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
         s.preload(ScanCheckpoint.load(projectId: projectId, floorId: floorId, store: store))
+        if let paused { s.restore(paused) }
         return s
     }
 
+    /// Reads a paused scan's map, mesh and photos off the main thread (they can be tens of MB).
+    private func loadPaused() async -> ScanCheckpoint.Loaded? {
+        guard checkpoint?.pause != nil else { return nil }
+        let folder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+        loadingPause = true
+        checkpointMessage = "Loading the paused scan…"
+        let loaded = await Task.detached(priority: .userInitiated) { ScanCheckpoint.loadPause(in: folder) }.value
+        loadingPause = false
+        checkpointMessage = nil
+        return loaded
+    }
+
     private func resumeFromCheckpoint() {
-        let s = checkpointSession()
-        guard !s.rooms.isEmpty else {
-            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
-            return
+        Task {
+            let s = checkpointSession(await loadPaused())
+            guard !s.rooms.isEmpty else {
+                checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+                return
+            }
+            scanSession = s
         }
-        scanSession = s
     }
 
     private func finishFromCheckpoint() {
-        let s = checkpointSession()
-        guard !s.rooms.isEmpty else {
-            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
-            return
-        }
-        checkpointMessage = "Merging the saved rooms…"
         Task {
+            let s = checkpointSession(await loadPaused())
+            guard !s.rooms.isEmpty else {
+                checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+                return
+            }
+            checkpointMessage = "Merging the saved rooms…"
             await s.finish(store: store)
             if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
             refreshCheckpoint()

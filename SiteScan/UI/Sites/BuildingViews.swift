@@ -39,6 +39,18 @@ struct BuildingView: View {
                         if area > 0 {
                             ValueRow(label: "Scanned floor area", value: DisplayUnits.area(area))
                         }
+                        NavigationLink(value: ScannedMaterialsRoute(projectId: projectId, buildingId: buildingId)) {
+                            HStack {
+                                Label("Materials scanned in this building", systemImage: "square.split.bottomrightquarter")
+                                    .font(Theme.bodyBold).foregroundStyle(Theme.text)
+                                Spacer()
+                                Text("\(Set(floors.flatMap { $0.walls.map { $0.materialId } }).subtracting([MaterialLibrary.unknownId]).count)")
+                                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(TactileStyle(scale: 0.98))
                     }
                     .softSurface()
                     .padding(.top, 8)

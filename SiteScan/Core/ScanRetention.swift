@@ -99,6 +99,7 @@ enum RetentionPlanner {
     static func item(forFile name: String) -> RetentionItem? {
         let lower = name.lowercased()
         if lower.hasSuffix("_mesh.obj") || lower.hasSuffix("_mesh.mtl") { return .lidarMesh }
+        if lower.hasPrefix("scan_") && lower.contains("_mesh_part") && lower.hasSuffix(".obj") { return .lidarMesh }
         if lower.hasPrefix("scan_") && (lower.hasSuffix(".json") || lower.hasSuffix(".usdz")) { return .rawRoomPlan }
         return nil
     }

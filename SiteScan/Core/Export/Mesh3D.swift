@@ -193,10 +193,10 @@ struct Mesh3D {
             }
 
             if options.includeDevices {
-                for d in f.activeDevices where !options.hiddenDeviceFamilies.contains(d.family) && d.linkedAPId == nil
-                    && (options.includeUnconfirmedDevices || d.status == .confirmed) {
+                for d in f.activeDevices where !options.hiddenDeviceFamilies.contains(d.family)
+                    && d.isShown(includeUnconfirmed: options.includeUnconfirmedDevices) {
                     var g = Group(name: "\(L)_device_\(d.id)", material: "device_\(d.family.rawValue)", colorHex: d.family.colorHex,
-                                  opacity: d.status == .confirmed ? 1 : 0.55)
+                                  opacity: d.isOnPlan ? 1 : 0.55)
                     let s = d.category == .rack ? 0.3 : 0.08
                     let p = d.position
                     let h = max(0.02, d.heightM)

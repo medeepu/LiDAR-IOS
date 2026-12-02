@@ -52,6 +52,34 @@ struct HomeView: View {
                         .softSurface(padding: 6)
                     }
 
+                    let toContinue = ScanSupport.isSupported ? ScanCheckpoint.openScans(store: store) : []
+                    if !toContinue.isEmpty {
+                        SectionTitle(title: "Scans to continue", trailing: "\(toContinue.count)")
+                        VStack(spacing: 0) {
+                            ForEach(Array(toContinue.prefix(4).enumerated()), id: \.offset) { i, o in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                NavigationLink(value: FloorRoute(projectId: o.project.id, floorId: o.floor.id)) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: o.info.pause != nil ? "pause.circle.fill" : "exclamationmark.arrow.circlepath")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(o.info.pause != nil ? Theme.accent : Theme.warn).frame(width: 28)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(SiteHierarchy.floorLabel(o.floor, in: o.project)).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
+                                            Text("\(o.project.name) · \(o.info.rooms) room(s) · \(o.info.pause != nil ? "paused" : "interrupted") \(o.info.savedAt.formatted(.relative(presentation: .named)))")
+                                                .font(Theme.caption).foregroundStyle(Theme.textDim).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                                    }
+                                    .padding(.horizontal, 12).padding(.vertical, 11)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(TactileStyle(scale: 0.98))
+                            }
+                        }
+                        .softSurface(padding: 6)
+                    }
+
                     let recent = recentFloors
                     if !recent.isEmpty {
                         HStack {
