@@ -44,6 +44,12 @@ final class FloorScanSession: ObservableObject {
     var checkpointFolder: URL?
     /// Rooms brought back from an interrupted scan. They were captured in another AR session.
     @Published private(set) var resumedRooms = 0
+    /// The floor is saved but the surveyor hasn't reviewed devices and what to keep yet.
+    @Published var needsReview = false
+    /// Files this scan wrote: the only ones the review may delete.
+    private(set) var writtenFiles: Set<String> = []
+    /// Devices found by this scan (for the Review button).
+    @Published private(set) var devicesFound = 0
 
     init(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) {
         self.projectId = projectId
@@ -51,6 +57,8 @@ final class FloorScanSession: ObservableObject {
         self.setup = setup
         coach.setup = setup
         coach.underlay = setup.mode == .blueprintAssisted ? underlay : nil
+        let s = AppSettingsStore.shared.settings
+        coach.enableDetection(mode: s.detectionMode, minConfidence: s.detectionMinConfidence, photos: s.detectionPhotos)
     }
 
     /// Marks the AR spot under the screen centre for the pending blueprint point. Two pairs align the blueprint.
@@ -130,6 +138,7 @@ final class FloorScanSession: ObservableObject {
         state = .merging
         // Photos are encoded in the background during the scan; make sure the last ones are in.
         await coach.waitForPhotos()
+        let oldDevices = project.floors.first(where: { $0.id == floorId })?.devices
 
         // Merge with StructureBuilder; fall back to plain concatenation (same frame anyway).
         var walls: [CapturedRoom.Surface] = []
@@ -282,17 +291,86 @@ final class FloorScanSession: ObservableObject {
         let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
         let coveragePct = Int((coach.coverageFraction * 100).rounded())
         let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
+        // IT and IoT devices: what the camera saw during the scan, plus RoomPlan's objects and
+        // small things under the ceiling in the LiDAR mesh (one pass, after the scan).
+        var deviceText = ""
+        let settings = AppSettingsStore.shared.settings
+        if settings.detectionMode != .off, let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
+            let found = Self.detectDevices(fusion: coach.fusion, floor: saved, samples: samples, floorY: out.floorWorldY,
+                                           minConfidence: settings.detectionMinConfidence, evidence: saved.evidence ?? [],
+                                           old: oldDevices)
+            store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                f.devices = found.devices.isEmpty ? nil : found.devices
+                f.evidence = found.evidence.isEmpty ? nil : found.evidence
+            }
+            devicesFound = found.devices.filter { $0.status == .suggested }.count
+            let passes = coach.detectionPasses
+            deviceText = " \(found.devices.filter { $0.status != .rejected }.count) IT/IoT device(s) found"
+                + (passes > 0 ? " (\(passes) camera passes)." : ".")
+        }
+        writtenFiles = Set(files + finalEvidence.compactMap { $0.file })
         var versionText = ""
-        if AppSettingsStore.shared.settings.autoVersionOnScan,
-           let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan,
-                                     label: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan") {
-            versionText = " Saved as \(v.title)."
+        if settings.reviewAfterScan {
+            needsReview = true
+            versionText = " Review the scan to confirm devices and choose what to keep."
+        } else {
+            versionText = " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
+                                                     retention: settings.retention,
+                                                     versionLabel: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan")
         }
         let resumedText = resumedRooms > 0 && rooms.count > resumedRooms
             ? " \(resumedRooms) room(s) came from the interrupted scan; check that they line up with the rooms scanned after it." : ""
-        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + versionText + resumedText
+        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
+            + deviceText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         state = .finished
+    }
+
+    /// Finishes the review: applies what to keep, turns confirmed APs into APs, saves the version.
+    func completeReview(store: ProjectStore, retention: ScanRetention) {
+        guard needsReview else { return }
+        needsReview = false
+        let text = ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
+                                       retention: retention,
+                                       versionLabel: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan")
+        lastSummary = (lastSummary ?? "") + " " + text
+    }
+
+    /// Devices for the saved floor from the live sightings, RoomPlan objects and the LiDAR mesh,
+    /// with the decisions of earlier scans kept and device photos attached.
+    static func detectDevices(fusion live: DeviceFusion, floor: Floor, samples: [MeshSample], floorY: Double, minConfidence: Double,
+                              evidence: [EvidenceItem], old: [DetectedDevice]?) -> (devices: [DetectedDevice], evidence: [EvidenceItem]) {
+        var fusion = live
+        var obstacleOf: [String: String] = [:]   // track id -> obstacle id
+        for (o, oid) in RoomPlanDevices.observations(from: floor.obstacles, floorY: floorY) {
+            if let r = fusion.add(o) { obstacleOf[fusion.tracks[r.index].id] = oid }
+        }
+        if !samples.isEmpty {
+            let ceilingAt: (Vec2) -> Double? = { p in
+                floor.rooms.first { $0.polygon.count >= 3 && pointInPolygon(p, $0.polygon) }?.ceilingHeightM ?? floor.ceilingHeightM
+            }
+            for c in CeilingDevices.find(samples: samples, floorY: floorY, walls: floor.walls, ceilingAt: ceilingAt) {
+                fusion.add(CeilingDevices.observation(c, floorY: floorY))
+            }
+        }
+        var fresh = fusion.devices(floorY: floorY, minConfidence: minConfidence)
+        let photos = Dictionary(evidence.filter { $0.objectType == "device" && $0.file != nil }.map { ($0.objectId ?? "", $0.file!) },
+                                uniquingKeysWith: { a, _ in a })
+        for i in fresh.indices {
+            let track = String(fresh[i].id.dropFirst("dev_".count))
+            fresh[i].photoFile = photos[track]
+            fresh[i].linkedObstacleId = obstacleOf[track]
+        }
+        var out = DevicePromotion.carryOver(old: old ?? [], new: fresh)
+        DevicePromotion.renumber(&out, existing: out.map { $0.id })
+        // Point the device photos at the final ids.
+        var finalId: [String: String] = [:]
+        for i in fresh.indices { finalId[String(fresh[i].id.dropFirst("dev_".count))] = out[i].id }
+        let ev = evidence.map { e -> EvidenceItem in
+            guard e.objectType == "device", let id = e.objectId, let f = finalId[id] else { return e }
+            var e = e; e.objectId = f; return e
+        }
+        return (out, ev)
     }
 }
 

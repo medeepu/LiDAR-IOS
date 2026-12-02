@@ -93,11 +93,11 @@ struct APEditorView: View {
                         Text(DisplayUnits.lengthUnit)
                     }
                     LabeledContent("Position", value: DisplayUnits.point(ap.position.x, ap.position.y))
-                    LabeledContent("Placed by", value: ap.placement == .arTap ? "AR tap (LiDAR)" : "Plan tap (approximate)")
+                    LabeledContent("Placed by", value: ap.placement == .detected ? "Device detection (LiDAR)" : (ap.placement == .arTap ? "AR tap (LiDAR)" : "Plan tap (approximate)"))
                 } header: {
                     Text("Placement")
                 } footer: {
-                    if ap.placement == .arTap {
+                    if ap.placement.isLiDAR {
                         Text("Mount height comes from the LiDAR hit above the scanned floor. Above a false ceiling, tap where the AP is and correct the height.")
                     }
                 }

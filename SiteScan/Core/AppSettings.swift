@@ -243,6 +243,19 @@ struct AppSettings: Codable, Hashable {
     // Phase 1 gap: first-run onboarding
     var onboardingDone: Bool = false
 
+    // Device detection, what a scan keeps, and views
+    var detectionMode: DetectionMode = .live
+    /// Detections below this confidence are not shown or saved.
+    var detectionMinConfidence: Double = 0.35
+    /// Take one photo of each new device during a live scan (at most 40 per scan).
+    var detectionPhotos: Bool = true
+    /// Open the review (devices and what to keep) when a scan finishes.
+    var reviewAfterScan: Bool = true
+    /// What a scan keeps when the review is skipped, and what the review starts with.
+    var retention: ScanRetention = ScanRetention()
+    /// Default view and layers for 2D and 3D.
+    var views: ViewPrefs = ViewPrefs()
+
     init() {}
 
     // Decode field by field so settings saved by an older build keep working when fields are added.
@@ -288,6 +301,12 @@ struct AppSettings: Codable, Hashable {
         defaultExportPresetId = try? c.decode(String.self, forKey: .defaultExportPresetId)
         // Settings saved before onboarding existed belong to someone who already set the app up.
         onboardingDone = (try? c.decode(Bool.self, forKey: .onboardingDone)) ?? true
+        detectionMode = (try? c.decode(DetectionMode.self, forKey: .detectionMode)) ?? d.detectionMode
+        detectionMinConfidence = (try? c.decode(Double.self, forKey: .detectionMinConfidence)) ?? d.detectionMinConfidence
+        detectionPhotos = (try? c.decode(Bool.self, forKey: .detectionPhotos)) ?? d.detectionPhotos
+        reviewAfterScan = (try? c.decode(Bool.self, forKey: .reviewAfterScan)) ?? d.reviewAfterScan
+        retention = (try? c.decode(ScanRetention.self, forKey: .retention)) ?? d.retention
+        views = (try? c.decode(ViewPrefs.self, forKey: .views)) ?? d.views
     }
 
     /// Built-in presets first, then the team's own.

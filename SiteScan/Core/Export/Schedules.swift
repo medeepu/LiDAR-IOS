@@ -42,6 +42,7 @@ enum ScheduleBuilder {
             cables(project),
             apPairs(project),
             objects(project, floors),
+            devices(floors),
             dimensions(floors),
             materials(project),
             audit(project),
@@ -226,6 +227,23 @@ enum ScheduleBuilder {
         return Schedule(id: "objects", title: "Objects and obstacles",
                         columns: ["floor", "id", "category", "group", "material", "length_m", "width_m", "height_m", "base_m",
                                   "footprint_m2", "shape", "loss_5ghz_db", "scan_confidence", "x", "y", "notes"],
+                        rows: rows)
+    }
+
+    static func devices(_ floors: [Floor]) -> Schedule {
+        var rows: [[Cell]] = []
+        for f in floors {
+            for d in f.activeDevices {
+                rows.append([.text(f.name), .text(d.id), .text(d.displayName), .text(d.category.title), .text(d.family.title),
+                             .text(d.status.label), pct(d.confidence * 100), .text(d.sources.map { $0.label }.joined(separator: "; ")),
+                             .text(d.vendor ?? ""), .text(d.model ?? ""), .text(d.mac ?? ""), .text(d.serial ?? ""),
+                             n(d.position.x, 3), n(d.position.y, 3), n(d.heightM), .text(d.linkedAPId ?? ""), .text(d.linkedClosetId ?? ""),
+                             n(d.category.typicalPoEW, 0), .text(d.photoFile ?? ""), .text(d.notes ?? "")])
+            }
+        }
+        return Schedule(id: "devices", title: "IT and IoT devices",
+                        columns: ["floor", "id", "name", "category", "family", "status", "confidence_pct", "found_by", "vendor", "model",
+                                  "mac", "serial", "x", "y", "height_m", "access_point", "closet", "typical_poe_w", "photo", "notes"],
                         rows: rows)
     }
 

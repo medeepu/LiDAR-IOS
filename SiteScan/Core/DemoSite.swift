@@ -176,6 +176,7 @@ enum DemoSite {
             return ap
         }
         addShapedObjects(&f)
+        f.devices = demoDevices(level: level)
         return f
     }
 

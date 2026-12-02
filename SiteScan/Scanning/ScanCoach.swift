@@ -107,6 +107,64 @@ final class ScanCoach: ObservableObject {
     /// Upper bound for automatic photos, so a long scan doesn't fill memory.
     let maxAutoPhotos = 150
 
+    // MARK: Device detection (IT and IoT equipment)
+
+    /// When detection runs (Settings › Device detection). Live passes are paced by the power tier.
+    var detectionMode: DetectionMode = .off
+    var detectionMinConfidence = 0.35
+    /// One photo per new device, at most `maxDevicePhotos` per scan.
+    var detectionPhotos = true
+    let maxDevicePhotos = 40
+    private var detector: DeviceDetector?
+    private var detectionThrottle = Throttle()
+    /// Every sighting so far, merged into devices. Read when the floor is saved.
+    private(set) var fusion = DeviceFusion()
+    @Published private(set) var deviceCount = 0
+    /// Category of the last device found, for the HUD.
+    @Published private(set) var lastDevice: String?
+    private var devicePhotoCount = 0
+
+    /// Turns on live detection (call before the scan starts).
+    func enableDetection(mode: DetectionMode, minConfidence: Double, photos: Bool) {
+        detectionMode = mode
+        detectionMinConfidence = minConfidence
+        detectionPhotos = photos
+        detector = mode == .live ? DeviceDetector() : nil
+    }
+
+    /// Live passes run so far (for the summary).
+    var detectionPasses: Int { detector?.passes ?? 0 }
+
+    private func runDetection(now: TimeInterval) {
+        guard detectionMode == .live, budget.detectionAllowed, let d = detector, !d.busy,
+              let s = arSession, let frame = s.currentFrame else { return }
+        // Blurry frames read badly and cost the same: only when tracking is good.
+        guard case .normal = frame.camera.trackingState else { return }
+        guard detectionThrottle.ready(at: now, every: budget.detectionS) else { return }
+        d.process(frame: frame, session: s) { [weak self] obs in self?.ingest(obs) }
+    }
+
+    private func ingest(_ obs: [DeviceObservation]) {
+        guard !obs.isEmpty else { return }
+        var newest: DeviceCategory?
+        for o in obs {
+            guard let r = fusion.add(o) else { continue }
+            let t = fusion.tracks[r.index]
+            if r.isNew || (!t.photoTaken && t.confidence >= 0.5) {
+                if t.confidence >= detectionMinConfidence { newest = t.category }
+                if detectionPhotos, !t.photoTaken, t.confidence >= 0.45, devicePhotoCount < maxDevicePhotos,
+                   let frame = arSession?.currentFrame, let cam = camera {
+                    devicePhotoCount += 1
+                    fusion.markPhotoTaken(r.index)
+                    capture(frame, cam: cam, objectType: "device", objectId: t.id, detail: t.category.title, source: "auto")
+                }
+            }
+        }
+        let count = fusion.tracks.filter { $0.confidence >= detectionMinConfidence }.count
+        if count != deviceCount { deviceCount = count }
+        if let newest { lastDevice = newest.title }
+    }
+
     // Derived from the live room and finished rooms. Kept as stored values, rebuilt only when
     // RoomPlan's walls change, because the scan screen reads them on every redraw.
     @Published private(set) var roomChecklist: [ScanCheckItem] = []
@@ -171,6 +229,7 @@ final class ScanCoach: ObservableObject {
         if let p = pendingLive, liveThrottle.ready(at: now, every: budget.liveUpdateS) { pendingLive = nil; apply(p) }
         if coverageThrottle.ready(at: now, every: budget.coverageS) { refreshCoverage() }
         if evidenceThrottle.ready(at: now, every: 1.5) { autoEvidence() }
+        runDetection(now: now)
         guard let t = arSession?.currentFrame?.camera.transform else { return }
         let pos = Vec3(Double(t.columns.3.x), Double(t.columns.3.y), Double(t.columns.3.z)).plan
         let fwd = Vec3(Double(-t.columns.2.x), Double(-t.columns.2.y), Double(-t.columns.2.z)).plan
@@ -359,7 +418,8 @@ final class ScanCoach: ObservableObject {
         let index = evidence.count
         evidence.append((item, nil))
         evidenceCount = evidence.count
-        lastCaptureNote = objectType == "floor" ? "Photo saved" : "Photo saved for this \(objectType == "obstacle" ? "object" : "wall")"
+        lastCaptureNote = objectType == "floor" ? "Photo saved"
+            : "Photo saved for this \(objectType == "obstacle" ? "object" : (objectType == "device" ? "device" : "wall"))"
         // Encode off the main thread. Only the pixel buffer is kept, not the whole ARFrame.
         let buffer = frame.capturedImage
         pendingPhotos += 1

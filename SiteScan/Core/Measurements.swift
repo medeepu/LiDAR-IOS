@@ -370,9 +370,9 @@ struct FloorMeasurements {
 
     private mutating func computeAPs() {
         for ap in floor.accessPoints {
-            let heightConf = ap.placement == .arTap ? 0.85 : 0.4
+            let heightConf = ap.placement.isLiDAR ? 0.85 : 0.4
             let mount = Measure(ap.mountHeightM, .m, confidence: heightConf,
-                                source: ap.placement == .arTap ? "LiDAR raycast to the AP" : "typed in (plan tap)")
+                                source: ap.placement.isLiDAR ? "LiDAR raycast to the AP" : "typed in (plan tap)")
             let c = ceiling(at: ap.position)
             let clearance = Measure(c.value - ap.mountHeightM, .m, confidence: min(heightConf, c.confidence),
                                     source: "ceiling (\(c.source)) − mount height")
@@ -386,7 +386,7 @@ struct FloorMeasurements {
             let nearestAP = others.min { d3($0) < d3($1) }
             var crossings: [WallCrossing] = []
             if let n = nearestAP { crossings = APAnalysis.crossings(from: ap.position, to: n.position, floor: floor, library: library) }
-            let planConf = ap.placement == .arTap ? 0.85 : 0.5
+            let planConf = ap.placement.isLiDAR ? 0.85 : 0.5
 
             aps[ap.id] = APMetrics(
                 apId: ap.id, mountHeight: mount,
