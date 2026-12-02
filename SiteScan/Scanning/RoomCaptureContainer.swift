@@ -107,6 +107,7 @@ struct ScanFloorView: View {
     @State private var showChecklist = false
     @State private var focus: ScanPaneFocus = .split
     @State private var look: MeshLook = .glow
+    @State private var showReview = false
     @ObservedObject private var power = PowerMonitor.shared
     var onFinished: () -> Void
 
@@ -175,12 +176,19 @@ struct ScanFloorView: View {
         .onDisappear {
             power.scanEnded()
             coach.stop()
+            // Closed without the review: keep what Settings says, so the version is still saved.
+            if session.needsReview { session.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention) }
             // Nothing shows the camera now: stop the camera and LiDAR. AR marking runs the same
             // session again (same world frame) when it opens.
             session.arSession.pause()
         }
         .onChange(of: power.tier) { _, _ in coach.apply(power.budget) }
         .onChange(of: shownLook) { _, l in coach.wantsOverlayPoints = l == .coverage }
+        .sheet(isPresented: $showReview) {
+            ScanReviewView(projectId: session.projectId, floorId: session.floorId, deletable: session.writtenFiles) { keep in
+                session.completeReview(store: store, retention: keep)
+            }
+        }
         .sheet(isPresented: $showPointPicker) {
             if let img = blueprintImage {
                 BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
@@ -289,6 +297,15 @@ struct ScanFloorView: View {
             HStack(spacing: 8) {
                 ObjectFilterBar(filter: $coach.filter,
                                 counts: Dictionary(grouping: coach.live.objectShapes, by: { $0.group }).mapValues { $0.count })
+                if coach.detectionMode == .live {
+                    // Devices found so far; grey while detection is paused because the phone is hot.
+                    Label("\(coach.deviceCount)", systemImage: power.budget.detectionAllowed ? "network" : "thermometer.medium")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(power.budget.detectionAllowed ? Theme.text : Theme.textFaint)
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .background(Capsule().fill(Theme.surfaceHigh.opacity(0.8)))
+                        .accessibilityLabel(power.budget.detectionAllowed ? "\(coach.deviceCount) devices found" : "Device detection paused while the phone is hot")
+                }
                 Button {
                     Haptics.select()
                     withAnimation(.easeInOut(duration: 0.2)) { showChecklist.toggle() }
@@ -429,11 +446,24 @@ struct ScanFloorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Floor saved", systemImage: "checkmark.seal.fill").font(Theme.bodyBold).foregroundStyle(Theme.good)
                 if let s = session.lastSummary { Text(s).font(Theme.caption).foregroundStyle(Theme.textDim) }
-                Button("Continue to AR marking") {
-                    onFinished()
-                    dismiss()
+                if session.needsReview {
+                    Button(session.devicesFound > 0 ? "Review \(session.devicesFound) device(s) and what to keep" : "Review what to keep") {
+                        showReview = true
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    Button("Keep my defaults and continue") {
+                        session.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention)
+                        onFinished()
+                        dismiss()
+                    }
+                    .buttonStyle(GhostButtonStyle())
+                } else {
+                    Button("Continue to AR marking") {
+                        onFinished()
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
-                .buttonStyle(PrimaryButtonStyle())
             }
         case .failed(let message):
             VStack(alignment: .leading, spacing: 8) {

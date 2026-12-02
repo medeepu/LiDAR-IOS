@@ -23,8 +23,12 @@ struct FloorView: View {
     @State private var showEvidence = false
     @State private var showFloorSettings = false
     @State private var showFullBlueprint = false
+    @State private var fullMode: PlanViewMode?
+    @State private var showDevices = false
+    @State private var showRetention = false
+    @State private var openDevice: IdentifiedString?
     @State private var showAllWalls = false
-    @State private var layers = BlueprintLayers()
+    @State private var layers = BlueprintLayers(prefs: AppSettingsStore.shared.settings.views)
     @State private var checkpoint: ScanCheckpoint.Info?
     @State private var confirmDiscardCheckpoint = false
     @State private var checkpointMessage: String?
@@ -125,13 +129,16 @@ struct FloorView: View {
                 ARAnnotateView(projectId: projectId, floorId: floorId, session: s)
             }
             .fullScreenCover(isPresented: $showFullBlueprint) {
-                BlueprintScreen(projectId: projectId, initialFloorId: floorId)
+                BlueprintScreen(projectId: projectId, initialFloorId: floorId, initialMode: fullMode)
             }
             .sheet(isPresented: $showNewScan) {
                 NewScanSheet(projectId: projectId, floorId: floorId) { setup in startScan(setup) }
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showDevices) { DevicesScreen(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showRetention) { FloorRetentionView(projectId: projectId, floorId: floorId) }
+            .sheet(item: $openDevice) { d in DeviceDetailView(projectId: projectId, floorId: floorId, deviceId: d.id) }
             .confirmationDialog("Discard the rooms saved from the interrupted scan? The floor's current plan is not changed.",
                                 isPresented: $confirmDiscardCheckpoint, titleVisibility: .visible) {
                 Button("Discard rooms", role: .destructive) {
@@ -189,12 +196,23 @@ struct FloorView: View {
                                 onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
                                 onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil,
-                                onExpand: { showFullBlueprint = true },
+                                onExpand: { fullMode = nil; showFullBlueprint = true },
                                 underlayImage: underlayImage,
                                 cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
                                 beamwidths: APDefaults.beamwidths(floor),
-                                ghosts: FloorStacking.ghosts(for: floor, in: project))
+                                ghosts: FloorStacking.ghosts(for: floor, in: project),
+                                onTapDevice: { id in selectedId = id; openDevice = IdentifiedString(id: id) })
                     .frame(height: 400)
+                    .overlay(alignment: .bottomTrailing) {
+                        Button { fullMode = .model3D; showFullBlueprint = true } label: {
+                            Label("3D", systemImage: "cube").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(Capsule().fill(Theme.surfaceHigh.opacity(0.92)))
+                        }
+                        .buttonStyle(TactileStyle(scale: 0.92))
+                        .padding(12)
+                        .accessibilityLabel("Open the 3D model")
+                    }
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
                             Text("Tap where the AP is")
@@ -290,6 +308,16 @@ struct FloorView: View {
                     InventoryRow(symbol: "camera.on.rectangle", title: "Scan evidence",
                                  value: evidenceSummary(floor),
                                  warning: floor.evidence == nil && floor.hasGeometry ? "No evidence from this scan" : nil)
+                }
+                Divider().overlay(Theme.hairline)
+                Button { showDevices = true } label: {
+                    let toReview = (floor.devices ?? []).filter { $0.status == .suggested }.count
+                    InventoryRow(symbol: "network", title: "IT & IoT devices", value: "\(floor.activeDevices.count)",
+                                 warning: toReview > 0 ? "\(toReview) to review" : nil)
+                }
+                Divider().overlay(Theme.hairline)
+                Button { showRetention = true } label: {
+                    InventoryRow(symbol: "internaldrive", title: "Scan data to keep", value: "\(floor.scanFiles.count) files")
                 }
             }
             .buttonStyle(TactileStyle(scale: 0.98))
@@ -601,32 +629,68 @@ struct BlueprintScreen: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
     let initialFloorId: String
+    /// Nil opens the view chosen in Settings › Views.
+    var initialMode: PlanViewMode? = nil
 
     @State private var floorId: String = ""
-    @State private var layers = BlueprintLayers()
+    @State private var mode: PlanViewMode = AppSettingsStore.shared.settings.views.defaultMode
+    @State private var layers = BlueprintLayers(prefs: AppSettingsStore.shared.settings.views)
+    @State private var prefs3D = AppSettingsStore.shared.settings.views
+    @State private var show3DLayers = false
     @State private var selectedId: String?
     @State private var inspectWall: IdentifiedString?
     @State private var editAP: AccessPoint?
+    @State private var openDevice: IdentifiedString?
 
     private var project: SiteProject? { store.project(projectId) }
 
     var body: some View {
         ZStack(alignment: .top) {
             if let project, let floor = project.floors.first(where: { $0.id == floorId }) {
-                BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
-                                onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
-                                onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
-                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId),
-                                cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
-                                beamwidths: APDefaults.beamwidths(floor))
-                    .id(floor.id)   // refit when switching floors
-                    .padding(.top, 70)
+                Group {
+                    switch mode {
+                    case .plan2D:
+                        BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
+                                        onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
+                                        onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
+                                        underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId),
+                                        cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
+                                        beamwidths: APDefaults.beamwidths(floor),
+                                        onTapDevice: { id in selectedId = id; openDevice = IdentifiedString(id: id) })
+                    case .model3D:
+                        Model3DView(project: project, floorId: floor.id, prefs: prefs3D) { pick in
+                            switch pick {
+                            case .wall(let id): inspectWall = IdentifiedString(id: id)
+                            case .ap(let id): editAP = floor.accessPoints.first { $0.id == id }
+                            case .device(let id): openDevice = IdentifiedString(id: id)
+                            case .object: break
+                            }
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            Button { show3DLayers = true } label: {
+                                Image(systemName: "square.3.layers.3d").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                                    .frame(width: 38, height: 38).background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
+                            }
+                            .padding(12)
+                            .accessibilityLabel("3D layers")
+                        }
+                    case .scanMesh:
+                        ScanMeshView(url: meshURL(floor))
+                    }
+                }
+                .id(floor.id + mode.rawValue)   // refit when switching floors or views
+                .padding(.top, 116)
             }
             topBar
         }
         .background(BlueprintRenderer.paper.ignoresSafeArea())
-        .onAppear { if floorId.isEmpty { floorId = initialFloorId } }
+        .onAppear {
+            if floorId.isEmpty { floorId = initialFloorId }
+            if let initialMode { mode = initialMode }
+        }
         .sheet(item: $inspectWall) { w in WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id) }
+        .sheet(item: $openDevice) { d in DeviceDetailView(projectId: projectId, floorId: floorId, deviceId: d.id) }
+        .sheet(isPresented: $show3DLayers) { Model3DLayersSheet(prefs: $prefs3D) }
         .sheet(item: $editAP) { ap in
             APEditorView(projectId: projectId, ap: ap, photo: nil, onSave: { saved in
                 store.updateFloor(projectId: projectId, floorId: floorId) { f in
@@ -634,6 +698,13 @@ struct BlueprintScreen: View {
                 }
             })
         }
+    }
+
+    /// The newest LiDAR mesh file of the floor's scans.
+    private func meshURL(_ f: Floor) -> URL? {
+        guard let name = f.scanFiles.filter({ $0.hasSuffix("_mesh.obj") }).sorted().last else { return nil }
+        let url = store.assetURL(projectId: projectId, file: name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     private var topBar: some View {
@@ -651,6 +722,10 @@ struct BlueprintScreen: View {
                 }
                 Spacer()
             }
+            Picker("View", selection: $mode) {
+                ForEach(PlanViewMode.allCases) { m in Label(m.short, systemImage: m.symbol).tag(m) }
+            }
+            .pickerStyle(.segmented)
             if let floors = project?.floors.sorted(by: { $0.level < $1.level }), floors.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -666,7 +741,7 @@ struct BlueprintScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.trailing, 50)   // leave room for the canvas controls
+        .padding(.trailing, mode == .plan2D ? 50 : 0)   // leave room for the canvas controls
     }
 }
 

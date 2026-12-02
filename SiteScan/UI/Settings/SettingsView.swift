@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings tab: app-wide defaults. Each site keeps its own RF settings, profiles and area
 /// types (Site › RF settings); the values here are what new sites start with.
@@ -61,6 +62,46 @@ struct SettingsView: View {
                 Text("Power and heat")
             } footer: {
                 Text("Automatic shows the full mesh glow while the phone is cool, then lowers frame rates and refreshes as it warms, and switches the glow off when it's hot. Battery saver keeps effects low all the time. None of this changes what a scan measures: RoomPlan, the LiDAR mesh and saved results are the same on every setting. A screen kept awake uses some battery; the camera and LiDAR only run while a scan or AR screen is open.")
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                Picker("Detect devices", selection: app.binding(\.detectionMode)) {
+                    ForEach(DetectionMode.allCases) { Text($0.label).tag($0) }
+                }
+                Stepper("Show from \(Int((app.settings.detectionMinConfidence * 100).rounded()))% confidence",
+                        value: app.binding(\.detectionMinConfidence), in: 0.2...0.9, step: 0.05)
+                Toggle("Photo of each new device", isOn: app.binding(\.detectionPhotos))
+                    .disabled(app.settings.detectionMode != .live)
+                Toggle("Review devices and data after each scan", isOn: app.binding(\.reviewAfterScan))
+                NavigationLink { DetectionModelView() } label: {
+                    LabeledContent("Detection model", value: DeviceModelStore.installedName ?? "None")
+                }
+                NavigationLink { DetectionInfoView() } label: { Text("What can be detected") }
+            } header: {
+                Text("IT and IoT device detection")
+            } footer: {
+                Text(detectionFooter)
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                NavigationLink { RetentionDefaultsView() } label: {
+                    LabeledContent("What a scan keeps", value: app.settings.retention.keepsEverything ? "Everything" : "Your choice")
+                }
+                Picker("Open plans in", selection: app.binding(\.views.defaultMode)) {
+                    ForEach(PlanViewMode.allCases) { Text($0.title).tag($0) }
+                }
+                NavigationLink { ViewLayersSettingsView(is3D: false) } label: {
+                    LabeledContent("2D layers", value: "\(app.settings.views.plan.count) of \(ViewLayer.layers2D.count)")
+                }
+                NavigationLink { ViewLayersSettingsView(is3D: true) } label: {
+                    LabeledContent("3D layers", value: "\(app.settings.views.model.count) of \(ViewLayer.layers3D.count)")
+                }
+            } header: {
+                Text("Scan data and views")
+            } footer: {
+                Text("The review after a scan starts with these choices, and they apply when the review is skipped. Each plan can switch between 2D, 3D and the LiDAR mesh, and change its layers; these are what it opens with.")
             }
             .listRowBackground(Theme.surface)
 
@@ -204,6 +245,117 @@ struct SettingsView: View {
     private func saveHeight() {
         if let v = Double(heightText.replacingOccurrences(of: ",", with: ".")), v > 0, v < 60 {
             app.settings.apMountHeightM = DisplayUnits.toMetres(v)
+        }
+    }
+}
+
+extension SettingsView {
+    fileprivate var detectionFooter: String {
+        switch app.settings.detectionMode {
+        case .off:
+            return "Nothing is detected. Devices can still be added by hand on each floor."
+        case .afterScan:
+            return "Racks, TVs and small devices under the ceiling are found once, from RoomPlan and the LiDAR mesh, when the scan finishes. No extra camera work, so no extra heat."
+        case .live:
+            return "Also reads labels, QR codes and barcodes (and runs the detection model, if one is added) on one camera frame every 1 s while the phone is cool and every 2.5 s when warm, on a low-priority background queue. It pauses when the phone is hot or in Battery saver, and the scan itself is never slowed. Typical extra load is a few percent of the processor."
+        }
+    }
+}
+
+/// Settings › 2D or 3D layers.
+private struct ViewLayersSettingsView: View {
+    @ObservedObject private var app = AppSettingsStore.shared
+    let is3D: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(is3D ? ViewLayer.layers3D : ViewLayer.layers2D) { l in
+                    Toggle(l.title, isOn: Binding(get: { (is3D ? app.settings.views.model : app.settings.views.plan).contains(l) },
+                                                  set: { on in
+                                                      if is3D { if on { app.settings.views.model.insert(l) } else { app.settings.views.model.remove(l) } }
+                                                      else { if on { app.settings.views.plan.insert(l) } else { app.settings.views.plan.remove(l) } }
+                                                  }))
+                }
+            } footer: {
+                Text(is3D ? "The 3D model is built from the plan: walls in their material colours, doors, windows, objects, APs and devices. Cut walls at 1.2 m shows it like a dollhouse."
+                          : "Plans open with these layers. Each plan's layer button can change them for the moment, or save them as the new default.")
+            }
+            .listRowBackground(Theme.surface)
+            Section {
+                ForEach(ObjectGroup.allCases) { g in
+                    Toggle(g.title, isOn: Binding(get: { !app.settings.views.hiddenGroups.contains(g) },
+                                                  set: { on in if on { app.settings.views.hiddenGroups.remove(g) } else { app.settings.views.hiddenGroups.insert(g) } }))
+                }
+            } header: { Text("Object types") }
+            .listRowBackground(Theme.surface)
+            Section {
+                ForEach(DeviceFamily.allCases) { f in
+                    Toggle(f.title, isOn: Binding(get: { !app.settings.views.hiddenDeviceFamilies.contains(f) },
+                                                  set: { on in if on { app.settings.views.hiddenDeviceFamilies.remove(f) } else { app.settings.views.hiddenDeviceFamilies.insert(f) } }))
+                }
+            } header: { Text("Device types") }
+            .listRowBackground(Theme.surface)
+            Section {
+                Button("Reset to the standard layers") {
+                    if is3D { app.settings.views.model = ViewPrefs.defaultModel } else { app.settings.views.plan = ViewPrefs.defaultPlan }
+                }
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .scrollContentBackground(.hidden)
+        .themedBackground()
+        .navigationTitle(is3D ? "3D layers" : "2D layers")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings › Detection model: import a team-trained Core ML model.
+private struct DetectionModelView: View {
+    @State private var importing = false
+    @State private var status: String?
+    @State private var busy = false
+    @State private var name = DeviceModelStore.installedName
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Installed", value: name ?? "None")
+                Button(name == nil ? "Import a model…" : "Replace the model…") { importing = true }
+                    .disabled(busy)
+                if name != nil {
+                    Button("Remove the model", role: .destructive) {
+                        DeviceModelStore.remove()
+                        name = nil
+                        status = "Removed. Detection uses labels, codes, RoomPlan and LiDAR."
+                    }
+                }
+                if busy { ProgressView("Compiling the model…") }
+                if let status { Text(status).font(Theme.caption).foregroundStyle(Theme.textDim) }
+            } footer: {
+                Text("A Core ML object-detection model (.mlmodel or .mlpackage) from Create ML, trained on photos of your own devices. Labels are matched by name: access_point, camera, smoke_detector, switch, rack, network_jack, access_reader, thermostat, printer, display, tv and the other device types. It runs on the Neural Engine every other detection pass, so it adds little heat. It stays on this phone.")
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .scrollContentBackground(.hidden)
+        .themedBackground()
+        .navigationTitle("Detection model")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
+            guard case .success(let url) = result else { return }
+            busy = true
+            Task {
+                do {
+                    let labels = try await DeviceModelStore.install(from: url)
+                    let known = labels.filter { DeviceCategory.fromModelLabel($0) != nil }
+                    status = labels.isEmpty ? "Installed." : "Installed. \(known.count) of \(labels.count) labels match device types"
+                        + (known.count < labels.count ? "; the others are ignored." : ".")
+                    name = DeviceModelStore.installedName
+                } catch {
+                    status = "Couldn't use that file: \(error.localizedDescription)"
+                }
+                busy = false
+            }
         }
     }
 }

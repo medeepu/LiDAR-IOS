@@ -503,7 +503,7 @@ struct DeviceFusion {
             .min { $0.1 < $1.1 }
 
         if let hit = near {
-            update(&tracks[hit.0], with: o)
+            Self.update(&tracks[hit.0], with: o)
             return (hit.0, false)
         }
         // Text with no category (just a MAC, say) doesn't start a device on its own.
@@ -511,7 +511,7 @@ struct DeviceFusion {
         counter += 1
         var t = Track(id: "t\(counter)", world: o.world, firstAt: o.at, lastAt: o.at)
         t.scores[c] = 0
-        update(&t, with: o)
+        Self.update(&t, with: o)
         if tracks.count >= maxTracks {
             guard let weakest = tracks.indices.min(by: { tracks[$0].confidence < tracks[$1].confidence }),
                   tracks[weakest].confidence < t.confidence else { return nil }
@@ -526,7 +526,7 @@ struct DeviceFusion {
         tracks[index].photoTaken = true
     }
 
-    private func update(_ t: inout Track, with o: DeviceObservation) {
+    private static func update(_ t: inout Track, with o: DeviceObservation) {
         t.hits += 1
         t.lastAt = max(t.lastAt, o.at)
         t.sources.insert(o.source)
@@ -551,8 +551,9 @@ struct DeviceFusion {
             if t.texts.count < 5, !t.texts.contains(text) { t.texts.append(text) }
             let m = DeviceKeywords.match(text)
             if t.vendor == nil, let v = m?.vendor { t.vendor = v }
-            if t.model == nil, m != nil, let mn = DeviceKeywords.modelNumber(in: text) { t.model = mn }
             let parsed = APLabelParser.parse(text)
+            if t.model == nil, m != nil || t.vendor != nil,
+               let mn = DeviceKeywords.modelNumber(in: text), mn != parsed.serial { t.model = mn }
             if t.mac == nil, let mac = parsed.mac { t.mac = mac }
             if t.serial == nil, let s = parsed.serial { t.serial = s }
         }
@@ -693,7 +694,7 @@ enum CeilingDevices {
 enum RoomPlanDevices {
     /// RoomPlan objects that are (or may be) IT equipment: TVs, and storage boxes of rack size.
     static func observations(from obstacles: [Obstacle], floorY: Double) -> [(DeviceObservation, obstacleId: String)] {
-        obstacles.compactMap { o in
+        obstacles.compactMap { o -> (DeviceObservation, obstacleId: String)? in
             let c = polygonCentroid(o.outline)
             let conf: Double
             switch o.detectionConfidence { case "high": conf = 0.9; case "medium": conf = 0.75; default: conf = 0.55 }
