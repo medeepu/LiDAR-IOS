@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Swipe left on a card to reveal actions, like Mail. The site and floor lists are cards in a
 // ScrollView rather than a List, so List's .swipeActions isn't available; this does the same job.
@@ -23,12 +24,10 @@ private struct SwipeActionsModifier: ViewModifier {
     @State private var id = UUID()
     @State private var offset: CGFloat = 0
     @State private var dragStart: CGFloat?
-    @State private var isHorizontal: Bool?
 
     private let buttonWidth: CGFloat = 74
     private let spacing: CGFloat = 8
     private var revealWidth: CGFloat { CGFloat(actions.count) * (buttonWidth + spacing) }
-    private var isOpenOrDragging: Bool { offset != 0 || dragStart != nil }
 
     func body(content: Content) -> some View {
         ZStack(alignment: .trailing) {
@@ -54,16 +53,15 @@ private struct SwipeActionsModifier: ViewModifier {
             .allowsHitTesting(offset < 0)
 
             content
-                // While swiping or open, a tap on the card closes it instead of opening the site or floor.
-                .allowsHitTesting(!isOpenOrDragging)
                 .overlay {
+                    // While open, a tap on the card closes it instead of opening the site or floor.
                     if offset < 0 {
                         Color.clear.contentShape(Rectangle()).onTapGesture { close() }
                     }
                 }
                 .offset(x: offset)
         }
-        .simultaneousGesture(drag)
+        .modifier(SwipePanAttachment(onChanged: changed, onEnded: ended))
         .onChange(of: coordinator.openId) { _, open in
             if open != id && offset != 0 { close() }
         }
@@ -72,29 +70,75 @@ private struct SwipeActionsModifier: ViewModifier {
         }
     }
 
-    private var drag: some Gesture {
-        DragGesture(minimumDistance: 16)
-            .onChanged { v in
-                // Decide once per drag: horizontal drags swipe, vertical ones are left to the scroll view.
-                if isHorizontal == nil { isHorizontal = abs(v.translation.width) > abs(v.translation.height) * 1.3 }
-                guard isHorizontal == true else { return }
-                if dragStart == nil { dragStart = offset; coordinator.openId = id }
-                let proposed = (dragStart ?? 0) + v.translation.width
-                // Rubber-band past the buttons; never move right of rest.
-                offset = min(0, proposed < -revealWidth ? -revealWidth + (proposed + revealWidth) / 3 : proposed)
-            }
-            .onEnded { v in
-                defer { isHorizontal = nil; dragStart = nil }
-                guard isHorizontal == true else { return }
-                let open = (dragStart ?? 0) + v.predictedEndTranslation.width < -revealWidth / 2
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { offset = open ? -revealWidth : 0 }
-                if open { Haptics.tap() } else if coordinator.openId == id { coordinator.openId = nil }
-            }
+    private func changed(_ dx: CGFloat) {
+        if dragStart == nil { dragStart = offset; coordinator.openId = id }
+        let proposed = (dragStart ?? 0) + dx
+        // Rubber-band past the buttons; never move right of rest.
+        offset = min(0, proposed < -revealWidth ? -revealWidth + (proposed + revealWidth) / 3 : proposed)
+    }
+
+    private func ended(_ predictedDx: CGFloat) {
+        let open = (dragStart ?? 0) + predictedDx < -revealWidth / 2
+        dragStart = nil
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { offset = open ? -revealWidth : 0 }
+        if open { Haptics.tap() } else if coordinator.openId == id { coordinator.openId = nil }
     }
 
     private func close() {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { offset = 0 }
         if coordinator.openId == id { coordinator.openId = nil }
+    }
+}
+
+/// The sideways drag. On iOS 18 and later it's a UIKit pan that only starts when the finger moves
+/// sideways: once it starts, UIKit cancels the card's tap (as scrolling does), so a swipe never
+/// opens the site or floor, and vertical drags are left to the scroll view.
+private struct SwipePanAttachment: ViewModifier {
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(HorizontalPan(onChanged: onChanged, onEnded: onEnded))
+        } else {
+            content.highPriorityGesture(
+                DragGesture(minimumDistance: 16)
+                    .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { onChanged(v.translation.width) } }
+                    .onEnded { v in onEnded(v.predictedEndTranslation.width) }
+            )
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct HorizontalPan: UIGestureRecognizerRepresentable {
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        let dx = g.translation(in: g.view).x
+        switch g.state {
+        case .began, .changed: onChanged(dx)
+        case .ended: onEnded(dx + g.velocity(in: g.view).x * 0.15)
+        case .cancelled, .failed: onEnded(dx)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.2
+        }
     }
 }
 
