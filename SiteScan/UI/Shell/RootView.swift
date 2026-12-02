@@ -89,6 +89,8 @@ struct RootView: View {
     @StateObject private var router = AppRouter()
     @ObservedObject private var app = AppSettingsStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showWhatsNew = false
+    private static let seenBuildKey = "whatsNew.seenBuild"
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -138,7 +140,20 @@ struct RootView: View {
                 .environmentObject(store)
                 .environmentObject(router)
         }
-        .onAppear { _ = PowerMonitor.shared }   // starts heat watching and the keep-awake setting
+        .sheet(isPresented: $showWhatsNew, onDismiss: { UserDefaults.standard.set(AppInfo.build, forKey: Self.seenBuildKey) }) {
+            NavigationStack { WhatsNewView(onlyLatest: true) }
+                .appColorScheme()
+        }
+        .onAppear {
+            _ = PowerMonitor.shared   // starts heat watching and the keep-awake setting
+            // Once per new build: what changed (not on a first launch, which shows onboarding).
+            let seen = UserDefaults.standard.string(forKey: Self.seenBuildKey)
+            if !app.settings.onboardingDone {
+                UserDefaults.standard.set(AppInfo.build, forKey: Self.seenBuildKey)
+            } else if seen != AppInfo.build, ReleaseNotes.note(for: AppInfo.version) != nil {
+                showWhatsNew = true
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { BackupService.runDailyBackups(store: store) }
         }

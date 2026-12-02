@@ -60,11 +60,21 @@ final class AppSettingsStore: ObservableObject {
         settings = s
     }
 
-    var appVersion: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
-    }
+    var appVersion: String { "\(AppInfo.version) (\(AppInfo.build))" }
+}
+
+/// The installed app's version, build and commit. The build number and commit are stamped at
+/// build time (the "Stamp build number" build phase: build = git commit count).
+enum AppInfo {
+    private static var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+    static var version: String { info["CFBundleShortVersionString"] as? String ?? "?" }
+    static var build: String { info["CFBundleVersion"] as? String ?? "?" }
+    /// Short git commit; ends in + when built with uncommitted changes.
+    static var commit: String? { info["SiteScanCommit"] as? String }
+    /// UTC build time, e.g. 2026-12-02T12:50Z.
+    static var builtAt: String? { info["SiteScanBuildDate"] as? String }
+    /// "0.9.0 (53) · 3f513f3"
+    static var full: String { "\(version) (\(build))" + (commit.map { " · \($0)" } ?? "") }
 }
 
 /// Units follow the open site's override, or the app setting outside a site.

@@ -177,7 +177,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                           "Area types", "Channels", "EIRP"]
         case .cabling: return ["Cable type", "Service loop", "Patch cords", "Tray height", "Warn from", "Permanent link limit",
                                "Channel limit", "90 m", "100 m"]
-        case .about: return ["Version", "Site model format", "Backup format", "Reset settings to defaults"]
+        case .about: return ["Version", "Build number", "Commit", "What's new", "Changelog", "Release notes", "Site model format", "Backup format", "Reset settings to defaults"]
         }
     }
 }
@@ -438,7 +438,11 @@ struct SettingsPageView: View {
             .listRowBackground(Theme.surface)
             case .about:
             Section {
-                LabeledContent("Version", value: app.appVersion)
+                LabeledContent("Version", value: AppInfo.version)
+                LabeledContent("Build", value: AppInfo.build)
+                if let c = AppInfo.commit { LabeledContent("Commit", value: c) }
+                if let d = AppInfo.builtAt { LabeledContent("Built", value: d) }
+                NavigationLink { WhatsNewView() } label: { Text("What's new") }
                 LabeledContent("Site model format", value: SiteModelExporter.schema)
                 LabeledContent("Backup format", value: "\(BackupManifest.formatName) v\(BackupManifest.currentVersion)")
                 Button("Reset settings to defaults", role: .destructive) { confirmReset = true }
@@ -646,5 +650,41 @@ private struct ExportFormatPicker: View {
         }
         .themedForm()
         .navigationTitle("Default formats")
+    }
+}
+
+/// Settings › About › What's new: the changes in each app version, newest first.
+struct WhatsNewView: View {
+    var onlyLatest = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            ForEach(onlyLatest ? Array(ReleaseNotes.all.prefix(1)) : ReleaseNotes.all) { note in
+                Section {
+                    ForEach(note.items, id: \.self) { item in
+                        HStack(alignment: .top, spacing: 10) {
+                            Circle().fill(Theme.accent).frame(width: 6, height: 6).padding(.top, 7)
+                            Text(item).font(Theme.body).foregroundStyle(Theme.text)
+                        }
+                    }
+                } header: {
+                    Text("Version \(note.version) · \(note.date)")
+                }
+                .listRowBackground(Theme.surface)
+            }
+            Section {
+                LabeledContent("Installed", value: AppInfo.full)
+            }
+            .listRowBackground(Theme.surface)
+        }
+        .themedForm()
+        .navigationTitle("What's new")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if onlyLatest {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
     }
 }
