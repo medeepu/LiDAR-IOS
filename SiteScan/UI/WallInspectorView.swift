@@ -28,9 +28,9 @@ struct WallInspectorView: View {
 
                     Section {
                         let th = Uncertainty.thickness(wall)
-                        let mat = Uncertainty.material(wall)
+                        let mat = Uncertainty.material(wall, library: library)
                         let loss = Uncertainty.attenuation(wall, library: library)
-                        let nominal = library.material(wall.materialId).attenuation(thicknessM: wall.thicknessM)
+                        let nominal = library.wallLoss(wall)
                         LabeledContent("Thickness", value: wall.thicknessM.cm)
                         LabeledContent("Thickness source", value: "\(th.basis.label) · \(th.source)")
                         LabeledContent("Material", value: library.material(wall.materialId).name)
@@ -44,6 +44,8 @@ struct WallInspectorView: View {
                     } footer: {
                         Text("Predicted loss per pass. The shaded span is the range given what is measured and what is assumed; estimates, not measured RF losses.")
                     }
+
+                    WallAssemblySection(projectId: projectId, floorId: floorId, wall: wall, library: library)
 
                     if !wall.materialGuesses.isEmpty {
                         Section {
@@ -94,12 +96,13 @@ struct WallInspectorView: View {
                         }
                         .pickerStyle(.navigationLink)
                         LabeledContent("Status", value: statusText(wall))
-                        let att = library.material(wall.materialId).attenuation(thicknessM: wall.thicknessM)
+                        let att = library.wallLoss(wall)
                         LabeledContent("Loss per pass", value: WiFiBand.allCases.map { "\($0.rawValue): \(att[$0].dB)" }.joined(separator: "  "))
                     } header: {
                         Text("Material")
                     } footer: {
-                        Text("Loss values are rough planning numbers. Edit them in the project's material library.")
+                        Text(wall.assemblyId == nil ? "Loss values are rough planning numbers. Edit them in the project's material library."
+                             : "This wall's loss comes from its construction layers above. Picking a material here removes the construction.")
                     }
 
                     Section {
@@ -166,6 +169,7 @@ struct WallInspectorView: View {
         store.updateFloor(projectId: projectId, floorId: floorId) { f in
             guard let i = f.walls.firstIndex(where: { $0.id == wallId }) else { return }
             f.walls[i].materialId = id
+            f.walls[i].assemblyId = nil
             f.walls[i].materialSource = .confirmed
             f.walls[i].materialConfidence = confidence
             if f.walls[i].thicknessSource == .materialDefault {

@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.13.0", date: "2 Dec 2026", items: [
+            "AP detection evidence: an AP found in a scan keeps a close-up of the device, every sighting with how far away it was, how tightly the sightings agree (the AP is within so many centimetres), and whether it looks ceiling, wall or desk mounted and which way it faces.",
+            "Printed marker labels: every AP can have a stable ID like AP-7K3M-Q9TD with a QR code. Print a sheet of labels for a floor from the AP list. A scan that reads a label matches that AP wherever it is, and the ID goes to OpManager.",
+            "Composite walls: pick how a wall is built (insulated metal-stud partition, brick cavity, lead-lined, low-E glazing and more) or make your own from layers. The wall inspector draws the cross-section with each layer's loss, and the wall's loss comes from its layers.",
+            "Export carries the construction layers, marker IDs, detection evidence and position uncertainty. The OpManager CSV gains Marker ID, Position within and Photo columns.",
+        ]),
         ReleaseNote(version: "0.12.0", date: "2 Dec 2026", items: [
             "RF readiness for each floor: a map with every room marked ready, needs verification or incomplete, and the required actions, each opening the wall, room or AP to fix. Scan completeness and RF readiness are scored separately.",
             "Every wall thickness, material, ceiling and AP height now shows where it came from (measured, entered, confirmed, estimated or assumed) and how far off it may be. The wall inspector shows the predicted loss per band with its range.",

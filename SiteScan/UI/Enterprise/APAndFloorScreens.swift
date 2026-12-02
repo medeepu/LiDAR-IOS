@@ -57,6 +57,7 @@ struct APListView: View {
             .themedBackground()
             .navigationTitle("Access points")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .primaryAction) { PrintMarkerLabelsButton(projectId: projectId, floorId: floorId) } }
         }
     }
 
@@ -118,6 +119,8 @@ struct APDetailView: View {
                             .buttonStyle(GhostButtonStyle())
                     }
                     APRFCard(project: project, floor: floor, ap: ap)
+                    APEvidenceCard(projectId: projectId, ap: ap)
+                    APMarkerCard(projectId: projectId, floorId: floorId, ap: ap)
                     if let x {
                         DetailCard(title: "Placement") {
                             MeasureRow(label: "Mount height", measure: x.mountHeight)

@@ -50,6 +50,27 @@ Scan completeness (was the space captured?) and RF readiness (can the RF model t
 | `floors[].readiness` | `score` (0-100), `state` (`ready` at 85 and above, `verify`, `incomplete` below 70), `completeness` (0-100), `environment`, `categories` (`id`, `score`, `weight`, `applies`, `note`) and `actions` (`id`, `title`, `detail`, `severity`, `category`, `target`, `ids`, `room`). `target` is `walls`, `openings`, `obstacles`, `room`, `access_points`, `slab`, `alignment` or `rescan`, and `ids` names the objects. |
 | `rooms[].readiness`, `rooms[].readiness_issues` | The room's state and short reasons ("Material unknown", "Ceiling not scanned"). |
 
+## Wall constructions
+
+A wall can have a construction the surveyor confirmed: layers from the outside face in. Its loss is the sum of
+its layers' losses per band, and it replaces the material's loss for that wall.
+
+| Key | What it is |
+|---|---|
+| `walls[].assembly` | `id`, `name`, `total_thickness_m`, `attenuation_db` (per band, the wall's loss) and `layers`. Each layer has `kind` (`gypsum`, `mineral_wool`, `metal_studs`, `timber_studs`, `air_gap`, `plaster`, `brick`, `concrete_block`, `concrete`, `timber`, `glass`, `low_e_coating`, `foil_barrier`, `lead_lining`, `sheet_metal`), `name`, `thickness_m` and `attenuation_db`. Left out when the wall has none. |
+
+The layer values are typical planning numbers, not measurements of the building.
+
+## AP markers and detection evidence
+
+| Key | What it is |
+|---|---|
+| `access_points[].marker_id` | The ID on the AP's printed label, like `AP-7K3M-Q9TD` (Crockford base32, no I, L, O or U). Its QR code reads `SSAP:` followed by the ID. Stable across re-scans. |
+| `access_points[].evidence` | What detection saw: `device` (the detection id), `confidence`, `sources`, `observations` (sightings in total), `photo`, `crop` (a close-up cut from the photo), `label_text`, `mounting_guess` (`ceiling`, `wall`, `desk`, `drop_rod`), `facing_deg` (clockwise from plan up, for wall mounts) and `sightings` (at most 16: `world` position in scan metres, `source`, `confidence`, `at` seconds into the scan, `range_m` from the camera). |
+| `devices[]` | Detections also carry `marker_id`, `position_uncertainty_m`, `height_uncertainty_m`, `crop`, `observations`, `mounting_guess` and `facing_deg`. |
+
+The OpManager CSV adds the columns `Marker ID`, `Position within (m)` and `Photo`.
+
 ## RF calibration measurements
 
 `floors[].rf_measurements` holds RF readings taken with another tool and imported, so an NMS can calibrate its

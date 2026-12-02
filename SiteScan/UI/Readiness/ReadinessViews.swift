@@ -474,15 +474,18 @@ struct WallProvenanceCard: View {
 
     var body: some View {
         let th = Uncertainty.thickness(wall)
-        let mat = Uncertainty.material(wall)
+        let mat = Uncertainty.material(wall, library: library)
         let loss = Uncertainty.attenuation(wall, library: library)
-        let nominal = library.material(wall.materialId).attenuation(thicknessM: wall.thicknessM)
+        let nominal = library.wallLoss(wall)
+        let asm = library.assembly(wall.assemblyId)
         let maxDb = max(30, WiFiBand.allCases.map { loss.high[$0] }.max() ?? 30)
         DetailCard(title: "Where the numbers come from") {
             ValueRow(label: "Length", value: wall.length.metres)
             provenanceRow("Thickness", value: wall.thicknessM.cm, p: th,
                           range: th.range.map { "\($0.low.cm) to \($0.high.cm)" })
-            provenanceRow("Material", value: library.material(wall.materialId).name, p: mat, range: nil)
+            provenanceRow(asm == nil ? "Material" : "Construction", value: asm?.name ?? library.material(wall.materialId).name, p: mat,
+                          range: asm.map { $0.summary })
+            if let asm { AssemblyCrossSection(assembly: asm).frame(height: 56) }
             Divider().overlay(Theme.hairline)
             Eyebrow("Predicted attenuation")
             ForEach(WiFiBand.allCases) { b in
