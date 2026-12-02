@@ -8,6 +8,8 @@ struct ProjectListView: View {
     @State private var confirmDelete: SiteProject?
     @State private var sort: SiteSort = .recent
     @State private var showArchived = false
+    @State private var renaming: RenameTarget?
+    @State private var renameText = ""
 
     enum SiteSort: String, CaseIterable { case recent = "Recent", name = "Name", completeness = "Completeness" }
 
@@ -46,7 +48,21 @@ struct ProjectListView: View {
                         ForEach(sortedProjects) { p in
                             Button { Haptics.tap(); router.sitesPath.append(p.id) } label: { ProjectCard(project: p) }
                                 .buttonStyle(TactileStyle())
+                                .swipeToReveal([
+                                    SwipeAction(title: "Rename", symbol: "pencil", tint: Theme.accentDeep) {
+                                        renameText = p.name; renaming = RenameTarget(id: p.id, kind: "site", current: p.name)
+                                    },
+                                    SwipeAction(title: p.isArchived ? "Unarchive" : "Archive", symbol: p.isArchived ? "tray.and.arrow.up" : "archivebox",
+                                                tint: Color(white: 0.38)) {
+                                        store.update(p.id) { $0.archivedAt = $0.isArchived ? nil : Date() }
+                                        Haptics.success()
+                                    },
+                                    SwipeAction(title: "Delete", symbol: "trash", tint: Theme.bad) { confirmDelete = p },
+                                ])
                                 .contextMenu {
+                                    Button {
+                                        renameText = p.name; renaming = RenameTarget(id: p.id, kind: "site", current: p.name)
+                                    } label: { Label("Rename site", systemImage: "pencil") }
                                     Button {
                                         store.update(p.id) { $0.archivedAt = $0.isArchived ? nil : Date() }
                                         Haptics.success()
@@ -97,6 +113,7 @@ struct ProjectListView: View {
                 }
                 Button("Cancel", role: .cancel) { newName = "" }
             }
+            .renameAlert($renaming, text: $renameText) { t, name in store.update(t.id) { $0.name = name } }
             .confirmationDialog("Delete \(confirmDelete?.name ?? "site")? This removes its scans and photos.",
                                 isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
                                 titleVisibility: .visible) {

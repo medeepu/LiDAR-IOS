@@ -12,6 +12,8 @@ struct BuildingView: View {
     @State private var duplicate: Floor?
     @State private var confirmDelete = false
     @State private var confirmDeleteFloor: Floor?
+    @State private var renaming: RenameTarget?
+    @State private var renameText = ""
 
     private var project: SiteProject? { store.project(projectId) }
     private var building: Building? { project?.buildings?.first { $0.id == buildingId } }
@@ -61,7 +63,17 @@ struct BuildingView: View {
                             FloorCard(floor: f, library: project.materials, isDraft: store.hasDraft(f))
                         }
                         .buttonStyle(TactileStyle())
+                        .swipeToReveal([
+                            SwipeAction(title: "Rename", symbol: "pencil", tint: Theme.accentDeep) {
+                                renameText = f.name; renaming = RenameTarget(id: f.id, kind: "floor", current: f.name)
+                            },
+                            SwipeAction(title: "Duplicate", symbol: "plus.square.on.square", tint: Color(white: 0.38)) { duplicate = f },
+                            SwipeAction(title: "Delete", symbol: "trash", tint: Theme.bad) { confirmDeleteFloor = f },
+                        ])
                         .contextMenu {
+                            Button {
+                                renameText = f.name; renaming = RenameTarget(id: f.id, kind: "floor", current: f.name)
+                            } label: { Label("Rename floor", systemImage: "pencil") }
                             Button { duplicate = f } label: { Label("Duplicate floor", systemImage: "plus.square.on.square") }
                             Button(role: .destructive) { confirmDeleteFloor = f } label: { Label("Delete floor", systemImage: "trash") }
                         }
@@ -94,6 +106,9 @@ struct BuildingView: View {
             }
             .sheet(isPresented: $showEdit) { BuildingEditorSheet(projectId: projectId, buildingId: buildingId).presentationDetents([.medium, .large]) }
             .sheet(isPresented: $showAddFloor) { AddFloorView(projectId: projectId, buildingId: buildingId).presentationDetents([.medium]) }
+            .renameAlert($renaming, text: $renameText) { t, name in
+                store.update(projectId) { p in if let i = p.floors.firstIndex(where: { $0.id == t.id }) { p.floors[i].name = name } }
+            }
             .sheet(item: $duplicate) { f in DuplicateFloorSheet(projectId: projectId, floor: f).presentationDetents([.medium]) }
             .confirmationDialog("Delete \(building.name) and its \(FloorVersioning.plural(floors.count, "floor"))? Plans, APs and history are removed.",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
