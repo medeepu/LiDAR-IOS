@@ -60,6 +60,8 @@ enum ScanFocus: String, Codable, CaseIterable, Identifiable, Hashable {
 struct ScanSetup: Codable, Hashable {
     var mode: ScanMode = .fromScratch
     var focus: Set<ScanFocus> = Set(ScanFocus.allCases)
+    /// Scanning mode (Office, Warehouse…). Optional so older saved setups still load; nil is Office.
+    var environment: SurveyEnvironment?
 
     static func defaults(for mode: ScanMode) -> ScanSetup {
         switch mode {
@@ -69,7 +71,17 @@ struct ScanSetup: Codable, Hashable {
     }
 
     /// Prompts for the HUD, in the order they matter.
-    var prompts: [String] { ScanFocus.allCases.filter { focus.contains($0) }.map { $0.hint } }
+    var prompts: [String] {
+        (environment?.prompts ?? []) + ScanFocus.allCases.filter { focus.contains($0) }.map { $0.hint }
+    }
+
+    /// The setup for a scanning mode: its flows, keeping the scan mode.
+    func with(environment env: SurveyEnvironment) -> ScanSetup {
+        var s = self
+        s.environment = env
+        s.focus = mode == .blueprintAssisted ? env.focus.subtracting([.geometry]) : env.focus
+        return s
+    }
 }
 
 /// Keeps what the surveyor already knew when a floor is scanned again (or scanned over a

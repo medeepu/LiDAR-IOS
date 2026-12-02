@@ -106,6 +106,70 @@ struct SiteModelDocument: Codable {
         var detectionConfidence: String
         var pairGroup: String?
         var roomplanIds: [String]
+        // 0.3
+        var uncertainty: WallUncertaintyDTO? = nil
+    }
+
+    /// Where a wall's numbers came from and how far off they may be. Basis is one of
+    /// measured, entered, confirmed, estimated, assumed.
+    struct WallUncertaintyDTO: Codable {
+        var thicknessBasis: String
+        var thicknessSource: String
+        var thicknessRangeM: ValueRange?
+        var materialBasis: String
+        var materialSource: String
+        /// Loss range per band ("2.4", "5", "6") over the thickness range and the materials the wall could be.
+        var attenuationRangeDb: [String: ValueRange]
+    }
+
+    struct CeilingDTO: Codable {
+        var heightM: Double?
+        var basis: String
+        var source: String
+        var rangeM: ValueRange?
+    }
+
+    struct APUncertaintyDTO: Codable {
+        var positionBasis: String
+        var positionSource: String
+        /// Radius around position_m the AP is within.
+        var positionRadiusM: Double
+        var heightBasis: String
+        var heightSource: String
+        var heightRangeM: ValueRange?
+    }
+
+    struct ReadinessDTO: Codable {
+        /// 0-100. RF readiness, not scan completeness.
+        var score: Int
+        /// ready, verify or incomplete.
+        var state: String
+        /// 0-100. Scan completeness (outline, coverage, scan quality).
+        var completeness: Int
+        /// Scanning mode the rules came from.
+        var environment: String
+        var categories: [ReadinessCategoryDTO]
+        var actions: [ReadinessActionDTO]
+    }
+
+    struct ReadinessCategoryDTO: Codable {
+        var id: String
+        var score: Double
+        var weight: Double
+        var applies: Bool
+        var note: String
+    }
+
+    struct ReadinessActionDTO: Codable {
+        var id: String
+        var title: String
+        var detail: String
+        var severity: String
+        var category: String
+        /// walls, openings, obstacles, room, access_points, slab, alignment, rescan
+        var target: String
+        var ids: [String]
+        var room: String?
     }
 
     struct OpeningDTO: Codable {
@@ -151,6 +215,11 @@ struct SiteModelDocument: Codable {
         var areaType: String? = nil
         var requirement: String? = nil
         var ceilingHeightM: Double? = nil
+        // 0.3
+        var ceiling: CeilingDTO? = nil
+        /// ready, verify or incomplete.
+        var readiness: String? = nil
+        var readinessIssues: [String]? = nil
     }
 
     struct AccessPointDTO: Codable {
@@ -174,6 +243,8 @@ struct SiteModelDocument: Codable {
         var tiltDeg: Double? = nil
         var radios: [APRadio]? = nil
         var ip: String? = nil
+        // 0.3
+        var uncertainty: APUncertaintyDTO? = nil
     }
 
     struct BandPlanDTO: Codable {
@@ -271,6 +342,10 @@ struct SiteModelDocument: Codable {
         var alignment: AlignmentDTO? = nil
         var slab: SlabDTO? = nil
         var zones: [ZoneDTO]? = nil
+        var surveyEnvironment: String? = nil
+        var readiness: ReadinessDTO? = nil
+        /// RF measurements imported from another tool, for calibrating the propagation model.
+        var rfMeasurements: [RFMeasurement]? = nil
     }
 
     struct DeviceDTO: Codable {
@@ -457,6 +532,7 @@ enum SiteModelExporter {
             dto.slab = slabDTO(f, project: project)
             let zones = f.zones ?? []
             dto.zones = zones.isEmpty ? nil : zones.map { .init(id: $0.id, name: $0.name, kind: $0.kind.rawValue, polygon: $0.polygon) }
+            addProvenance(&dto, floor: f, project: project)
             return dto
         }
 
@@ -506,6 +582,48 @@ enum SiteModelExporter {
                   floors: project.floors.filter { $0.buildingId == b.id }.sorted { $0.level < $1.level }.map { $0.id })
         }
         return doc
+    }
+
+    /// 0.3: where each number came from, uncertainty ranges, and the floor's RF readiness.
+    static func addProvenance(_ dto: inout SiteModelDocument.FloorDTO, floor f: Floor, project: SiteProject) {
+        let lib = project.materials
+        for i in dto.walls.indices where i < f.walls.count && dto.walls[i].id == f.walls[i].id {
+            let w = f.walls[i]
+            let th = Uncertainty.thickness(w), m = Uncertainty.material(w), loss = Uncertainty.attenuation(w, library: lib)
+            var bands: [String: ValueRange] = [:]
+            for b in WiFiBand.allCases { bands[b.rawValue] = loss.range(b) }
+            dto.walls[i].uncertainty = .init(thicknessBasis: th.basis.rawValue, thicknessSource: th.source,
+                                             thicknessRangeM: th.range?.rounded(3), materialBasis: m.basis.rawValue,
+                                             materialSource: m.source, attenuationRangeDb: bands)
+        }
+        let readiness = SurveyReadiness.evaluate(floor: f, project: project)
+        for i in dto.rooms.indices where i < f.rooms.count && dto.rooms[i].id == f.rooms[i].id {
+            let c = Uncertainty.ceiling(f.rooms[i], floor: f)
+            dto.rooms[i].ceiling = .init(heightM: c.heightM.map { $0.rounded(toPlaces: 3) }, basis: c.provenance.basis.rawValue,
+                                         source: c.provenance.source, rangeM: c.provenance.range?.rounded(3))
+            if let r = readiness.room(f.rooms[i].id) {
+                dto.rooms[i].readiness = r.state.rawValue
+                dto.rooms[i].readinessIssues = r.issues.isEmpty ? nil : r.issues
+            }
+        }
+        for i in dto.accessPoints.indices where i < f.accessPoints.count && dto.accessPoints[i].id == f.accessPoints[i].id {
+            let a = f.accessPoints[i]
+            let pos = Uncertainty.apPosition(a), h = Uncertainty.apHeight(a)
+            dto.accessPoints[i].uncertainty = .init(positionBasis: pos.basis.rawValue, positionSource: pos.source,
+                                                    positionRadiusM: pos.range?.high ?? 0, heightBasis: h.basis.rawValue,
+                                                    heightSource: h.source, heightRangeM: h.range?.rounded(3))
+        }
+        dto.surveyEnvironment = (f.surveyEnvironment ?? .office).rawValue
+        dto.readiness = .init(
+            score: readiness.score, state: readiness.state.rawValue, completeness: readiness.completeness,
+            environment: readiness.environment.rawValue,
+            categories: readiness.categories.map { .init(id: $0.category.rawValue, score: $0.score, weight: $0.category.weight,
+                                                         applies: $0.applies, note: $0.note) },
+            actions: readiness.actions.map { .init(id: $0.id, title: $0.title, detail: $0.detail, severity: $0.severity.rawValue,
+                                                   category: $0.category.rawValue, target: $0.target.kind, ids: $0.target.ids,
+                                                   room: $0.roomId) })
+        let measurements = f.rfMeasurements ?? []
+        dto.rfMeasurements = measurements.isEmpty ? nil : measurements
     }
 
     /// The slab under a floor: the floor's own material, else the site's default.

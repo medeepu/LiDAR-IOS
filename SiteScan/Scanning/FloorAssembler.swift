@@ -54,6 +54,8 @@ enum FloorAssembler {
         // Settings
         var detectionOn: Bool
         var detectionMinConfidence: Double
+        /// Scanning mode, stored on the floor for readiness.
+        var environment: SurveyEnvironment?
 
         // Where files go
         var assetsFolder: URL
@@ -215,6 +217,7 @@ enum FloorAssembler {
         f.scannedAt = Date()
         f.scanFiles = files
         f.scanStats = input.stats
+        if let env = input.environment { f.surveyEnvironment = env }
         // The plan keeps its coordinates when this scan lined up with it; otherwise this scan's
         // coordinates become the floor's.
         switch alignment {

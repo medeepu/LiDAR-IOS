@@ -348,6 +348,7 @@ final class FloorScanSession: ObservableObject {
             underlay: alignPairs.count >= 2 ? coach.underlay : nil, fusion: coach.fusion, stats: coach.stats(),
             oldFloor: oldFloor, inFloorFrame: inFloorFrame,
             detectionOn: settings.detectionMode != .off, detectionMinConfidence: settings.detectionMinConfidence,
+            environment: setup.environment,
             assetsFolder: store.assetsFolder(for: projectId), stamp: stamp,
             checkpointFolder: checkpointFolder, priorMeshFiles: priorMeshFiles, pausedAt: pauseRecord?.pausedAt,
             relocalizedToPause: relocalized)
@@ -373,6 +374,7 @@ final class FloorScanSession: ObservableObject {
             f.scanStats = built.scanStats
             f.devices = built.devices
             f.scanFrameId = built.scanFrameId
+            f.surveyEnvironment = built.surveyEnvironment
         }
         alignment = result.alignment
         devicesFound = result.devicesSuggested

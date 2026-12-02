@@ -313,6 +313,10 @@ struct Floor: Codable, Hashable, Identifiable {
     /// a new frame, and stays when a scan lined up with the old plan. The floor's saved ARKit map
     /// (FloorMapStore) is used only while this matches. Nil for floors scanned before it existed.
     var scanFrameId: String?
+    /// Scanning mode the floor was last scanned in (Office, Warehouse…). Sets what RF readiness requires.
+    var surveyEnvironment: SurveyEnvironment?
+    /// RF measurements imported from another survey tool, for calibration in the NMS. Passed through to the export.
+    var rfMeasurements: [RFMeasurement]?
 
     var hasGeometry: Bool { !walls.isEmpty }
 
