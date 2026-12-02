@@ -576,7 +576,7 @@ struct DeviceFusion {
     /// Tracks worth showing: one model hit is often a flicker, so model-only tracks need two
     /// sightings unless the model is very sure.
     func devices(floorY: Double, minConfidence: Double, at date: Date = Date()) -> [DetectedDevice] {
-        tracks.compactMap { t in
+        tracks.compactMap { t -> DetectedDevice? in
             let c = t.category
             guard t.confidence >= minConfidence else { return nil }
             if t.sources == [.model] && t.hits < 2 && t.confidence < 0.8 { return nil }
