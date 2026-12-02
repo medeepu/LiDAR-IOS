@@ -335,7 +335,7 @@ final class FloorScanSession: ObservableObject {
         // is let go at once (holding ARFrames stalls ARKit).
         let anchors = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
         // The map of the space, saved for the floor below when it describes the floor's coordinates.
-        let worldMap = await arSession.currentWorldMap()
+        let worldMap = await arSession.floorWorldMap()
         let settings = AppSettingsStore.shared.settings
         // A per-scan stamp keeps earlier scans' files, which older versions of the floor still point at.
         let stamp = "\(floorId.prefix(8))_\(Int(Date().timeIntervalSince1970))"
