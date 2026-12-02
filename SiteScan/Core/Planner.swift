@@ -158,7 +158,7 @@ struct FloorRF {
             list.append(Blocker(seg: seg, loss: BandValues(fill.loss(.ghz2_4), fill.loss(.ghz5), fill.loss(.ghz6)), group: nil))
         }
         blockers = list
-        slabLoss = mat(floor.slabMaterialId ?? slabDefault).attenuation(thicknessM: nil)
+        slabLoss = mat(floor.slabMaterialId ?? slabDefault).attenuation(thicknessM: floor.slabThicknessM)
     }
 
     /// Loss of everything the straight line from a to b (plan coordinates of this floor) crosses.
@@ -899,6 +899,14 @@ enum ChannelPlanner {
 // MARK: Floor stacking
 
 enum FloorStacking {
+    /// Space between the floor below's ceiling and this floor: the slab under this floor plus the
+    /// void above the lower ceiling. Nil when the floors' heights don't give a sensible value.
+    static func storeyGap(_ floor: Floor, in project: SiteProject?) -> Double? {
+        guard let project, let b = below(floor, in: project), let c = b.ceilingHeightM else { return nil }
+        let gap = floor.elevationM - (b.elevationM + c)
+        return gap > 0.05 && gap < 3 ? gap : nil
+    }
+
     /// The floor directly below in the same building (nearest lower level).
     static func below(_ floor: Floor, in project: SiteProject) -> Floor? {
         project.floors.filter { $0.buildingId == floor.buildingId && $0.level < floor.level }.max { $0.level < $1.level }

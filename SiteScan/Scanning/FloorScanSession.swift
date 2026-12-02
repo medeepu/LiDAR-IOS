@@ -37,6 +37,8 @@ final class FloorScanSession: ObservableObject {
     @Published var alignMessage: String?
 
     @Published var state: State = .ready
+    /// Patching one room: only this room of the floor is replaced (RoomPatch).
+    var patchRoomId: String?
     /// A short note for the scan screen ("Tracking was lost, so the room restarted").
     @Published var scanNotice: String?
     /// Automatic restarts after RoomPlan lost tracking, since the last room was captured.
@@ -210,7 +212,9 @@ final class FloorScanSession: ObservableObject {
         }
         if ok {
             Haptics.success()
-            scanNotice = nil
+            if patchRoomId == nil { scanNotice = nil }
+        } else if patchRoomId != nil {
+            scanNotice = "Scanning without lining up first. The room is matched to the walls around it when you finish."
         } else {
             scanNotice = relocalizeTarget == .floorMap
                 ? "Scanning without lining up first. The new scan is matched to the floor's walls when it finishes."
@@ -346,8 +350,10 @@ final class FloorScanSession: ObservableObject {
         finishStep = "Merging rooms…"
         // Photos are encoded in the background during the scan; make sure the last ones are in.
         await coach.waitForPhotos()
-        let oldFloor = project.floors.first(where: { $0.id == floorId })
+        let fullOldFloor = project.floors.first(where: { $0.id == floorId })
             ?? Floor(id: floorId, name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
+        // A room patch lines up with, and carries over from, only the plan around that room.
+        let oldFloor = patchRoomId.flatMap { RoomPatch.neighbourhood(of: fullOldFloor, roomId: $0) } ?? fullOldFloor
 
         // Merge with StructureBuilder; fall back to plain concatenation (same frame anyway).
         var walls: [CapturedRoom.Surface] = []
@@ -400,6 +406,11 @@ final class FloorScanSession: ObservableObject {
         finishStep = "Building the plan, measuring from the mesh and finding devices…"
         let result = await Task.detached(priority: .userInitiated) { FloorAssembler.run(input) }.value
         finishStep = "Saving…"
+
+        if let roomId = patchRoomId {
+            applyPatch(result, roomId: roomId, onto: fullOldFloor, store: store, settings: settings)
+            return
+        }
 
         // One save for the whole floor (each save diffs the site for the audit log).
         let built = result.floor
@@ -468,6 +479,49 @@ final class FloorScanSession: ObservableObject {
             + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + deviceText + failText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         // The photos are on disk now; drop the in-memory copies (tens of MB on a long scan).
+        coach.releaseMemory()
+        finishStep = nil
+        state = .finished
+    }
+
+    /// Puts a patch scan of one room into the floor. Needs the scan to be in the floor's
+    /// coordinates; otherwise nothing changes and the surveyor is told why.
+    private func applyPatch(_ result: FloorAssembler.Output, roomId: String, onto old: Floor, store: ProjectStore, settings: AppSettings) {
+        var lined = result.alignment.carriesOver
+        if case .firstScan = result.alignment { lined = false }
+        guard lined, let patched = RoomPatch.apply(patch: result.floor, onto: old, roomId: roomId) else {
+            coach.releaseMemory()
+            finishStep = nil
+            state = .failed("This room couldn't be lined up with the floor's plan, so nothing was changed. Start inside the room, "
+                            + "point the camera at its walls for a few seconds before scanning, or re-scan the whole floor.")
+            return
+        }
+        alignment = result.alignment
+        let f2 = patched.floor
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            f.walls = f2.walls
+            f.openings = f2.openings
+            f.obstacles = f2.obstacles
+            f.rooms = f2.rooms
+            f.devices = f2.devices
+            f.evidence = f2.evidence
+            f.scanFiles = f2.scanFiles
+            f.scannedAt = f2.scannedAt
+        }
+        devicesFound = result.devicesSuggested
+        writtenFiles = Set(result.files + (result.floor.evidence ?? []).compactMap { $0.file })
+        let label = "Patch: \(patched.report.roomName)"
+        let versionText: String
+        if settings.reviewAfterScan {
+            needsReview = true
+            savedVersion = ScanReview.saveScanVersion(store: store, projectId: projectId, floorId: floorId, label: label)
+            versionText = (savedVersion.map { " Saved as \($0.title)." } ?? "") + " Review the scan to confirm devices and choose what to keep."
+        } else {
+            versionText = " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
+                                                     retention: settings.retention, versionLabel: label)
+        }
+        lastSummary = patched.report.summary + result.alignment.summary + versionText
+        ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         coach.releaseMemory()
         finishStep = nil
         state = .finished

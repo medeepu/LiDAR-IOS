@@ -17,6 +17,7 @@ struct FloorView: View {
     @State private var hasFloorMap = false
     @State private var openingAR = false
     @State private var confirmRescan = false
+    @State private var showPatchPicker = false
     @State private var placeAPOnPlan = false
     @State private var inspectWall: IdentifiedString?
     @State private var editAP: AccessPoint?
@@ -54,6 +55,7 @@ struct FloorView: View {
                     blueprintCard(floor, project)
                     statsCard(floor)
                     historyCard(floor)
+                    SurveyChangesCard(projectId: projectId, floor: floor)
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
@@ -75,6 +77,12 @@ struct FloorView: View {
                         ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
                                    subtitle: "Level \(floor.level) · \(DisplayUnits.length(floor.elevationM, digits: 1))") {
                             showFloorSettings = true
+                        }
+                        if floor.hasGeometry && !floor.rooms.isEmpty && ScanSupport.isSupported {
+                            ActionTile(symbol: "square.dashed.inset.filled", title: "Patch a room",
+                                       subtitle: "Re-scan one room, keep the rest") {
+                                showPatchPicker = true
+                            }
                         }
                     }
 
@@ -139,6 +147,13 @@ struct FloorView: View {
             }
             .fullScreenCover(isPresented: $showFullBlueprint) {
                 BlueprintScreen(projectId: projectId, initialFloorId: floorId, initialMode: fullMode)
+            }
+            .sheet(isPresented: $showPatchPicker) {
+                PatchRoomPicker(floor: floor, hasFloorMap: hasFloorMap) { roomId in
+                    let setup = ScanSetup().with(environment: floor.surveyEnvironment ?? .office)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startScan(setup, patchRoomId: roomId) }
+                }
+                .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showNewScan) {
                 NewScanSheet(projectId: projectId, floorId: floorId) { setup in startScan(setup) }
@@ -562,7 +577,7 @@ struct FloorView: View {
         return "APs, materials, thickness"
     }
 
-    private func startScan(_ setup: ScanSetup) {
+    private func startScan(_ setup: ScanSetup, patchRoomId: String? = nil) {
         if ScanSupport.isSupported {
             // A new scan replaces whatever an interrupted one left behind.
             ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
@@ -574,6 +589,10 @@ struct FloorView: View {
                 let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
                 s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
                 if let map { s.lineUp(withFloorMap: map) }
+                if let patchRoomId, let room = floor?.rooms.first(where: { $0.id == patchRoomId }) {
+                    s.patchRoomId = patchRoomId
+                    s.scanNotice = "Patching \(room.name): scan only this room, then tap Done and Finish floor. The rest of the floor stays as it is."
+                }
                 scanSession = s
             }
         } else {
@@ -668,6 +687,22 @@ struct FloorSettingsView: View {
                         Picker("Slab under this floor", selection: binding(\.slabMaterialId, floor.slabMaterialId)) {
                             Text("Site default").tag(String?.none)
                             ForEach((store.project(projectId)?.materials ?? .defaults).materials(for: .slab)) { m in Text(m.name).tag(Optional(m.id)) }
+                        }
+                        HStack {
+                            Text("Slab thickness")
+                            Spacer()
+                            TextField("typical", value: Binding(
+                                get: { floor.slabThicknessM.map { $0 * 100 } },
+                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                                    f.slabThicknessM = v.flatMap { $0 > 2 && $0 < 150 ? $0 / 100 : nil }
+                                } }),
+                                      format: .number.precision(.fractionLength(0)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text("cm").foregroundStyle(Theme.textDim)
+                        }
+                        if let gap = FloorStacking.storeyGap(floor, in: store.project(projectId)) {
+                            Text(String(format: "Storey height minus ceiling height leaves %.0f cm for the slab and the void above the ceiling.", gap * 100))
+                                .font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                         TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },
                                                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.notes = v.isEmpty ? nil : v } }),

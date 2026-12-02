@@ -71,6 +71,21 @@ The layer values are typical planning numbers, not measurements of the building.
 
 The OpManager CSV adds the columns `Marker ID`, `Position within (m)` and `Photo`.
 
+## Changes since the last survey
+
+`floors[].changes_since_last_survey` compares the exported plan with the survey before the latest one (scan
+versions, including room patches): `baseline_version`, `baseline_date`, the counts `added`, `removed`, `moved` and
+`changed`, and `items` (`kind`, `status`, `id`, `old_id`, `name`, `detail`), at most 500 with `truncated` set when
+there are more. Left out when the floor has been surveyed once.
+
+## Ceilings and slab
+
+| Key | What it is |
+|---|---|
+| `rooms[].ceiling_type` | `suspended_tile`, `plasterboard`, `exposed_slab`, `open_deck`, `metal_panel` or `timber`, with `ceiling_loss_db` per band (one pass). |
+| `rooms[].plenum_depth_m` | Space between the ceiling and the slab above. |
+| `floors[].slab.thickness_source` | `measured` when the surveyor entered the slab thickness for the floor, `typical` otherwise. |
+
 ## RF calibration measurements
 
 `floors[].rf_measurements` holds RF readings taken with another tool and imported, so an NMS can calibrate its

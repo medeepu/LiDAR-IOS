@@ -416,7 +416,10 @@ enum SurveyReadiness {
                                                detail: "Signal from the floor below passes through it. The site default is used for now.",
                                                severity: .verify, category: .slab, target: .slab, roomId: nil))
             }
-            cats[.slab] = CategoryScore(category: .slab, score: set ? 100 : 50, applies: true, note: set ? "Set for this floor" : "Site default")
+            let measured = f.slabThicknessM != nil
+            cats[.slab] = CategoryScore(category: .slab, score: set ? (measured ? 100 : 90) : 50, applies: true,
+                                        note: set ? (measured ? "Set for this floor, thickness measured" : "Set for this floor, typical thickness")
+                                                  : "Site default")
         } else {
             cats[.slab] = CategoryScore(category: .slab, score: 100, applies: false, note: "No floor below")
         }

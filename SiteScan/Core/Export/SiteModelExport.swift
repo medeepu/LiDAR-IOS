@@ -49,6 +49,8 @@ struct SiteModelDocument: Codable {
         var source: String
         var thicknessM: Double
         var attenuationDb: BandValues
+        /// "measured" when entered for the floor, "typical" for the material's usual thickness.
+        var thicknessSource: String? = nil
     }
 
     struct ZoneDTO: Codable {
@@ -237,6 +239,9 @@ struct SiteModelDocument: Codable {
         /// ready, verify or incomplete.
         var readiness: String? = nil
         var readinessIssues: [String]? = nil
+        var ceilingType: String? = nil
+        var ceilingLossDb: BandValues? = nil
+        var plenumDepthM: Double? = nil
     }
 
     struct AccessPointDTO: Codable {
@@ -382,6 +387,29 @@ struct SiteModelDocument: Codable {
         var readiness: ReadinessDTO? = nil
         /// RF measurements imported from another tool, for calibrating the propagation model.
         var rfMeasurements: [RFMeasurement]? = nil
+        /// What changed since the survey before the latest one.
+        var changesSinceLastSurvey: ChangesDTO? = nil
+    }
+
+    struct ChangesDTO: Codable {
+        var baselineVersion: Int
+        var baselineDate: String
+        var added: Int
+        var removed: Int
+        var moved: Int
+        var changed: Int
+        var items: [ChangeItemDTO]
+        /// True when more changes exist than are listed.
+        var truncated: Bool?
+    }
+
+    struct ChangeItemDTO: Codable {
+        var kind: String
+        var status: String
+        var id: String?
+        var oldId: String?
+        var name: String
+        var detail: String
     }
 
     struct DeviceDTO: Codable {
@@ -493,7 +521,8 @@ enum SiteModelExporter {
     /// - Parameter catalog: AP models, to describe the ones the APs use.
     /// - Parameter versions: version number exported per floor id (0 or missing: current plan).
     static func document(project: SiteProject, mappings: [String: ImageMapping], now: Date = Date(),
-                         catalog: [APModelSpec] = APCatalog.starter, versions: [String: Int] = [:]) -> SiteModelDocument {
+                         catalog: [APModelSpec] = APCatalog.starter, versions: [String: Int] = [:],
+                         baselines: [String: SurveyBaseline] = [:]) -> SiteModelDocument {
         let rf = project.rfSettings
         let lib = project.materials
         let iso = ISO8601DateFormatter()
@@ -577,6 +606,7 @@ enum SiteModelExporter {
             let zones = f.zones ?? []
             dto.zones = zones.isEmpty ? nil : zones.map { .init(id: $0.id, name: $0.name, kind: $0.kind.rawValue, polygon: $0.polygon) }
             addProvenance(&dto, floor: f, project: project)
+            if let b = baselines[f.id] { dto.changesSinceLastSurvey = changesDTO(old: b.floor, new: f, baseline: b.version, library: lib, iso: iso) }
             return dto
         }
 
@@ -652,6 +682,11 @@ enum SiteModelExporter {
             let c = Uncertainty.ceiling(f.rooms[i], floor: f)
             dto.rooms[i].ceiling = .init(heightM: c.heightM.map { $0.rounded(toPlaces: 3) }, basis: c.provenance.basis.rawValue,
                                          source: c.provenance.source, rangeM: c.provenance.range?.rounded(3))
+            if let ct = f.rooms[i].ceilingType {
+                dto.rooms[i].ceilingType = ct.rawValue
+                dto.rooms[i].ceilingLossDb = ct.lossDb
+            }
+            dto.rooms[i].plenumDepthM = f.rooms[i].plenumDepthM.map { $0.rounded(toPlaces: 3) }
             if let r = readiness.room(f.rooms[i].id) {
                 dto.rooms[i].readiness = r.state.rawValue
                 dto.rooms[i].readinessIssues = r.issues.isEmpty ? nil : r.issues
@@ -685,12 +720,26 @@ enum SiteModelExporter {
     }
 
     /// The slab under a floor: the floor's own material, else the site's default.
+    static func changesDTO(old: Floor, new: Floor, baseline: ScanVersion, library: MaterialLibrary,
+                           iso: ISO8601DateFormatter) -> SiteModelDocument.ChangesDTO {
+        let d = PlanDiffer.diff(old: old, new: new, library: library)
+        let changed = d.changed
+        return .init(baselineVersion: baseline.number, baselineDate: iso.string(from: baseline.createdAt),
+                     added: d.count(.added), removed: d.count(.removed), moved: d.count(.moved), changed: d.count(.changed),
+                     items: changed.prefix(SurveyChanges.maxExportItems).map {
+                         .init(kind: $0.kind.rawValue, status: $0.status.rawValue, id: $0.newId, oldId: $0.oldId, name: $0.name, detail: $0.detail)
+                     },
+                     truncated: changed.count > SurveyChanges.maxExportItems ? true : nil)
+    }
+
     static func slabDTO(_ f: Floor, project: SiteProject) -> SiteModelDocument.SlabDTO {
         let fallback = project.rfSettings.propagation?.slabMaterialId ?? PropagationSettings().slabMaterialId
         let id = f.slabMaterialId ?? fallback
         let m = project.materials.material(id)
+        let t = f.slabThicknessM
         return .init(material: id, source: f.slabMaterialId == nil ? "site_default" : "floor",
-                     thicknessM: m.typicalThicknessM.rounded(toPlaces: 3), attenuationDb: m.attenuation(thicknessM: nil))
+                     thicknessM: (t ?? m.typicalThicknessM).rounded(toPlaces: 3), attenuationDb: m.attenuation(thicknessM: t),
+                     thicknessSource: t == nil ? "typical" : "measured")
     }
 
     static func modelDTO(_ m: APModelSpec) -> SiteModelDocument.APModelDTO {

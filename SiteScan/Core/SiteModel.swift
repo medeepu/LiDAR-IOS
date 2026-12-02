@@ -140,6 +140,49 @@ struct Room: Codable, Hashable, Identifiable {
     var areaTypeId: String?
     /// RequirementProfile id that overrides the area type's.
     var requirementId: String?
+
+    // R3
+    /// What the ceiling is made of. Nil: not recorded.
+    var ceilingType: CeilingType?
+    /// Space between the ceiling and the slab above, metres (where APs above the ceiling sit).
+    var plenumDepthM: Double?
+}
+
+/// Ceiling construction, for signal from APs above the ceiling and for the room's readiness.
+enum CeilingType: String, Codable, CaseIterable, Identifiable {
+    case suspendedTile = "suspended_tile"
+    case plasterboard
+    case exposedSlab = "exposed_slab"
+    case openDeck = "open_deck"
+    case metalPanel = "metal_panel"
+    case timber
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .suspendedTile: return "Suspended tile"
+        case .plasterboard: return "Plasterboard"
+        case .exposedSlab: return "Exposed slab (no ceiling)"
+        case .openDeck: return "Open deck or roof"
+        case .metalPanel: return "Metal panel"
+        case .timber: return "Timber"
+        }
+    }
+
+    /// Loss for one pass through the ceiling, dB, per band. GUESS: typical planning values.
+    var lossDb: BandValues {
+        switch self {
+        case .suspendedTile: return BandValues(0.5, 1, 1.2)
+        case .plasterboard: return BandValues(1.5, 2.5, 3)
+        case .exposedSlab, .openDeck: return .zero
+        case .metalPanel: return BandValues(15, 20, 22)
+        case .timber: return BandValues(2, 3, 3.5)
+        }
+    }
+
+    /// There is a void above it where APs or cabling can sit.
+    var hasPlenum: Bool { self == .suspendedTile || self == .plasterboard || self == .metalPanel || self == .timber }
 }
 
 /// A point-to-point measurement taken in AR (or on the plan).
@@ -301,6 +344,8 @@ struct Floor: Codable, Hashable, Identifiable {
     var zones: [PlanZone]?
     /// Material of the slab under this floor, for signal from the floor below. Nil uses the site default.
     var slabMaterialId: String?
+    /// Slab thickness measured on site (core, drawings, or stair-well reveal), metres. Nil: the material's typical thickness.
+    var slabThicknessM: Double?
     /// Shift of this floor's plan into the building frame, so it lines up with the floors above and below.
     var alignOffset: Vec2?
     /// Coverage plans made by the auto-planner, newest last.

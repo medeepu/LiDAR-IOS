@@ -126,6 +126,34 @@ struct RoomDetailView: View {
                             Text("Best: run LiDAR auto-measure in AR, which reads the ceiling from the mesh. A typed value overrides it.")
                                 .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
                         }
+                        DetailCard(title: "Ceiling construction") {
+                            Picker("Ceiling type", selection: Binding<CeilingType?>(
+                                get: { room.ceilingType },
+                                set: { v in store.updateRoom(projectId, floorId, roomId) { $0.ceilingType = v; if v?.hasPlenum == false { $0.plenumDepthM = nil } } })) {
+                                Text("Not recorded").tag(CeilingType?.none)
+                                ForEach(CeilingType.allCases) { t in Text(t.label).tag(Optional(t)) }
+                            }
+                            .tint(Theme.accent)
+                            if let t = room.ceilingType {
+                                ValueRow(label: "Loss through it", value: WiFiBand.allCases.map { "\($0.rawValue): \(t.lossDb[$0].dB)" }.joined(separator: "  "))
+                                if t.hasPlenum {
+                                    HStack {
+                                        Text("Plenum depth").font(Theme.body).foregroundStyle(Theme.textDim)
+                                        Spacer()
+                                        TextField("not set", value: Binding(
+                                            get: { room.plenumDepthM.map { DisplayUnits.fromMetres($0) } },
+                                            set: { v in store.updateRoom(projectId, floorId, roomId) { r in
+                                                r.plenumDepthM = v.map { DisplayUnits.toMetres($0) }.flatMap { $0 > 0 && $0 < 10 ? $0 : nil }
+                                            } }),
+                                                  format: .number.precision(.fractionLength(2)))
+                                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                                        Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
+                                    }
+                                }
+                            }
+                            Text("Lift a tile or look at the drawings. APs above the ceiling lose this much on the way down, and the plenum depth says how much room there is above it.")
+                                .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                        }
                         contents(floor, x)
                     }
                     NotesCard(text: room.notes ?? "") { v in store.updateRoom(projectId, floorId, roomId) { $0.notes = v.isEmpty ? nil : v } }

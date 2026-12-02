@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.14.0", date: "2 Dec 2026", items: [
+            "Patch a room: re-scan one room after a change and only that room is replaced: its walls, doors, windows, objects and devices. The rest of the floor, the APs and the room's name and use stay. The scan lines up with the floor's saved map, or with the walls around the room; if it can't, nothing changes.",
+            "Changed since last survey: the floor page shows what was added, removed, moved or changed between the latest survey and the one before, with a link to compare them on the plan. The export carries the same list.",
+            "Ceiling construction per room (suspended tile, plasterboard, exposed slab, metal panel and more) with its loss, and the plenum depth above it.",
+            "Measured slab thickness per floor. Signal through the slab uses it, and Floor settings shows the space between floors when the heights are known.",
+        ]),
         ReleaseNote(version: "0.13.1", date: "2 Dec 2026", items: [
             "Fixed: a scan could stop with \"World tracking failure\" and a black camera, mostly on a re-scan that went on without lining up with the earlier scan. Tracking now starts afresh in that case, lining up gives up by itself after 30 seconds, and if tracking is still lost the room restarts once on its own.",
             "New scanning mode: Home, for houses and apartments.",
