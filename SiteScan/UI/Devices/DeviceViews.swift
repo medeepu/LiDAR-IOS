@@ -265,13 +265,15 @@ struct DeviceRow: View {
         HStack(spacing: 12) {
             Button(action: onOpen) {
                 HStack(spacing: 12) {
-                    ZStack {
+                    ZStack(alignment: .bottomTrailing) {
                         RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.16))
                         if let photo {
                             Image(uiImage: photo).resizable().scaledToFill()
                                 .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
+                            // The type's network icon on the photo's corner.
+                            DeviceIconView(category: d.category, size: 20).offset(x: 5, y: 5)
                         } else {
-                            Image(systemName: d.category.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(color)
+                            DeviceIconView(category: d.category, size: 36).frame(width: 44, height: 44)
                         }
                     }
                     .frame(width: 44, height: 44)
@@ -745,7 +747,8 @@ struct DetectionInfoView: View {
                     Section {
                         ForEach(cats) { c in
                             VStack(alignment: .leading, spacing: 4) {
-                                Label(c.title, systemImage: c.symbol).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                                Label { Text(c.title) } icon: { DeviceIconView(category: c, size: 24) }
+                                    .font(Theme.bodyBold).foregroundStyle(Theme.text)
                                 Text(c.howDetected).font(Theme.caption).foregroundStyle(Theme.textDim)
                             }
                             .padding(.vertical, 2)

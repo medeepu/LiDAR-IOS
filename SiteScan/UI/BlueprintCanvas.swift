@@ -218,23 +218,21 @@ enum BlueprintRenderer {
         overlay?(&ctx, vp)
     }
 
-    /// IT and IoT devices: a rounded square in the family colour with the category symbol;
-    /// dashed while waiting for review.
+    /// IT and IoT devices: the type's network icon (Core/DeviceIcons.swift); faded with a dashed
+    /// ring while a suggestion isn't kept on the plan.
     static func drawDevices(_ ctx: inout GraphicsContext, devices: [DetectedDevice], vp: BlueprintViewport, selectedId: String?, compact: Bool) {
         let side: CGFloat = compact ? 9 : 18
         for d in devices {
             let c = vp.toView(d.position)
             let rect = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
-            let shape = Path(roundedRect: rect, cornerRadius: side * 0.28)
-            let color = Color(hex: d.family.colorHex)
-            let confirmed = d.isOnPlan   // kept on the plan: solid, as in the exports
-            ctx.fill(shape, with: .color(BlueprintRenderer.paper.opacity(0.9)))
-            ctx.fill(shape, with: .color(color.opacity(confirmed ? 0.32 : 0.14)))
-            ctx.stroke(shape, with: .color(color.opacity(confirmed ? 1 : 0.85)),
-                       style: StrokeStyle(lineWidth: d.id == selectedId ? 2.2 : 1.2, dash: confirmed ? [] : [3, 2]))
-            if !compact {
-                ctx.draw(Text(Image(systemName: d.category.symbol)).font(.system(size: 9, weight: .bold)).foregroundColor(color),
-                         at: c, anchor: .center)
+            let kept = d.isOnPlan   // kept on the plan: solid, as in the exports
+            // The network icon (cached bitmap). Suggestions not kept are faded with a dashed ring.
+            var layer = ctx
+            if !kept { layer.opacity = 0.55 }
+            layer.draw(Image(uiImage: DeviceIconImages.image(d.category, pt: compact ? 12 : 22)), in: rect.insetBy(dx: compact ? -1.5 : -2, dy: compact ? -1.5 : -2))
+            if !kept {
+                ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(Color(hex: d.family.colorHex)),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
             if d.id == selectedId {
                 ctx.stroke(Path(roundedRect: rect.insetBy(dx: -4, dy: -4), cornerRadius: side * 0.4), with: .color(Theme.accent), lineWidth: 1.5)

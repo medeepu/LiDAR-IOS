@@ -11,18 +11,28 @@ struct ScannedMaterialsView: View {
     let projectId: String
     @State var buildingId: String?
 
+    /// One floor only, when picked.
+    @State private var floorId: String?
     @State private var scope: ScannedMaterials.Scope = .all
     @State private var expanded: Set<String> = []
     @State private var csvURL: URL?
 
     private var project: SiteProject? { store.project(projectId) }
 
-    private func floors(_ p: SiteProject) -> [Floor] {
-        guard let buildingId else { return p.floors }
+    /// Floors of the site or building picked.
+    private func scopeFloors(_ p: SiteProject) -> [Floor] {
+        guard let buildingId else { return p.floors.sorted { $0.level > $1.level } }
         return SiteHierarchy.floors(p, building: buildingId)
     }
 
+    private func floors(_ p: SiteProject) -> [Floor] {
+        let all = scopeFloors(p)
+        guard let floorId, let f = all.first(where: { $0.id == floorId }) else { return all }
+        return [f]
+    }
+
     private func placeName(_ p: SiteProject) -> String {
+        if let floorId, let f = p.floors.first(where: { $0.id == floorId }) { return SiteHierarchy.floorLabel(f, in: p) }
         guard let buildingId, let b = p.buildings?.first(where: { $0.id == buildingId }) else { return p.name }
         return b.name
     }
@@ -39,10 +49,21 @@ struct ScannedMaterialsView: View {
                     if buildings.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
-                                FilterChip(text: "Whole site", selected: buildingId == nil) { buildingId = nil }
+                                FilterChip(text: "Whole site", selected: buildingId == nil) { buildingId = nil; floorId = nil }
                                 ForEach(buildings) { b in
                                     FilterChip(text: b.name, symbol: b.isOutdoor == true ? "tree" : "building.2",
-                                               selected: buildingId == b.id) { buildingId = b.id }
+                                               selected: buildingId == b.id) { buildingId = b.id; floorId = nil }
+                                }
+                            }
+                        }
+                    }
+                    let inScope = scopeFloors(project)
+                    if inScope.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                FilterChip(text: "All floors", selected: floorId == nil) { floorId = nil }
+                                ForEach(inScope) { f in
+                                    FilterChip(text: f.name, symbol: "square.3.layers.3d", selected: floorId == f.id) { floorId = f.id }
                                 }
                             }
                         }
@@ -81,6 +102,11 @@ struct ScannedMaterialsView: View {
             .navigationTitle("Materials scanned")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .secondaryAction) {
+                    NavigationLink(value: MaterialsRoute(projectId: projectId)) {
+                        Label("Full catalogue (\(project.materials.materials.count))", systemImage: "square.stack.3d.up")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     if let csvURL {
                         ShareLink(item: csvURL) { Image(systemName: "square.and.arrow.up") }
@@ -88,7 +114,7 @@ struct ScannedMaterialsView: View {
                     }
                 }
             }
-            .task(id: "\(buildingId ?? "site")|\(scope.rawValue)|\(project.updatedAt.timeIntervalSince1970)") {
+            .task(id: "\(buildingId ?? "site")|\(floorId ?? "all")|\(scope.rawValue)|\(project.updatedAt.timeIntervalSince1970)") {
                 csvURL = writeCSV(rows, name: placeName(project))
             }
         } else {

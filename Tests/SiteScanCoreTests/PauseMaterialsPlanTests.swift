@@ -181,4 +181,50 @@ final class PauseMaterialsPlanTests: XCTestCase {
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(t))
         XCTAssertEqual(back.devicePlanFamilies, [.network, .security])
     }
+
+    // MARK: Network icons
+
+    func testEveryDeviceTypeHasANetworkIconInsideItsBadge() {
+        var glyphs = Set<[DeviceIcon.Shape]>()
+        for c in DeviceCategory.allCases {
+            let icon = DeviceIcon.icon(for: c)
+            XCTAssertFalse(icon.shapes.isEmpty, "\(c) has a glyph")
+            XCTAssertGreaterThan(icon.badge.count, 8)
+            XCTAssertEqual(icon.squareBadge, c.family == .network || c.family == .power, "\(c) badge shape")
+            for s in icon.shapes {
+                let pts: [Vec2]
+                switch s {
+                case .path(let p, _, _): pts = p
+                case .circle(let c, let r, _): pts = [c + Vec2(r, r), c - Vec2(r, r)]
+                }
+                for p in pts {
+                    XCTAssertTrue((0.5...23.5).contains(p.x) && (0.5...23.5).contains(p.y), "\(c) stays inside the badge: \(p)")
+                }
+            }
+            glyphs.insert(icon.shapes)
+        }
+        XCTAssertEqual(glyphs.count, DeviceCategory.allCases.count, "each type has its own icon")
+    }
+
+    func testIconsInPlanLegendAndDXF() {
+        var f = floorWithDevices()
+        f.devices![1].onPlan = true
+        let drawing = PlanDrawing.build(floor: f, library: .defaults)
+        let labels = drawing.primitives.compactMap { p -> String? in if case .text(_, let t, _, _, _, _) = p { return t } else { return nil } }
+        XCTAssertTrue(labels.contains(DeviceCategory.camera.title), "legend lists the device types drawn")
+        XCTAssertTrue(labels.contains(DeviceCategory.smokeDetector.title))
+        XCTAssertFalse(labels.contains(DeviceCategory.printer.title), "a rejected printer isn't in the legend")
+        let badges = drawing.primitives.filter { p in
+            if case .polygon(_, let fill, _, _, _) = p { return fill == DeviceFamily.security.colorHex } else { return false }
+        }
+        XCTAssertEqual(badges.count, 2, "camera on the plan and in the legend")
+        let dxf = DXFExporter.dxf(floor: f, library: .defaults)
+        XCTAssertGreaterThan(dxf.components(separatedBy: "\n8\nDEVICE\n").count - 1, 10, "icon outlines on the DEVICE layer")
+    }
+
+    func testIconMapsToPlanWithYUp() {
+        let top = DeviceIcon.toPlan(Vec2(12, 0), center: Vec2(5, 5), size: 0.24)
+        XCTAssertEqual(top.x, 5, accuracy: 1e-9)
+        XCTAssertEqual(top.y, 5.12, accuracy: 1e-9, "grid top is plan north")
+    }
 }

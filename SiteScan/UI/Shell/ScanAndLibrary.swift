@@ -111,16 +111,42 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Eyebrow("Library", color: Theme.accent)
                     Text("Reference data").font(Theme.serif(32)).foregroundStyle(Theme.text)
-                    Text("Each site keeps its own copy of the material library, so edits for one building never change another.")
+                    Text("Materials found shows only what your scans found on each site, building and floor. The full catalogue is the list scans choose from; each site keeps its own copy, so edits for one site never change another.")
                         .font(Theme.body).foregroundStyle(Theme.textDim)
                 }
                 .padding(.top, 24)
 
-                SectionTitle(title: "Material libraries", trailing: "\(MaterialLibrary.defaults.materials.count) built in")
+                SectionTitle(title: "Materials found", trailing: "\(store.projects.count) site(s)")
                 if store.projects.isEmpty {
-                    Text("Create a site to open its material library.").font(Theme.caption).foregroundStyle(Theme.textDim)
+                    Text("Create a site to see the materials its scans find.").font(Theme.caption).foregroundStyle(Theme.textDim)
                         .frame(maxWidth: .infinity, alignment: .leading).softSurface()
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
+                            if i > 0 { Divider().overlay(Theme.hairline) }
+                            NavigationLink(value: ScannedMaterialsRoute(projectId: p.id, buildingId: nil)) {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "square.split.bottomrightquarter").foregroundStyle(Theme.accent).frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                                        let found = ScannedMaterials.summary(floors: p.floors, library: p.materials).filter { !$0.isUnknown }.count
+                                        let b = p.buildings?.count ?? 1
+                                        Text("\(found) found · \(b) building(s) · \(p.floors.count) floor(s)")
+                                            .font(Theme.caption).foregroundStyle(Theme.textDim)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 11)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(TactileStyle(scale: 0.98))
+                        }
+                    }
+                    .softSurface(padding: 6)
                 }
+
+                SectionTitle(title: "Full catalogue", trailing: "\(MaterialLibrary.defaults.materials.count) built in")
                 VStack(spacing: 0) {
                     ForEach(Array(store.projects.enumerated()), id: \.element.id) { i, p in
                         if i > 0 { Divider().overlay(Theme.hairline) }
@@ -130,7 +156,7 @@ struct LibraryView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
                                     let custom = p.materials.materials.filter { $0.custom == true }.count
-                                    Text("\(p.materials.materials.count) materials" + (custom > 0 ? " · \(custom) custom" : ""))
+                                    Text("\(p.materials.materials.count) to choose from, with loss values" + (custom > 0 ? " · \(custom) custom" : ""))
                                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                                 }
                                 Spacer()

@@ -98,6 +98,7 @@ struct Model3DView: UIViewRepresentable {
     static func scene(project: SiteProject, floorId: String, prefs: ViewPrefs) -> SCNScene {
         let mesh = Mesh3D.build(project: project, options: prefs.meshOptions(floorId: floorId))
         let scene = USDZExporter.scene(for: mesh)
+        addDeviceIcons(to: scene, project: project)
         let pts = mesh.groups.flatMap { $0.vertices }
         addCamera(to: scene, points: pts)
         let ambient = SCNNode()
@@ -106,6 +107,39 @@ struct Model3DView: UIViewRepresentable {
         ambient.light?.intensity = 350
         scene.rootNode.addChildNode(ambient)
         return scene
+    }
+
+    /// Puts each device's network icon on a small plate above its marker, always facing the
+    /// camera. Plates share one cached texture per type and are named like their marker, so a
+    /// tap on the icon opens the device.
+    static func addDeviceIcons(to scene: SCNScene, project: SiteProject) {
+        var byId: [String: DeviceCategory] = [:]
+        for f in project.floors { for d in f.devices ?? [] { byId[OBJExporter.safe(d.id)] = d.category } }
+        guard !byId.isEmpty else { return }
+        var materials: [DeviceCategory: SCNMaterial] = [:]
+        for node in scene.rootNode.childNodes {
+            guard let name = node.name, case .device(let id)? = Model3DPick.from(nodeName: name), let cat = byId[id] else { continue }
+            let m: SCNMaterial
+            if let cached = materials[cat] {
+                m = cached
+            } else {
+                m = SCNMaterial()
+                m.diffuse.contents = DeviceIconImages.image(cat, pt: 64)
+                m.lightingModel = .constant
+                m.isDoubleSided = true
+                m.writesToDepthBuffer = false
+                materials[cat] = m
+            }
+            let plane = SCNPlane(width: 0.32, height: 0.32)
+            plane.materials = [m]
+            let icon = SCNNode(geometry: plane)
+            icon.name = name
+            let (lo, hi) = node.boundingBox
+            icon.position = SCNVector3((lo.x + hi.x) / 2, hi.y + 0.22, (lo.z + hi.z) / 2)
+            icon.constraints = [SCNBillboardConstraint()]
+            icon.renderingOrder = 10
+            scene.rootNode.addChildNode(icon)
+        }
     }
 
     /// A camera looking down at the model from the south-east at about 45°.

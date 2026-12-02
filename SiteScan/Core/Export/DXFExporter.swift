@@ -88,10 +88,21 @@ enum DXFExporter {
             e.circle(ap.position, radius: 0.2, layer: "AP")
             e.text(ap.name, at: ap.position + Vec2(0.3, 0.3), height: 0.25, layer: "AP_LABEL")
         }
+        // Devices: the type's network icon in outline (badge and glyph), 0.3 m across, and a label.
         for d in floor.planDevices {
-            let p = d.position, h = 0.1
-            e.polyline([p + Vec2(-h, -h), p + Vec2(h, -h), p + Vec2(h, h), p + Vec2(-h, h)], layer: "DEVICE", closed: true)
-            e.text(d.displayName, at: p + Vec2(0.2, -0.3), height: 0.15, layer: "DEVICE_LABEL")
+            let icon = DeviceIcon.icon(for: d.category)
+            let size = 0.3
+            func m(_ p: Vec2) -> Vec2 { DeviceIcon.toPlan(p, center: d.position, size: size) }
+            e.polyline(icon.badge.map(m), layer: "DEVICE", closed: true)
+            for s in icon.shapes {
+                switch s {
+                case .path(let pts, let closed, let filled):
+                    e.polyline(pts.map(m), layer: "DEVICE", closed: closed || filled)
+                case .circle(let c, let r, _):
+                    e.circle(m(c), radius: r * size / DeviceIcon.grid, layer: "DEVICE")
+                }
+            }
+            e.text(d.displayName, at: d.position + Vec2(0.2, -0.3), height: 0.15, layer: "DEVICE_LABEL")
         }
         e.pair(0, "ENDSEC")
         e.pair(0, "EOF")

@@ -55,7 +55,9 @@ struct PlanDrawing {
             .sorted()
             .map { library.material($0) }
             .filter { $0.id != "air" }
-        let legendRows = style.showLegend ? Int(ceil(Double(usedMaterials.count) / 3.0)) : 0
+        let deviceTypes = style.showDevices
+            ? DeviceCategory.allCases.filter { c in floor.planDevices.contains { $0.category == c } } : []
+        let legendRows = style.showLegend ? Int(ceil(Double(usedMaterials.count + deviceTypes.count) / 3.0)) : 0
         let footerPx = 40.0 + Double(legendRows) * 20.0 + (style.title != nil ? 24 : 0)
         let footerM = footerPx / ppm
 
@@ -152,16 +154,11 @@ struct PlanDrawing {
                                color: "#1B5E20", anchor: .middle, bold: true))
         }
 
-        // IT and IoT devices kept on the plan: a small square in the family colour, with a label.
+        // IT and IoT devices kept on the plan: the type's network icon, with a label.
         if style.showDevices {
-            let h = 5 / ppm
             for d in floor.planDevices {
-                let p = d.position
-                let selected = d.id == selectedId
-                prims.append(.polygon(points: [p + Vec2(-h, -h), p + Vec2(h, -h), p + Vec2(h, h), p + Vec2(-h, h)],
-                                      fill: d.family.colorHex, fillOpacity: 1, stroke: selected ? "#FF1744" : "#263238",
-                                      strokeWidthPx: selected ? 2 : 1))
-                prims.append(.text(at: p + Vec2(0, -12 / ppm), text: d.displayName, sizePx: 9,
+                prims += iconPrimitives(d.category, at: d.position, sizePx: 18, ppm: ppm, selected: d.id == selectedId)
+                prims.append(.text(at: d.position + Vec2(0, -17 / ppm), text: d.displayName, sizePx: 9,
                                    color: "#37474F", anchor: .middle, bold: false))
             }
         }
@@ -188,9 +185,53 @@ struct PlanDrawing {
                 prims.append(.line(a: Vec2(cx, cy), b: Vec2(cx + 18 / ppm, cy), color: m.colorHex, widthM: 0, minWidthPx: 6, dashed: false))
                 prims.append(.text(at: Vec2(cx + 24 / ppm, cy - 4 / ppm), text: m.name, sizePx: 10, color: "#424242", anchor: .start, bold: false))
             }
+            // Device types drawn on this plan, after the materials.
+            for (j, c) in deviceTypes.enumerated() {
+                let i = usedMaterials.count + j
+                let cx = x0 + Double(i % 3) * colW
+                let cy = y - Double(i / 3) * 20 / ppm
+                prims += iconPrimitives(c, at: Vec2(cx + 9 / ppm, cy), sizePx: 14, ppm: ppm, selected: false)
+                prims.append(.text(at: Vec2(cx + 24 / ppm, cy - 4 / ppm), text: c.title, sizePx: 10, color: "#424242", anchor: .start, bold: false))
+            }
         }
 
         return PlanDrawing(mapping: mapping, primitives: prims, contentBounds: Bounds2D(points: floor.allPoints))
+    }
+
+    /// A device type's network icon (DeviceIcon) as plan primitives, `sizePx` across at `ppm`.
+    static func iconPrimitives(_ c: DeviceCategory, at center: Vec2, sizePx: Double, ppm: Double, selected: Bool) -> [PlanPrimitive] {
+        let icon = DeviceIcon.icon(for: c)
+        let size = sizePx / ppm
+        let k = sizePx / DeviceIcon.grid
+        func m(_ p: Vec2) -> Vec2 { DeviceIcon.toPlan(p, center: center, size: size) }
+        var out: [PlanPrimitive] = [.polygon(points: icon.badge.map(m), fill: c.family.colorHex, fillOpacity: 1,
+                                             stroke: selected ? "#FF1744" : "#263238", strokeWidthPx: selected ? 2 : 0.6)]
+        let w = max(0.8, DeviceIcon.stroke * k)
+        func strip(_ pts: [Vec2], closed: Bool) {
+            let q = pts.map(m)
+            guard q.count > 1 else { return }
+            for i in 0..<(q.count - 1) {
+                out.append(.line(a: q[i], b: q[i + 1], color: "#FFFFFF", widthM: 0, minWidthPx: w, dashed: false))
+            }
+            if closed { out.append(.line(a: q[q.count - 1], b: q[0], color: "#FFFFFF", widthM: 0, minWidthPx: w, dashed: false)) }
+        }
+        for s in icon.shapes {
+            switch s {
+            case .path(let pts, let closed, let filled):
+                if filled {
+                    out.append(.polygon(points: pts.map(m), fill: "#FFFFFF", fillOpacity: 1, stroke: "#FFFFFF", strokeWidthPx: 0.5))
+                } else {
+                    strip(pts, closed: closed)
+                }
+            case .circle(let c, let r, let filled):
+                if filled {
+                    out.append(.circle(center: m(c), radiusPx: r * k, fill: "#FFFFFF", stroke: "#FFFFFF", strokeWidthPx: 0.5))
+                } else {
+                    strip(DeviceIcon.arc(c, r: r, from: 0, to: 360, steps: 16), closed: true)
+                }
+            }
+        }
+        return out
     }
 
     static func niceScaleLength(widthM: Double) -> Double {
