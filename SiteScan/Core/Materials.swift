@@ -128,6 +128,8 @@ struct Material: Codable, Hashable, Identifiable {
 /// The site's material table. Ships with defaults; the surveyor can edit values per project.
 struct MaterialLibrary: Codable, Hashable {
     var materials: [Material]
+    /// The site's own composite wall assemblies (WallAssembly). Optional so older files still load.
+    var assemblies: [WallAssembly]? = nil
 
     func material(_ id: String) -> Material {
         materials.first { $0.id == id } ?? MaterialLibrary.unknown

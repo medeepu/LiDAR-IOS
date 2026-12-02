@@ -108,6 +108,23 @@ struct SiteModelDocument: Codable {
         var roomplanIds: [String]
         // 0.3
         var uncertainty: WallUncertaintyDTO? = nil
+        /// Composite construction, when the surveyor confirmed one. `attenuation_db` is then its layers' sum.
+        var assembly: AssemblyDTO? = nil
+    }
+
+    struct AssemblyDTO: Codable {
+        var id: String
+        var name: String
+        var totalThicknessM: Double
+        /// Outside face first.
+        var layers: [LayerDTO]
+    }
+
+    struct LayerDTO: Codable {
+        var kind: String
+        var name: String
+        var thicknessM: Double
+        var attenuationDb: BandValues
     }
 
     /// Where a wall's numbers came from and how far off they may be. Basis is one of
@@ -245,6 +262,25 @@ struct SiteModelDocument: Codable {
         var ip: String? = nil
         // 0.3
         var uncertainty: APUncertaintyDTO? = nil
+        /// Printed marker label ID; its QR code reads "SSAP:" + this.
+        var markerId: String? = nil
+        var evidence: APEvidenceDTO? = nil
+    }
+
+    /// What device detection saw for the AP, so it can be identified remotely.
+    struct APEvidenceDTO: Codable {
+        var device: String
+        var confidence: Double
+        var sources: [String]
+        var observations: Int
+        var photo: String?
+        /// Close-up cut from the photo.
+        var crop: String?
+        var labelText: String?
+        var mountingGuess: String?
+        var facingDeg: Double?
+        /// The sightings kept (at most 16): position in ARKit world metres, source, confidence, camera range.
+        var sightings: [DeviceSighting]?
     }
 
     struct BandPlanDTO: Codable {
@@ -369,6 +405,14 @@ struct SiteModelDocument: Codable {
         var typicalPoeW: Double?
         /// Drawn on the blueprint and plan exports.
         var onPlan: Bool?
+        // 0.3
+        var markerId: String? = nil
+        var positionUncertaintyM: Double? = nil
+        var heightUncertaintyM: Double? = nil
+        var crop: String? = nil
+        var observations: Int? = nil
+        var mountingGuess: String? = nil
+        var facingDeg: Double? = nil
     }
 
     struct ScanDTO: Codable {
@@ -472,7 +516,7 @@ enum SiteModelExporter {
                         material: w.materialId, materialSource: w.materialSource.rawValue,
                         materialConfidence: w.materialConfidence.rounded(toPlaces: 2),
                         materialConfirmed: w.materialSource == .confirmed,
-                        attenuationDb: lib.material(w.materialId).attenuation(thicknessM: w.thicknessM),
+                        attenuationDb: lib.wallLoss(w),
                         detectionConfidence: w.detectionConfidence, pairGroup: w.pairGroup, roomplanIds: w.sourceIds)
                 },
                 openings: f.openings.map { o in
@@ -589,9 +633,16 @@ enum SiteModelExporter {
         let lib = project.materials
         for i in dto.walls.indices where i < f.walls.count && dto.walls[i].id == f.walls[i].id {
             let w = f.walls[i]
-            let th = Uncertainty.thickness(w), m = Uncertainty.material(w), loss = Uncertainty.attenuation(w, library: lib)
+            let th = Uncertainty.thickness(w), m = Uncertainty.material(w, library: lib), loss = Uncertainty.attenuation(w, library: lib)
             var bands: [String: ValueRange] = [:]
             for b in WiFiBand.allCases { bands[b.rawValue] = loss.range(b) }
+            if let a = lib.assembly(w.assemblyId) {
+                dto.walls[i].assembly = .init(id: a.id, name: a.name, totalThicknessM: a.totalThicknessM.rounded(toPlaces: 4),
+                                              layers: a.layers.map { l in
+                                                  .init(kind: l.kind, name: LayerKind.kind(l.kind)?.name ?? l.kind,
+                                                        thicknessM: l.thicknessM.rounded(toPlaces: 4), attenuationDb: a.layerLoss(l))
+                                              })
+            }
             dto.walls[i].uncertainty = .init(thicknessBasis: th.basis.rawValue, thicknessSource: th.source,
                                              thicknessRangeM: th.range?.rounded(3), materialBasis: m.basis.rawValue,
                                              materialSource: m.source, attenuationRangeDb: bands)
@@ -609,6 +660,13 @@ enum SiteModelExporter {
         for i in dto.accessPoints.indices where i < f.accessPoints.count && dto.accessPoints[i].id == f.accessPoints[i].id {
             let a = f.accessPoints[i]
             let pos = Uncertainty.apPosition(a), h = Uncertainty.apHeight(a)
+            dto.accessPoints[i].markerId = a.markerId
+            if let e = a.evidence {
+                dto.accessPoints[i].evidence = .init(device: e.deviceId, confidence: e.confidence, sources: e.sources.map { $0.rawValue },
+                                                     observations: e.observations, photo: e.photoFile, crop: e.cropFile,
+                                                     labelText: e.labelText, mountingGuess: e.mountingGuess?.rawValue,
+                                                     facingDeg: e.facingDeg, sightings: e.sightings)
+            }
             dto.accessPoints[i].uncertainty = .init(positionBasis: pos.basis.rawValue, positionSource: pos.source,
                                                     positionRadiusM: pos.range?.high ?? 0, heightBasis: h.basis.rawValue,
                                                     heightSource: h.source, heightRangeM: h.range?.rounded(3))
@@ -653,7 +711,10 @@ enum SiteModelExporter {
                                     status: d.status.rawValue, confidence: d.confidence, sources: d.sources.map { $0.rawValue },
                                     positionM: d.position, heightM: d.heightM.rounded(toPlaces: 3), vendor: d.vendor, model: d.model,
                                     mac: d.mac, serial: d.serial, photo: d.photoFile, accessPoint: d.linkedAPId, closet: d.linkedClosetId,
-                                    typicalPoeW: d.category.typicalPoEW > 0 ? d.category.typicalPoEW : nil, onPlan: d.isOnPlan)
+                                    typicalPoeW: d.category.typicalPoEW > 0 ? d.category.typicalPoEW : nil, onPlan: d.isOnPlan,
+                                    markerId: d.markerId, positionUncertaintyM: d.positionUncertaintyM,
+                                    heightUncertaintyM: d.heightUncertaintyM, crop: d.cropFile, observations: d.observations,
+                                    mountingGuess: d.mountingGuess?.rawValue, facingDeg: d.facingDeg)
     }
 
     static func closetDTO(_ c: Closet) -> SiteModelDocument.ClosetDTO {

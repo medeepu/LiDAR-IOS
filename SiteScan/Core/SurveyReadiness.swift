@@ -294,7 +294,7 @@ enum SurveyReadiness {
         var thSum = 0.0, heavy: [String] = []
         for w in f.walls {
             let len = max(0.1, w.length)
-            if w.thicknessSource != .materialDefault { thSum += len; continue }
+            if w.thicknessSource != .materialDefault || lib.assembly(w.assemblyId) != nil { thSum += len; continue }
             let m = lib.material(w.materialId)
             let loss5 = m.attenuation(thicknessM: w.thicknessM).ghz5
             if !m.scalesWithThickness { thSum += len * 0.8 }

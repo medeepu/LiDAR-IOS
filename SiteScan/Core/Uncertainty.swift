@@ -91,7 +91,10 @@ enum Uncertainty {
         }
     }
 
-    static func material(_ w: Wall) -> Provenance {
+    static func material(_ w: Wall, library: MaterialLibrary? = nil) -> Provenance {
+        if let a = library?.assembly(w.assemblyId) {
+            return Provenance(basis: .confirmed, source: "Assembly confirmed: \(a.name)", range: nil)
+        }
         switch w.materialSource {
         case .confirmed:
             return Provenance(basis: .confirmed, source: "Confirmed by surveyor", range: nil)
@@ -125,6 +128,11 @@ enum Uncertainty {
 
     /// Loss through the wall per band, over its thickness range and the materials it could be.
     static func attenuation(_ w: Wall, library: MaterialLibrary) -> BandRange {
+        // A confirmed assembly: its layer table, ±10%.
+        if let a = library.assembly(w.assemblyId) {
+            let n = a.attenuation
+            return BandRange(low: n.scaled(0.9), high: n.scaled(1.1))
+        }
         let tr = thickness(w).range ?? ValueRange(w.thicknessM, w.thicknessM)
         var lo = BandValues(.infinity, .infinity, .infinity), hi = BandValues(0, 0, 0)
         for m in candidates(w, library: library) {
@@ -140,7 +148,7 @@ enum Uncertainty {
             }
         }
         // The material table itself is typical values: keep at least ±10% around them.
-        let nominal = library.material(w.materialId).attenuation(thicknessM: w.thicknessM)
+        let nominal = library.wallLoss(w)
         for b in WiFiBand.allCases {
             if !lo[b].isFinite { lo[b] = nominal[b] }
             lo[b] = min(lo[b], nominal[b] * 0.9).rounded(toPlaces: 1)
@@ -173,7 +181,11 @@ enum Uncertainty {
     static func apPosition(_ a: AccessPoint) -> Provenance {
         switch a.placement {
         case .arTap: return Provenance(basis: .measured, source: "AR tap on LiDAR", range: ValueRange(0, 0.1))
-        case .detected: return Provenance(basis: .measured, source: "Detected in the scan, confirmed", range: ValueRange(0, 0.3))
+        case .detected:
+            let r = a.evidence?.positionUncertaintyM ?? 0.3
+            let n = a.evidence?.observations
+            return Provenance(basis: .measured, source: n.map { "Detected in the scan, \($0) sighting(s)" } ?? "Detected in the scan, confirmed",
+                              range: ValueRange(0, r))
         case .planTap: return Provenance(basis: .entered, source: "Tapped on the plan", range: ValueRange(0, 0.75))
         }
     }
@@ -182,7 +194,9 @@ enum Uncertainty {
         let h = a.mountHeightM
         switch a.placement {
         case .arTap: return Provenance(basis: .measured, source: "AR tap on LiDAR", range: ValueRange(h - 0.05, h + 0.05))
-        case .detected: return Provenance(basis: .measured, source: "LiDAR, from the detection", range: ValueRange(h - 0.15, h + 0.15))
+        case .detected:
+            let e = a.evidence?.heightUncertaintyM ?? 0.15
+            return Provenance(basis: .measured, source: "LiDAR, from the detection", range: ValueRange(h - e, h + e))
         case .planTap: return Provenance(basis: .entered, source: "Typed in, not measured", range: ValueRange(h - 0.4, h + 0.4))
         }
     }

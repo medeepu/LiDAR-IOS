@@ -197,7 +197,7 @@ enum IFCExporter {
                 contained.append(ifcWall)
                 materialUsers[wall.materialId, default: []].append(ifcWall)
                 let wm = measurements.walls[wall.id]
-                let att = m.attenuation(thicknessM: wall.thicknessM)
+                let att = lib.wallLoss(wall)
                 pset(wk + "-common", "Pset_WallCommon", [ifcWall], [("IsExternal", bool(wm?.isExterior ?? false)),
                                                                      ("Reference", "IFCIDENTIFIER(\(s(wall.id)))")])
                 pset(wk + "-sitescan", "Pset_SiteScan", [ifcWall], [

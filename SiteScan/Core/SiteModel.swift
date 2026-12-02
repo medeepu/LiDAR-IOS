@@ -67,6 +67,8 @@ struct Wall: Codable, Hashable, Identifiable {
     var photoFiles: [String]?
     /// Free-form tags, e.g. "fire-rated", "exterior".
     var tags: [String]?
+    /// Composite construction (WallAssembly id), confirmed by the surveyor. Its layers set the loss.
+    var assemblyId: String?
 
     var segment: Segment { Segment(a: start, b: end) }
     var length: Double { start.distance(to: end) }
@@ -239,6 +241,11 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     var radios: [APRadio]?
     // Phase 3: the planner run that suggested this AP (nil for surveyed or hand-placed APs).
     var planId: String?
+    // R3: identifying the AP remotely.
+    /// Printed marker label ID (MarkerID): a QR label on or next to the AP, matched in OpManager.
+    var markerId: String?
+    /// What device detection saw, when the AP came from (or was matched by) a detection.
+    var evidence: APEvidence?
 
     var allPhotos: [String] {
         [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])

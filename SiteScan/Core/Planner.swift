@@ -132,7 +132,7 @@ struct FloorRF {
         }
         for w in floor.walls {
             let openings = floor.openings.filter { $0.wallId == w.id }.sorted { $0.offsetM < $1.offsetM }
-            let wallLoss = mat(w.materialId).attenuation(thicknessM: w.thicknessM)
+            let wallLoss = w.assemblyId == nil ? mat(w.materialId).attenuation(thicknessM: w.thicknessM) : library.wallLoss(w)
             if openings.isEmpty {
                 list.append(Blocker(seg: w.segment, loss: wallLoss, group: w.pairGroup))
                 continue

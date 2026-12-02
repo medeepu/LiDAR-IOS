@@ -293,10 +293,16 @@ enum FloorAssembler {
         var fresh = fusion.devices(floorY: floorY, minConfidence: minConfidence)
         let photos = Dictionary(evidence.filter { $0.objectType == "device" && $0.file != nil }.map { ($0.objectId ?? "", $0.file!) },
                                 uniquingKeysWith: { a, _ in a })
+        let crops = Dictionary(evidence.filter { $0.objectType == "device_crop" && $0.file != nil }.map { ($0.objectId ?? "", $0.file!) },
+                               uniquingKeysWith: { a, _ in a })
         for i in fresh.indices {
             let track = String(fresh[i].id.dropFirst("dev_".count))
             fresh[i].photoFile = photos[track]
+            fresh[i].cropFile = crops[track]
             fresh[i].linkedObstacleId = obstacleOf[track]
+            let m = DeviceMountingEstimate.estimate(position: fresh[i].position, heightM: fresh[i].heightM, floor: floor)
+            fresh[i].mountingGuess = m.mounting
+            fresh[i].facingDeg = m.facingDeg
         }
         var out: [DetectedDevice]
         if matchByPosition {
@@ -310,7 +316,7 @@ enum FloorAssembler {
         var finalId: [String: String] = [:]
         for i in fresh.indices { finalId[String(fresh[i].id.dropFirst("dev_".count))] = out[i].id }
         let ev = evidence.map { e -> EvidenceItem in
-            guard e.objectType == "device", let id = e.objectId, let f = finalId[id] else { return e }
+            guard e.objectType == "device" || e.objectType == "device_crop", let id = e.objectId, let f = finalId[id] else { return e }
             var e = e; e.objectId = f; return e
         }
         return (out, ev)

@@ -326,7 +326,7 @@ struct FloorMeasurements {
                 adjacentRoomIds: adjacent,
                 doorCount: wallOpenings.filter { $0.kind == .door }.count,
                 windowCount: wallOpenings.filter { $0.kind == .window }.count,
-                lossDb: library.material(w.materialId).attenuation(thicknessM: w.thicknessM))
+                lossDb: library.wallLoss(w))
         }
     }
 
