@@ -80,7 +80,7 @@ extension ProjectStore {
     }
 }
 
-struct IdentifiedURL: Identifiable { let url: URL; var id: String { url.path } }
+// IdentifiedURL is declared in Shell/RootView.swift.
 
 /// The AP's printed marker: QR code, ID, and a label to print.
 struct APMarkerCard: View {
