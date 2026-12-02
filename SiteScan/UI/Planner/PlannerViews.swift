@@ -945,9 +945,14 @@ struct FloorAlignView: View {
                 .softSurface()
 
                 Picker("Step", selection: $step) {
-                    Text("10 cm").tag(0.1); Text("50 cm").tag(0.5); Text("1 m").tag(1.0)
+                    if DisplayUnits.system == .imperial {
+                        Text("3 in").tag(0.0762); Text("1 ft").tag(0.3048); Text("3 ft").tag(0.9144)
+                    } else {
+                        Text("10 cm").tag(0.1); Text("50 cm").tag(0.5); Text("1 m").tag(1.0)
+                    }
                 }
                 .pickerStyle(.segmented)
+                .onAppear { if DisplayUnits.system == .imperial, step == 0.1 { step = 0.0762 } }
                 HStack(spacing: 12) {
                     nudge("arrow.left", Vec2(-step, 0))
                     VStack(spacing: 12) { nudge("arrow.up", Vec2(0, step)); nudge("arrow.down", Vec2(0, -step)) }

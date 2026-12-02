@@ -18,19 +18,20 @@ enum DisplayUnits {
 
     static let feetPerMetre = 3.280839895
 
-    /// "2.45 m" / "85 cm" or "8′ 0″" / "8.0 ft".
+    /// "2.45 m" or "8′ 0″". Imperial lengths are feet and inches up to 100 ft, so a screen never mixes
+    /// "8′ 6″" with "13.1 ft"; longer runs are whole feet ("328 ft").
     static func length(_ m: Double, digits: Int = 2) -> String {
         switch system {
         case .metric:
             return String(format: "%.\(digits)f m", m)
         case .imperial:
             let ft = m * feetPerMetre
-            if abs(ft) < 10 {
+            if abs(ft) < 99.9 {
                 let totalIn = (abs(ft) * 12).rounded()
                 let f = Int(totalIn) / 12, i = Int(totalIn) % 12
                 return "\(m < 0 ? "-" : "")\(f)′ \(i)″"
             }
-            return String(format: "%.1f ft", ft)
+            return String(format: "%.0f ft", ft)
         }
     }
 
