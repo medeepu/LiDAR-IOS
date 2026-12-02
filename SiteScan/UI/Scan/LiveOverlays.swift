@@ -5,12 +5,15 @@ import simd
 
 /// LiDAR mesh points drawn over the camera, coloured by how well their area is covered
 /// (red: seen once, amber: fair, green: good). Points of hidden object types are left out.
-/// About 5,000 points, redrawn 12 times a second from the current camera pose.
+/// Up to 4,000 points (fewer when the phone is warm), redrawn 5 to 12 times a second from the
+/// current camera pose.
 ///
 /// [Verify] on device: ARCamera.projectPoint assumes the image fills the viewport the way
 /// ARSCNView does; RoomCaptureView should match, but check the dots sit on the surfaces.
 struct MeshCoverageOverlay: View {
     @ObservedObject var coach: ScanCoach
+    /// Redraws per second (power tier).
+    var fps: Int = 12
 
     private static let colors: [CoverageGrid.Quality: Color] = [
         .none: Color(hex: CoverageGrid.hex(.none)), .low: Color(hex: CoverageGrid.hex(.low)),
@@ -18,7 +21,7 @@ struct MeshCoverageOverlay: View {
     ]
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0 / 12)) { _ in
+        TimelineView(.periodic(from: .now, by: 1.0 / Double(max(1, fps)))) { _ in
             Canvas { ctx, size in
                 guard let frame = coach.arSession?.currentFrame else { return }
                 let cam = frame.camera

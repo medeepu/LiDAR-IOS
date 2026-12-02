@@ -112,6 +112,16 @@ Five tabs:
 - **Cabling:** the warning, permanent link and channel lengths are editable (standard 80, 90 and 100 m).
 - **Storage:** photo size (full, 3024, 2048 or 1280 px on the long edge) and JPEG quality for new photos.
 
+### Power and heat
+
+The live scan used to run the glow, the coverage refresh, the plan sketch and the coaching all at full rate on the main thread, which made an iPhone 15 Pro too hot to hold within a minute. Now:
+
+- **Screen stays awake** while SiteScan is open (Settings › Power and heat › Keep screen awake: while open, during scans only, or follow iPhone Auto-Lock).
+- **Camera and LiDAR stop** as soon as the scan or AR marking screen closes. Before, a finished floor's AR session (with LiDAR meshing) kept running behind every other screen. AR marking resumes the same session, so the world frame is kept.
+- **Live effects follow the phone's heat** (`Core/PowerPolicy.swift`, `App/PowerMonitor.swift`). Automatic runs full effects while cool, reduces them when warm, and switches the mesh glow to Camera only when hot, with a note in the scan HUD. Low Power Mode always reduces. Battery saver keeps them low; Full effects only steps down when hot.
+- **Less work per frame**: the coverage mesh is read and binned on a background queue with fewer samples; photo JPEGs are encoded off the main thread; RoomPlan's live updates are coalesced (4 a second at most); checklists, outline and open ends are rebuilt only when walls change, not on every redraw; the timer redraws the HUD once a second; the glow is skipped while the camera is the small corner window; the pulsing gap markers stop when warm.
+- **Scan accuracy is unchanged**: RoomPlan, ARKit tracking, scene reconstruction and everything computed when a floor is saved (mesh sampling, thickness, ceilings, object outlines) run exactly as before on every tier.
+
 ### Scanning and editing
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).

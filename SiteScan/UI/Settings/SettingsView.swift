@@ -4,6 +4,7 @@ import SwiftUI
 /// types (Site › RF settings); the values here are what new sites start with.
 struct SettingsView: View {
     @ObservedObject private var app = AppSettingsStore.shared
+    @ObservedObject private var power = PowerMonitor.shared
     @State private var confirmReset = false
     @State private var heightText = ""
 
@@ -45,6 +46,21 @@ struct SettingsView: View {
                 Toggle("Haptics", isOn: app.binding(\.haptics))
             } header: {
                 Text("Scanning")
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                Picker("Live effects", selection: app.binding(\.powerMode)) {
+                    ForEach(PowerMode.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Keep screen awake", selection: app.binding(\.keepAwake)) {
+                    ForEach(KeepAwake.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Phone now", value: "\(power.thermal.label) · \(power.tier.label)\(power.lowPowerMode ? " · Low Power Mode" : "")")
+            } header: {
+                Text("Power and heat")
+            } footer: {
+                Text("Automatic shows the full mesh glow while the phone is cool, then lowers frame rates and refreshes as it warms, and switches the glow off when it's hot. Battery saver keeps effects low all the time. None of this changes what a scan measures: RoomPlan, the LiDAR mesh and saved results are the same on every setting. A screen kept awake uses some battery; the camera and LiDAR only run while a scan or AR screen is open.")
             }
             .listRowBackground(Theme.surface)
 

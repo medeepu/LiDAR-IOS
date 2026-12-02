@@ -26,6 +26,9 @@ struct LiveScanMap: View {
     var underlayImage: UIImage? = nil
     /// Draw newly detected walls as if sketched by a pen (the large live-blueprint pane).
     var sketch = false
+    /// Pulsing gap markers. Off when the phone is warm (a repeating animation keeps the display
+    /// redrawing at full rate).
+    var animated = true
     /// Extra points the view keeps in frame (the building or blueprint outline), so the map
     /// doesn't jump around while the first walls come in.
     var framePoints: [Vec2] = []
@@ -118,7 +121,13 @@ struct LiveScanMap: View {
                 }
                 ForEach(Array(openEnds.enumerated()), id: \.offset) { _, e in
                     Circle().fill(Theme.bad).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Theme.bad.opacity(0.6), lineWidth: 2).scaleEffect(pulse ? 2.4 : 1).opacity(pulse ? 0 : 1))
+                        .overlay {
+                            if animated {
+                                Circle().stroke(Theme.bad.opacity(0.6), lineWidth: 2).scaleEffect(pulse ? 2.4 : 1).opacity(pulse ? 0 : 1)
+                            } else {
+                                Circle().stroke(Theme.bad.opacity(0.6), lineWidth: 2).scaleEffect(1.8)
+                            }
+                        }
                         .position(fit.pt(e))
                 }
             }
