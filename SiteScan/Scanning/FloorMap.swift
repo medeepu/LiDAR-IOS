@@ -91,8 +91,9 @@ enum FloorMapStore {
 
 extension ARSession {
     /// ARKit's current map of the space, or nil when there isn't enough of one yet.
+    /// Not named currentWorldMap(): newer SDKs have their own async method by that name.
     @MainActor
-    func currentWorldMap() async -> (map: ARWorldMap?, status: String) {
+    func floorWorldMap() async -> (map: ARWorldMap?, status: String) {
         let status = currentFrame.map { FloorScanSession.mapStatus($0.worldMappingStatus) } ?? "not_available"
         guard status != "not_available" else { return (nil, status) }
         let map: ARWorldMap? = await withCheckedContinuation { c in
