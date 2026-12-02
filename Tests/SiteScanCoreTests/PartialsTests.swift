@@ -188,4 +188,13 @@ final class PartialsTests: XCTestCase {
         app.applyGlobals()
         XCTAssertEqual(DisplayUnits.system, .metric)
     }
+
+    func testImperialLengthsUseOneFormat() {
+        let saved = DisplayUnits.system
+        defer { DisplayUnits.system = saved }
+        DisplayUnits.system = .imperial
+        XCTAssertEqual(DisplayUnits.length(3.5052), "11′ 6″")
+        XCTAssertEqual(DisplayUnits.length(0), "0′ 0″")
+        XCTAssertEqual(DisplayUnits.length(100), "328 ft")
+    }
 }
