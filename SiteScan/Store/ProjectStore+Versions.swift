@@ -112,7 +112,13 @@ extension ProjectStore {
     /// (it used to make a new copy on every tap).
     func openDemoSite() -> String {
         let name = DemoSite.project().name
-        if let existing = projects.first(where: { $0.name == name }) { return existing.id }
+        if let existing = projects.first(where: { $0.name == name }) {
+            // A demo made before device detection existed gets the sample devices once.
+            for f in existing.floors where f.devices == nil && (f.level == 0 || f.level == 1) {
+                updateFloor(projectId: existing.id, floorId: f.id) { $0.devices = DemoSite.demoDevices(level: f.level) }
+            }
+            return existing.id
+        }
         let p = DemoSite.project()
         save(p)
         createBaselineVersions(projectId: p.id)

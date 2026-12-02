@@ -84,6 +84,17 @@ struct Model3DView: UIViewRepresentable {
         }
     }
 
+    /// Frees the scene and its GPU buffers as soon as the 3D view closes, instead of waiting for
+    /// the SCNView to be deallocated.
+    static func dismantleUIView(_ v: SCNView, coordinator: Coordinator) {
+        v.isPlaying = false
+        v.gestureRecognizers?.forEach { v.removeGestureRecognizer($0) }
+        v.pointOfView = nil
+        v.scene?.rootNode.enumerateChildNodes { n, _ in n.geometry = nil }
+        v.scene = nil
+        coordinator.onPick = { _ in }
+    }
+
     static func scene(project: SiteProject, floorId: String, prefs: ViewPrefs) -> SCNScene {
         let mesh = Mesh3D.build(project: project, options: prefs.meshOptions(floorId: floorId))
         let scene = USDZExporter.scene(for: mesh)
@@ -137,6 +148,7 @@ struct ScanMeshView: View {
                 }
             }
         }
+        .onDisappear { scene = nil }
         .task(id: url) {
             guard let url else { return }
             let loaded = await Task.detached(priority: .userInitiated) { () -> SCNScene? in

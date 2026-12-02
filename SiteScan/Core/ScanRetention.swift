@@ -173,7 +173,8 @@ enum RetentionPlanner {
                     if let file = e.file, drop.contains(file) { return true }
                     if e.objectType == "obstacle", let id = e.objectId, droppedObjects.contains(id) { return true }
                     if e.objectType == "device" { return !r.keep.contains(.devicePhotos) && (e.file.map { deletable.contains($0) } ?? true) }
-                    return !r.keep.contains(.scanPhotos) && (e.file.map { deletable.contains($0) } ?? false)
+                    // A record with no file (never saved, or cleaned up earlier) goes too.
+                    return !r.keep.contains(.scanPhotos) && (e.file.map { deletable.contains($0) } ?? true)
                 case .mesh:
                     return e.file.map { drop.contains($0) } ?? false
                 case .measurement:

@@ -247,6 +247,8 @@ final class DevicesTests: XCTestCase {
 
     func testLeanRetentionDropsOnlyThisScansFiles() {
         var f = scannedFloor()
+        // A wall photo record whose file was never saved goes with the scan photos.
+        f.evidence?.append(EvidenceItem(id: "e9", kind: .photo, file: nil, objectType: "wall", objectId: "w1", at: Date(), detail: ""))
         var keep = ScanRetention()
         keep.keep = [.devicePhotos]
         keep.keepObjectGroups.remove(.furniture)
