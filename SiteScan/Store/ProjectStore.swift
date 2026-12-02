@@ -14,7 +14,7 @@ final class ProjectStore: ObservableObject {
     /// Plan fingerprint per floor id (FloorVersioning.fingerprint encodes the whole plan).
     var fingerprintCache: [String: String] = [:]
     /// Open issues per site, valid while the site's updatedAt and the mount-photo setting match.
-    var issueCache: [String: (updatedAt: Date, mountPhoto: Bool, issues: [SiteIssue])] = [:]
+    var issueCache: [String: (updatedAt: Date, key: String, issues: [SiteIssue])] = [:]
     /// Decoded version snapshots (they never change once written).
     var snapshotCache: [String: Floor] = [:]
 
@@ -164,10 +164,12 @@ final class ProjectStore: ObservableObject {
     }
 
     func issues(_ p: SiteProject, requireMountPhoto: Bool) -> [SiteIssue] {
-        if let c = issueCache[p.id], c.updatedAt == p.updatedAt, c.mountPhoto == requireMountPhoto { return c.issues }
+        // The cable limits are part of the key so Needs attention follows Settings › Cabling.
+        let key = "\(requireMountPhoto)|\(CablePlanner.nearLimitM)|\(CablePlanner.permanentLinkLimitM)|\(CablePlanner.channelLimitM)"
+        if let c = issueCache[p.id], c.updatedAt == p.updatedAt, c.key == key { return c.issues }
         let drafts = Set(p.floors.filter { !($0.versions ?? []).isEmpty && hasDraft($0) }.map { $0.id })
         let list = SiteInsights.issues(p, requireMountPhoto: requireMountPhoto, draftFloors: drafts)
-        issueCache[p.id] = (p.updatedAt, requireMountPhoto, list)
+        issueCache[p.id] = (p.updatedAt, key, list)
         return list
     }
 

@@ -59,8 +59,13 @@ final class AppSettingsStore: ObservableObject {
 
 /// Units follow the open site's override, or the app setting outside a site.
 enum SiteUnits {
+    /// Call at the top of an in-site screen's body (before any length is formatted) and on appear,
+    /// and with nil when a screen outside any site appears. Not from a body that stays alive under
+    /// a pushed site screen: its redraws would switch the site back to the app's units.
     static func apply(_ project: SiteProject?) {
-        let u = AppSettingsStore.shared.settings.effective(for: project).units
+        DisplayUnits.siteOverride = project?.unitsOverride
+        let u = DisplayUnits.siteOverride ?? AppSettingsStore.shared.settings.units
         if DisplayUnits.system != u { DisplayUnits.system = u }
     }
 }
+

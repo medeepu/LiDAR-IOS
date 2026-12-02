@@ -9,6 +9,7 @@ struct ClosetListView: View {
 
     var body: some View {
         if let p = store.project(projectId) {
+            let _ = SiteUnits.apply(p)
             let poe = CablePlanner.poeChecks(p, catalog: APCatalogStore.shared.models)
             let rows: [(Closet, Floor)] = p.floors.flatMap { f in (f.closets ?? []).map { ($0, f) } }
                 .sorted { ($0.0.kind == .mdf ? 0 : 1, $0.1.level, $0.0.name) < ($1.0.kind == .mdf ? 0 : 1, $1.1.level, $1.0.name) }

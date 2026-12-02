@@ -175,4 +175,17 @@ final class PartialsTests: XCTestCase {
         f.alignRotationDeg = 0
         XCTAssertEqual(FloorVersioning.fingerprint(f), before)
     }
+
+    func testSiteUnitsSurviveSettingsChanges() {
+        let saved = (DisplayUnits.system, DisplayUnits.siteOverride)
+        defer { DisplayUnits.system = saved.0; DisplayUnits.siteOverride = saved.1 }
+        var app = AppSettings()
+        app.units = .metric
+        DisplayUnits.siteOverride = .imperial
+        app.applyGlobals()
+        XCTAssertEqual(DisplayUnits.system, .imperial, "a settings change inside a site keeps the site's units")
+        DisplayUnits.siteOverride = nil
+        app.applyGlobals()
+        XCTAssertEqual(DisplayUnits.system, .metric)
+    }
 }

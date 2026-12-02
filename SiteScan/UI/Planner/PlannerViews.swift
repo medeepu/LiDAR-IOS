@@ -94,6 +94,7 @@ struct PlannerView: View {
 
     var body: some View {
         if let project, let floor {
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     canvas(project, floor)
@@ -201,9 +202,9 @@ struct PlannerView: View {
                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textFaint)
                 }
             }
-            Stepper(String(format: "Mount height %.1f m", settings.mountHeightM), value: $settings.mountHeightM, in: 2...20, step: 0.1)
+            Stepper("Mount height \(DisplayUnits.length(settings.mountHeightM, digits: 1))", value: $settings.mountHeightM, in: 2...20, step: 0.1)
             if let c = f.ceilingHeightM, settings.mountHeightM > c {
-                Text(String(format: "Above the %.1f m ceiling: the planner uses %.1f m.", c, max(2, c - 0.1)))
+                Text("Above the \(DisplayUnits.length(c, digits: 1)) ceiling: the planner uses \(DisplayUnits.length(max(2, c - 0.1), digits: 1)).")
                     .font(Theme.caption).foregroundStyle(Theme.warn)
             }
             HStack {
@@ -220,7 +221,7 @@ struct PlannerView: View {
                 }
             }
             Stepper("At most \(settings.maxAPs) new APs", value: $settings.maxAPs, in: 1...200)
-            Stepper(String(format: "New APs at least %.0f m apart", settings.minSpacingM), value: $settings.minSpacingM, in: 2...20)
+            Stepper("New APs at least \(DisplayUnits.length(settings.minSpacingM, digits: 0)) apart", value: $settings.minSpacingM, in: 2...20)
             Toggle("Keep earlier planned APs", isOn: $settings.keepPlannedAPs).tint(Theme.accent)
             Toggle("Within cable reach of a closet", isOn: $settings.cableAware).tint(Theme.accent)
             Toggle("Avoid stacking over APs on the next floor", isOn: $settings.avoidStacking).tint(Theme.accent)
@@ -364,6 +365,7 @@ struct PlanResultView: View {
 
     var body: some View {
         if let project, let floor, let plan {
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     BlueprintCanvas(floor: floor, library: project.materials, layers: $layers, showsMinimap: false,
@@ -462,8 +464,8 @@ struct PlanResultView: View {
                     Text("\(i + 1)").font(.system(size: 12, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
                         .frame(width: 22, height: 22).background(Circle().fill(Theme.accent))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: "x %.1f m, y %.1f m", ap.position.x, ap.position.y)).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                        Text(String(format: "%@ · %.1f m high", ap.model.isEmpty ? "Generic AP" : ap.model, ap.mountHeightM))
+                        Text(DisplayUnits.point(ap.position.x, ap.position.y)).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Text("\(ap.model.isEmpty ? "Generic AP" : ap.model) · \(DisplayUnits.length(ap.mountHeightM, digits: 1)) high")
                             .font(Theme.caption).foregroundStyle(Theme.textDim)
                     }
                     Spacer()
@@ -556,7 +558,7 @@ struct RoomCoverageSheet: View {
                 if !room.weakest.isEmpty {
                     Section("Weakest spots") {
                         ForEach(Array(room.weakest.enumerated()), id: \.offset) { _, w in
-                            LabeledContent(String(format: "x %.1f, y %.1f m", w.position.x, w.position.y),
+                            LabeledContent(DisplayUnits.point(w.position.x, w.position.y),
                                            value: String(format: "%.0f dBm, %.1f dB short (%@ GHz)", w.signalDbm, -w.marginDb, w.band))
                         }
                     }
@@ -711,6 +713,7 @@ struct ZonesView: View {
 
     var body: some View {
         if let project, let floor {
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     BlueprintCanvas(floor: floor, library: project.materials, layers: $layers, showsMinimap: false,
@@ -797,6 +800,7 @@ struct FloorStackView: View {
 
     var body: some View {
         if let p = store.project(projectId) {
+            let _ = SiteUnits.apply(p)
             let slabs = p.materials.materials(for: .slab)
             Form {
                 ForEach(groups(p), id: \.0) { title, floors in
@@ -813,16 +817,16 @@ struct FloorStackView: View {
                                     Text(f.name).font(Theme.bodyBold)
                                     Chip(text: "L\(f.level)", color: Theme.accent)
                                     Spacer()
-                                    Text(String(format: "%.2f m", f.elevationM)).font(Theme.caption).foregroundStyle(Theme.textDim).monospacedDigit()
+                                    Text(DisplayUnits.length(f.elevationM)).font(Theme.caption).foregroundStyle(Theme.textDim).monospacedDigit()
                                 }
                                 HStack {
                                     Text("Ceiling").font(Theme.caption).foregroundStyle(Theme.textDim)
-                                    Text(f.ceilingHeightM.map { String(format: "%.2f m", $0) } ?? "not set").font(Theme.caption)
+                                    Text(f.ceilingHeightM.map { DisplayUnits.length($0) } ?? "not set").font(Theme.caption)
                                     if FloorStacking.isHighCeiling(f) { Chip(text: "High ceiling", color: Theme.warn) }
                                     Spacer()
                                     if f.isAligned {
                                         let o = f.alignOffset ?? .zero
-                                        Text(String(format: "shifted %.1f, %.1f m", o.x, o.y) + ((f.alignRotationDeg ?? 0) == 0 ? "" : String(format: ", turned %.1f°", f.alignRotationDeg ?? 0)))
+                                        Text("shifted \(DisplayUnits.length(o.x, digits: 1)), \(DisplayUnits.length(o.y, digits: 1))" + ((f.alignRotationDeg ?? 0) == 0 ? "" : String(format: ", turned %.1f°", f.alignRotationDeg ?? 0)))
                                             .font(Theme.caption).foregroundStyle(Theme.textDim)
                                     }
                                 }
@@ -889,6 +893,7 @@ struct FloorAlignView: View {
 
     var body: some View {
         if let p = store.project(projectId), let f = p.floors.first(where: { $0.id == floorId }), let below = FloorStacking.below(f, in: p) {
+            let _ = SiteUnits.apply(p)
             content(p, f, below)
         } else {
             Text("No floor below to line up with.").foregroundStyle(Theme.textDim)
@@ -949,8 +954,8 @@ struct FloorAlignView: View {
                     nudge("arrow.right", Vec2(step, 0))
                     Spacer()
                     VStack(alignment: .trailing, spacing: 4) {
-                        Text(String(format: "x %+.2f m", offset.x)).monospacedDigit()
-                        Text(String(format: "y %+.2f m", offset.y)).monospacedDigit()
+                        Text("x \(offset.x >= 0 ? "+" : "")\(DisplayUnits.length(offset.x))").monospacedDigit()
+                        Text("y \(offset.y >= 0 ? "+" : "")\(DisplayUnits.length(offset.y))").monospacedDigit()
                         Text(String(format: "turn %+.1f°", rotation)).monospacedDigit()
                     }
                     .font(Theme.bodyBold).foregroundStyle(Theme.text)
@@ -1077,7 +1082,7 @@ struct FloorElevationView: View {
                 ctx.stroke(Path(room), with: .color(FloorStacking.isHighCeiling(f) ? Theme.warn : Theme.textFaint), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 ctx.draw(Text(f.name).font(.system(size: 11, weight: .bold)).foregroundColor(Theme.text),
                          at: CGPoint(x: 6, y: y(f.elevationM + ceil / 2) - 7), anchor: .leading)
-                ctx.draw(Text(String(format: "L%d · %.1f m · %.0f dB", f.level, ceil, slab.attenuation(thicknessM: nil)[.ghz5]))
+                ctx.draw(Text("L\(f.level) · \(DisplayUnits.length(ceil, digits: 1)) · " + String(format: "%.0f dB", slab.attenuation(thicknessM: nil)[.ghz5]))
                             .font(.system(size: 9, weight: .medium)).foregroundColor(Theme.textDim),
                          at: CGPoint(x: 6, y: y(f.elevationM + ceil / 2) + 7), anchor: .leading)
                 for ap in f.accessPoints {

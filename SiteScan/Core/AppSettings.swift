@@ -13,6 +13,8 @@ enum UnitSystem: String, Codable, CaseIterable, Identifiable {
 enum DisplayUnits {
     /// Set by the app from settings at launch and whenever the setting changes.
     static var system: UnitSystem = .metric
+    /// Units of the site on screen when it overrides the app setting; nil outside a site.
+    static var siteOverride: UnitSystem?
 
     static let feetPerMetre = 3.280839895
 
@@ -307,7 +309,7 @@ struct AppSettings: Codable, Hashable {
 
     /// Pushes the settings that non-view code reads into their static homes.
     func applyGlobals() {
-        DisplayUnits.system = units
+        DisplayUnits.system = DisplayUnits.siteOverride ?? units
         DisplayDates.choice = dateFormat
         CablePlanner.setLimits(warnM: cableWarnM, linkM: cableLinkLimitM, channelM: cableChannelLimitM)
     }

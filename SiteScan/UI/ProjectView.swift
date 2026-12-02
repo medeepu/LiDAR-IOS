@@ -18,6 +18,16 @@ struct ProjectView: View {
 
     private var project: SiteProject? { store.project(projectId) }
 
+    /// "None yet", "1 MDF", "1 MDF and 3 IDFs".
+    static func closetSummary(_ p: SiteProject) -> String {
+        let all = p.floors.flatMap { $0.closets ?? [] }
+        let mdf = all.filter { $0.kind == .mdf }.count, idf = all.count - mdf
+        var parts: [String] = []
+        if mdf > 0 { parts.append(mdf == 1 ? "1 MDF" : "\(mdf) MDFs") }
+        if idf > 0 { parts.append(idf == 1 ? "1 IDF" : "\(idf) IDFs") }
+        return parts.isEmpty ? "None yet" : parts.joined(separator: " and ")
+    }
+
     var body: some View {
         if let project {
             // Lengths on this site use its own units when it overrides the app setting.
@@ -45,7 +55,7 @@ struct ProjectView: View {
                             tileLabel("antenna.radiowaves.left.and.right", "RF settings", "\(project.rfSettings.domain.name) · targets per area")
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: ClosetListRoute(projectId: projectId)) {
-                            tileLabel("server.rack", "Closets", "\(project.floors.reduce(0) { $0 + ($1.closets?.count ?? 0) }) IDF and MDF")
+                            tileLabel("server.rack", "Closets", Self.closetSummary(project))
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: CableScheduleRoute(projectId: projectId)) {
                             tileLabel("cable.connector", "Cable schedule", "\(project.floors.reduce(0) { $0 + ($1.cableRuns?.count ?? 0) }) runs · CSV and XLSX")

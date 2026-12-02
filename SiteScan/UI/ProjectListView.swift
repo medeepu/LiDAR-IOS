@@ -24,7 +24,6 @@ struct ProjectListView: View {
     var body: some View {
         // A typed [String] path silently refused FloorRoute pushes, so this is a NavigationPath.
         NavigationStack(path: $router.sitesPath) {
-            let _ = SiteUnits.apply(nil)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header

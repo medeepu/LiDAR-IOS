@@ -18,6 +18,7 @@ struct BuildingView: View {
 
     var body: some View {
         if let project, let building {
+            let _ = SiteUnits.apply(project)
             let floors = SiteHierarchy.floors(project, building: buildingId)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {

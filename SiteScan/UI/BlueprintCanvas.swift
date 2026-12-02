@@ -686,6 +686,8 @@ struct BlueprintCanvas: View {
     /// Fit to these bounds instead of the floor's (two plans side by side share one frame).
     var fitBounds: Bounds2D? = nil
     var onTapCloset: ((String) -> Void)? = nil
+    /// While drawing (a tray, a route, a placement), every tap is a plan point, even on an AP or closet.
+    var tapsGoToPlan = false
     /// Floors above and below, moved into this floor's frame (shown when the ghost layer is on).
     var ghosts: [Floor] = []
 
@@ -796,6 +798,7 @@ struct BlueprintCanvas: View {
     private func handleTap(at v: CGPoint) {
         let p = vp.toPlan(v)
         let metresPerPoint = 1 / Double(vp.scale)
+        if tapsGoToPlan, let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
         if let ap = floor.accessPoints.min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
            ap.position.distance(to: p) < 24 * metresPerPoint {
             Haptics.select(); onTapAP(ap.id); return

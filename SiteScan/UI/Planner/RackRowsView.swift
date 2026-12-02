@@ -22,6 +22,7 @@ struct RackRowsView: View {
 
     var body: some View {
         if let project, let floor {
+            let _ = SiteUnits.apply(project)
             let rows = floor.obstacles.filter(Self.isRackRow)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -35,7 +36,7 @@ struct RackRowsView: View {
                                             ctx.stroke(BlueprintRenderer.polygonPath(poly, vp), with: .color(Theme.accent), lineWidth: 1.5)
                                         }
                                         for p in ends { let c = vp.toView(p); ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(Theme.accent)) }
-                                    })
+                                    }, tapsGoToPlan: drawing)
                         .frame(height: 360)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline))
@@ -44,10 +45,10 @@ struct RackRowsView: View {
                     if drawing {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(ends.count < 2 ? "Tap \(ends.isEmpty ? "one end" : "the other end") of the rack row, along its aisle face."
-                                                : String(format: "Row %.1f m long.", ends[0].distance(to: ends[1])))
+                                                : "Row \(DisplayUnits.length(ends[0].distance(to: ends[1]), digits: 1)) long.")
                                 .font(Theme.caption).foregroundStyle(Theme.text)
-                            Stepper(String(format: "Depth %.1f m", depthM), value: $depthM, in: 0.4...3, step: 0.1)
-                            Stepper(String(format: "Height %.1f m", heightM), value: $heightM, in: 1...15, step: 0.5)
+                            Stepper("Depth \(DisplayUnits.length(depthM, digits: 1))", value: $depthM, in: 0.4...3, step: 0.1)
+                            Stepper("Height \(DisplayUnits.length(heightM, digits: 1))", value: $heightM, in: 1...15, step: 0.5)
                             Picker("Fill", selection: $fill) { ForEach(RackFill.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
                             Text(String(format: "Planner loss through the row: %.0f dB at 5 GHz.", fill.lossDb5)).font(.system(size: 11)).foregroundStyle(Theme.textFaint)
                             HStack {
@@ -69,7 +70,7 @@ struct RackRowsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(o.notes ?? "Rack row").font(Theme.bodyBold).foregroundStyle(Theme.text)
-                                    Text(String(format: "%.1f m high · %@", o.heightM, o.rackFill?.label ?? "")).font(Theme.caption).foregroundStyle(Theme.textDim)
+                                    Text("\(DisplayUnits.length(o.heightM, digits: 1)) high · \(o.rackFill?.label ?? "")").font(Theme.caption).foregroundStyle(Theme.textDim)
                                 }
                                 Spacer()
                                 Menu {

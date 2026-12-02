@@ -20,6 +20,12 @@ struct SiteDefaultsView: View {
         }
     }
 
+    /// Lengths here use the site's own units, which this screen edits.
+    private var imperial: Bool { (d.units ?? app.settings.units) == .imperial }
+    private func shown(_ m: Double) -> Double { imperial ? m * DisplayUnits.feetPerMetre : m }
+    private func metres(_ v: Double) -> Double { imperial ? v / DisplayUnits.feetPerMetre : v }
+    private func formatted(_ m: Double) -> String { String(format: imperial ? "%.1f" : "%.2f", shown(m)) }
+
     private func text(_ key: WritableKeyPath<SiteDefaults, String?>) -> Binding<String> {
         Binding(get: { d[keyPath: key] ?? "" },
                 set: { v in set { $0[keyPath: key] = v.trimmingCharacters(in: .whitespaces).isEmpty ? nil : v } })
@@ -29,7 +35,11 @@ struct SiteDefaultsView: View {
         let a = app.settings
         Form {
             Section {
-                Picker("Units", selection: Binding(get: { d.units }, set: { v in set { $0.units = v } })) {
+                Picker("Units", selection: Binding(get: { d.units }, set: { v in
+                    set { $0.units = v }
+                    heightText = d.apMountHeightM.map(formatted) ?? ""
+                    SiteUnits.apply(store.project(projectId))
+                })) {
                     Text("App setting (\(a.units == .metric ? "metric" : "imperial"))").tag(UnitSystem?.none)
                     ForEach(UnitSystem.allCases) { Text($0.label).tag(Optional($0)) }
                 }
@@ -48,14 +58,16 @@ struct SiteDefaultsView: View {
                 HStack {
                     Text("Mount height")
                     Spacer()
-                    TextField(String(format: "%.2f", DisplayUnits.fromMetres(a.apMountHeightM)), text: $heightText)
+                    TextField(formatted(a.apMountHeightM), text: $heightText)
                         .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
                         .onChange(of: heightText) { _, v in
                             let t = v.replacingOccurrences(of: ",", with: ".")
                             if t.isEmpty { set { $0.apMountHeightM = nil } }
-                            else if let x = Double(t), x > 0, x < 60 { set { $0.apMountHeightM = DisplayUnits.toMetres(x) } }
+                            else if let x = Double(t), x > 0, metres(x) < 60, d.apMountHeightM.map(formatted) != t {  // a reformatted value isn't a new entry
+                                set { $0.apMountHeightM = metres(x) }
+                            }
                         }
-                    Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
+                    Text(imperial ? "ft" : "m").foregroundStyle(Theme.textDim)
                 }
                 TextField("Name pattern (app: \(a.apNamePattern))", text: text(\.apNamePattern))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -74,6 +86,7 @@ struct SiteDefaultsView: View {
                     Button("Use the app settings for everything", role: .destructive) {
                         store.update(projectId) { $0.siteDefaults = nil }
                         heightText = ""
+                        SiteUnits.apply(store.project(projectId))
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -82,6 +95,6 @@ struct SiteDefaultsView: View {
         .themedForm()
         .navigationTitle("Site defaults")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { heightText = d.apMountHeightM.map { String(format: "%.2f", DisplayUnits.fromMetres($0)) } ?? "" }
+        .onAppear { heightText = d.apMountHeightM.map(formatted) ?? "" }
     }
 }

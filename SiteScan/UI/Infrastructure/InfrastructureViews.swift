@@ -31,6 +31,7 @@ struct InfrastructureView: View {
 
     var body: some View {
         if let project, let floor {
+            let _ = SiteUnits.apply(project)
             let status = CablePlanner.statuses(project: project, floorId: floorId)
             let runs = floor.cableRuns ?? []
             let unwired = floor.accessPoints.filter { a in !runs.contains { $0.apId == a.id } && (a.status ?? .existing) != .toRemove }
@@ -183,7 +184,8 @@ struct InfrastructureView: View {
                                        }
                                    }
                                },
-                               onTapCloset: { id in if let c = (floor.closets ?? []).first(where: { $0.id == id }) { selectedId = id; editCloset = c } })
+                               onTapCloset: { id in if let c = (floor.closets ?? []).first(where: { $0.id == id }) { selectedId = id; editCloset = c } },
+                               tapsGoToPlan: mode != .idle)
             .frame(height: 380)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
             .padding(.top, 8)
