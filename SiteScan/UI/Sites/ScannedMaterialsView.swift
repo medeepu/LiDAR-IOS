@@ -188,7 +188,7 @@ struct ScannedMaterialsView: View {
         let schedule = ScannedMaterials.schedule(rows, title: "Materials scanned, \(name)")
         let safe = name.map { $0.isLetter || $0.isNumber ? $0 : "_" }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("materials_\(String(safe)).csv")
-        do { try ScheduleBuilder.csv(schedule).write(to: url, atomically: true, encoding: .utf8) } catch { return nil }
+        do { try CSVExporter.csv(schedule).write(to: url, atomically: true, encoding: .utf8) } catch { return nil }
         return url
     }
 }
