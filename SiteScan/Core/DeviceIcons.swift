@@ -166,8 +166,8 @@ struct DeviceIcon: Hashable {
         case .television:
             return [rect(4, 7, 20, 17), line(9, 3.5, 12, 7), line(15, 3.5, 12, 7), line(9, 19.5, 15, 19.5)]
         case .projector:
-            return [rect(4, 9, 15, 16), .circle(Vec2(12, 12.5), r: 1.8, filled: false),
-                    line(15, 10.5, 20, 7.5), line(15, 14.5, 20, 17.5)]
+            return [rect(5, 9, 14.5, 15.5), .circle(Vec2(11, 12.25), r: 1.8, filled: false),
+                    line(14.5, 10.5, 18.5, 8.5), line(14.5, 14, 18.5, 16)]
         case .speaker:
             return [.path([Vec2(5, 9.5), Vec2(8.5, 9.5), Vec2(12.5, 6), Vec2(12.5, 18), Vec2(8.5, 14.5), Vec2(5, 14.5)],
                           closed: true, filled: true),
@@ -179,13 +179,13 @@ struct DeviceIcon: Hashable {
         case .printer:
             return [rect(4.5, 10, 19.5, 16), rect(8, 5, 16, 10), rect(8, 16, 16, 19.5), dot(17, 12, 0.8)]
         case .computer:
-            return [rect(3.5, 6, 14.5, 14), line(9, 14, 9, 17), line(6, 17.5, 12, 17.5), rect(16, 6, 20.5, 18.5),
-                    line(17.3, 8.5, 19.2, 8.5)]
+            return [rect(5, 7, 14, 13.5), line(9.5, 13.5, 9.5, 16), line(7, 16.5, 12, 16.5), rect(15.5, 7, 19, 17),
+                    line(16.5, 9, 18, 9)]
         case .voipPhone:
             return [rect(6, 11, 18, 19), .path(roundedRect(4.5, 5.5, 19.5, 9.5, r: 1.8), closed: true, filled: false),
                     dot(9, 14, 0.9), dot(12, 14, 0.9), dot(15, 14, 0.9), dot(9, 16.8, 0.9), dot(12, 16.8, 0.9), dot(15, 16.8, 0.9)]
         case .kiosk:
-            return [rect(8, 3.5, 16, 20.5), rect(9.5, 5.5, 14.5, 11.5), line(10, 14.5, 14, 14.5)]
+            return [rect(8.5, 5, 15.5, 19), rect(10, 6.8, 14, 11.5), line(10.5, 14.5, 13.5, 14.5)]
         case .ups:
             // Battery with a lightning bolt.
             return [rect(4.5, 7.5, 19.5, 18), rect(7.5, 5.5, 10, 7.5, filled: true), rect(14, 5.5, 16.5, 7.5, filled: true),
