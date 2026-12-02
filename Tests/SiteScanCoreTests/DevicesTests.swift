@@ -348,7 +348,8 @@ final class DevicesTests: XCTestCase {
         let before = FloorVersioning.fingerprint(f)
         f.devices?.append(DetectedDevice(id: "x", category: .printer, confidence: 0.5, sources: [.labelText], position: Vec2(1, 1), heightM: 1))
         XCTAssertEqual(FloorVersioning.fingerprint(f), before, "a new suggestion isn't an edit")
-        f.devices?[f.devices!.count - 1].status = .confirmed
+        let last = f.devices!.count - 1
+        f.devices?[last].status = .confirmed
         XCTAssertNotEqual(FloorVersioning.fingerprint(f), before)
     }
 
