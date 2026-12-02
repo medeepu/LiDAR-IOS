@@ -54,7 +54,7 @@ struct ClosetListView: View {
         let draw = checks.reduce(0.0) { $0 + $1.drawW }, budget = checks.reduce(0.0) { $0 + $1.budgetW }
         let problem = checks.contains { $0.overBudget || $0.overPorts }
         return HStack(alignment: .top, spacing: 12) {
-            Text(c.kind.short).font(.system(size: 11, weight: .heavy))
+            Text(c.kind.short).font(.system(size: 11, weight: .bold))
                 .foregroundStyle(Color(hex: "#141414"))
                 .frame(width: 34, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(c.kind == .mdf ? Color(hex: "#B48CFF") : Color(hex: "#6FA8FF")))

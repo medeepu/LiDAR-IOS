@@ -55,6 +55,25 @@ extension ProjectStore {
         return v
     }
 
+    /// Rewrites the newest version with the floor as it is now. Used only for the version a scan
+    /// saved a moment ago, once its review (devices, what to keep) is done, so the review's
+    /// changes land in that version instead of showing up as unsaved changes.
+    func amendLatestVersion(projectId: String, floorId: String, number: Int) {
+        guard let floor = project(projectId)?.floors.first(where: { $0.id == floorId }),
+              var list = floor.versions, let i = list.firstIndex(where: { $0.number == number }),
+              FloorVersioning.latest(floor)?.number == number, hasDraft(floor) else { return }
+        do {
+            try writeSnapshot(floor, projectId: projectId, number: number)
+        } catch {
+            lastError = "Could not update version: \(error.localizedDescription)"
+            return
+        }
+        snapshotCache[snapshotKey(projectId, floorId, number)] = nil
+        list[i].fingerprint = FloorVersioning.fingerprint(floor)
+        list[i].counts = FloorVersioning.counts(floor)
+        updateFloor(projectId: projectId, floorId: floorId) { f in f.versions = list }
+    }
+
     /// Restores version `number` as the floor's newest version. Unsaved changes are saved first
     /// as their own version, so nothing is lost.
     @discardableResult

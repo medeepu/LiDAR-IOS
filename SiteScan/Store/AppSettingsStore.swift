@@ -21,9 +21,19 @@ final class AppSettingsStore: ObservableObject {
             // First launch of the settings-aware build: keep the surveyor name typed in Site details.
             s.surveyorName = UserDefaults.standard.string(forKey: "surveyorName") ?? ""
         }
+        // The enterprise theme has light and dark versions; the old default was always dark.
+        // Once, move "Dark" to "Match iPhone" so the new look follows the phone. It can be set
+        // back in Settings › General.
+        let themeKey = "theme.enterprise.v1"
+        var migrated = false
+        if !UserDefaults.standard.bool(forKey: themeKey) {
+            UserDefaults.standard.set(true, forKey: themeKey)
+            if s.appearance == .dark { s.appearance = .system; migrated = true }
+        }
         settings = s
         s.applyGlobals()
         Haptics.enabled = s.haptics
+        if migrated { persist() }
     }
 
     private func persist() {

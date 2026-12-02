@@ -184,7 +184,7 @@ struct AppSettings: Codable, Hashable {
     var company: String = ""
     var units: UnitSystem = .metric
     var dateFormat: DateFormatChoice = .system
-    var appearance: AppearanceMode = .dark
+    var appearance: AppearanceMode = .system
 
     // Scanning
     var defaultScanMode: ScanMode = .fromScratch

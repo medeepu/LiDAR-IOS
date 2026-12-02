@@ -39,10 +39,12 @@ final class DeviceDetector {
     @MainActor
     func process(frame: ARFrame, session: ARSession, completion: @escaping ([DeviceObservation]) -> Void) {
         guard !busy else { return }
+        // Vision can take a few hundred ms on a warm phone: work on our own copy of the image so
+        // ARKit's camera buffer goes straight back to its pool (holding it stalls the camera).
+        guard let buffer = PixelBufferCopy.copy(frame.capturedImage) else { return }
         busy = true
         pass += 1
         passes += 1
-        let buffer = frame.capturedImage
         let camera = frame.camera
         let transform = camera.transform
         let k = camera.intrinsics

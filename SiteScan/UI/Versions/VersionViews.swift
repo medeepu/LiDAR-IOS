@@ -110,7 +110,7 @@ struct VersionRow: View {
                 ZStack {
                     Circle().fill(isCurrent ? Theme.accent : Theme.surfaceHigh).frame(width: 30, height: 30)
                     Image(systemName: version.kind.symbol).font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(isCurrent ? Color(hex: "#141414") : Theme.text)
+                        .foregroundStyle(isCurrent ? Theme.onAccent : Theme.text)
                 }
                 if !isLast { Rectangle().fill(Theme.hairline).frame(width: 2).frame(maxHeight: .infinity) }
             }
@@ -262,7 +262,7 @@ struct VersionDetailView: View {
         Label(text, systemImage: "square.split.2x1")
             .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity).padding(.vertical, 13)
-            .background(Capsule().fill(Theme.surfaceHigh).overlay(Capsule().strokeBorder(Theme.hairline)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
     }
 
     private func previousNumber(_ f: Floor, _ v: ScanVersion) -> Int? {

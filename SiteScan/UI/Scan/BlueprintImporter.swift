@@ -126,7 +126,7 @@ struct FittedBlueprintImage: View {
                         let dot = CGRect(x: c.x - r, y: c.y - r, width: m.size, height: m.size)
                         ctx.fill(Path(ellipseIn: dot), with: .color(m.color))
                         ctx.stroke(Path(ellipseIn: dot), with: .color(.white), lineWidth: m.size > 14 ? 2 : 1.2)
-                        ctx.draw(Text(m.label).font(.system(size: m.size > 14 ? 10 : 8, weight: .heavy)).foregroundColor(.white), at: c)
+                        ctx.draw(Text(m.label).font(.system(size: m.size > 14 ? 10 : 8, weight: .bold)).foregroundColor(.white), at: c)
                     }
                 }
                 .allowsHitTesting(false)

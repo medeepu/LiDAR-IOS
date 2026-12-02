@@ -309,7 +309,7 @@ struct InfrastructureView: View {
     private func closetRow(_ c: Closet, project: SiteProject) -> some View {
         let served = project.floors.reduce(0) { $0 + ($1.cableRuns ?? []).filter { $0.closetId == c.id }.count }
         return HStack(spacing: 12) {
-            Text(c.kind.short).font(.system(size: 11, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
+            Text(c.kind.short).font(.system(size: 11, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
                 .frame(width: 34, height: 26).background(RoundedRectangle(cornerRadius: 6).fill(c.kind == .mdf ? Color(hex: "#B48CFF") : Color(hex: "#6FA8FF")))
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.name).font(Theme.bodyBold).foregroundStyle(Theme.text)

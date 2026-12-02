@@ -217,7 +217,7 @@ struct FloorView: View {
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
                             Text("Tap where the AP is")
-                                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
+                                .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                                 .background(Capsule().fill(Theme.accent))
                                 .padding(.top, 12)
@@ -363,7 +363,7 @@ struct FloorView: View {
                     Label("Timeline", systemImage: "clock.arrow.circlepath")
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity).padding(.vertical, 15)
-                        .background(Capsule().fill(Theme.surfaceHigh).overlay(Capsule().strokeBorder(Theme.hairline)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
                 }
                 .buttonStyle(TactileStyle())
             }
@@ -501,6 +501,8 @@ struct FloorView: View {
             }
             checkpointMessage = "Merging the saved rooms…"
             await s.finish(store: store)
+            // No scan screen opens here, so there is no review: apply the defaults from Settings.
+            if s.needsReview { s.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention) }
             if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
             refreshCheckpoint()
         }

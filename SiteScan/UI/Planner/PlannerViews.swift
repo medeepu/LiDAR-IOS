@@ -60,7 +60,7 @@ enum PlannerPainter {
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(Theme.accent.opacity(0.85)))
             ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r - 4, y: c.y - r - 4, width: (r + 4) * 2, height: (r + 4) * 2)),
                        with: .color(Theme.accent), style: StrokeStyle(lineWidth: 1.4, dash: [3, 3]))
-            let t = ctx.resolve(Text("\(i + 1)").font(.system(size: 10, weight: .heavy)).foregroundColor(Color(hex: "#141414")))
+            let t = ctx.resolve(Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundColor(Theme.onAccent))
             ctx.draw(t, at: c, anchor: .center)
         }
     }
@@ -461,7 +461,7 @@ struct PlanResultView: View {
             }
             ForEach(Array(plan.suggested.enumerated()), id: \.element.id) { i, ap in
                 HStack(spacing: 10) {
-                    Text("\(i + 1)").font(.system(size: 12, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
+                    Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.onAccent)
                         .frame(width: 22, height: 22).background(Circle().fill(Theme.accent))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DisplayUnits.point(ap.position.x, ap.position.y)).font(Theme.bodyBold).foregroundStyle(Theme.text)
@@ -1029,7 +1029,7 @@ struct FloorAlignView: View {
         func mark(_ p: Vec2, _ color: Color, _ label: String) {
             let c = vp.toView(p)
             ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(color), lineWidth: 2)
-            ctx.draw(Text(label).font(.system(size: 10, weight: .heavy)).foregroundColor(color), at: CGPoint(x: c.x + 12, y: c.y - 10))
+            ctx.draw(Text(label).font(.system(size: 10, weight: .bold)).foregroundColor(color), at: CGPoint(x: c.x + 12, y: c.y - 10))
         }
         for (i, pr) in pairs.enumerated() {
             mark(pr.mine, Theme.accent, "\(i + 1)")

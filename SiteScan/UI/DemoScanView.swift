@@ -31,6 +31,8 @@ struct DemoScanView: View {
     @State private var paused = false
     @State private var needsReview = false
     @State private var showReview = false
+    /// Version saved when the simulated scan finished (amended after the review).
+    @State private var savedVersion: Int?
     @State private var reviewText = ""
 
     private var project: SiteProject? { store.project(projectId) }
@@ -204,7 +206,7 @@ struct DemoScanView: View {
         guard needsReview else { return }
         needsReview = false
         let text = ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: [],
-                                       retention: keep, versionLabel: versionLabel)
+                                       retention: keep, versionLabel: versionLabel, amending: savedVersion)
         reviewText = text.isEmpty ? "" : " " + text
     }
 
@@ -319,6 +321,7 @@ struct DemoScanView: View {
         if deviceCount > 0 { versionText += " \(deviceCount) IT/IoT device(s) found (simulated)." }
         if AppSettingsStore.shared.settings.reviewAfterScan {
             needsReview = true
+            savedVersion = ScanReview.saveScanVersion(store: store, projectId: projectId, floorId: floorId, label: versionLabel)?.number
         } else {
             versionText += " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: [],
                                                       retention: AppSettingsStore.shared.settings.retention, versionLabel: versionLabel)

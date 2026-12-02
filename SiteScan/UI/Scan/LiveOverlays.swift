@@ -89,7 +89,7 @@ struct ObjectFilterBar: View {
                             Text(g.title).font(.system(size: 11, weight: .semibold))
                             if let n = counts[g], n > 0 { Text("\(n)").font(.system(size: 10, weight: .bold)).opacity(0.7) }
                         }
-                        .foregroundStyle(on ? Color(hex: "#141414") : Theme.textDim)
+                        .foregroundStyle(on ? Theme.onAccent : Theme.textDim)
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .background(Capsule().fill(on ? Theme.accent.opacity(0.9) : Theme.surfaceHigh.opacity(0.8)))
                         .contentShape(Capsule())

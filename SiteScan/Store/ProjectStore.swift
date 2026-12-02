@@ -20,6 +20,8 @@ final class ProjectStore: ObservableObject {
 
     private let root: URL
     private let persists: Bool
+    private let writer = ProjectWriter()
+    private var flushObserver: NSObjectProtocol?
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -27,6 +29,13 @@ final class ProjectStore: ObservableObject {
         persists = true
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         load()
+        writer.onError = { [weak self] message in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.lastError = message } }
+        }
+        flushObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
+                                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushWrites() }
+        }
     }
 
     /// In-memory store for SwiftUI previews: holds the demo site, never touches disk.
@@ -94,22 +103,27 @@ final class ProjectStore: ObservableObject {
         invalidateCaches(old: previous, new: p)
         if let i = projects.firstIndex(where: { $0.id == p.id }) { projects[i] = p } else { projects.append(p) }
         projects.sort { $0.updatedAt > $1.updatedAt }
-        write(p)
+        scheduleWrite(p)
     }
+
+    /// Edits come in bursts (typing, dragging an AP, a scan saving in steps). Each one used to
+    /// encode the whole site as JSON and write it on the main thread, which made screens stutter
+    /// on big sites. Now the in-memory list updates at once and the file is written on a
+    /// background queue, at most every 0.4 s per site (the latest state wins). Pending writes are
+    /// flushed when the app leaves the foreground.
+    private func scheduleWrite(_ p: SiteProject) {
+        guard persists else { return }
+        writer.schedule(p, dir: folder(for: p.id))
+    }
+
+    /// Writes any pending project files now (app going to the background).
+    func flushWrites() { writer.flush() }
 
     /// Writes project.json without touching the audit log or the in-memory list.
     func write(_ p: SiteProject) {
         guard persists else { return }
-        do {
-            let dir = folder(for: p.id)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let enc = JSONEncoder()
-            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            enc.dateEncodingStrategy = .iso8601
-            try enc.encode(p).write(to: dir.appendingPathComponent("project.json"), options: .atomic)
-        } catch {
-            lastError = "Could not save project: \(error.localizedDescription)"
-        }
+        writer.cancel(p.id)   // this write is newer than anything queued
+        if let message = ProjectWriter.write(p, dir: folder(for: p.id)) { lastError = message }
     }
 
     /// Convenience: mutate one project in place and save.
@@ -127,6 +141,7 @@ final class ProjectStore: ObservableObject {
     }
 
     func delete(_ id: String) {
+        writer.cancel(id)
         projects.removeAll { $0.id == id }
         issueCache[id] = nil
         try? FileManager.default.removeItem(at: folder(for: id))
@@ -198,5 +213,55 @@ final class ProjectStore: ObservableObject {
         }.sorted { $0.updatedAt > $1.updatedAt }
         // Floors that already had a plan get a v1 baseline so later edits show up as drafts.
         for p in projects { createBaselineVersions(projectId: p.id) }
+    }
+}
+
+/// Writes project.json files on a background queue, coalescing bursts of edits per site.
+final class ProjectWriter: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "sitescan.projectwriter", qos: .utility)
+    /// Touched only on `queue`.
+    private var pending: [String: (project: SiteProject, dir: URL)] = [:]
+    private var scheduled = false
+    /// Called (on the writer's queue) with a message when a write fails.
+    var onError: ((String) -> Void)?
+
+    func schedule(_ p: SiteProject, dir: URL) {
+        queue.async {
+            self.pending[p.id] = (p, dir)
+            guard !self.scheduled else { return }
+            self.scheduled = true
+            self.queue.asyncAfter(deadline: .now() + 0.4) { self.drain() }
+        }
+    }
+
+    /// Writes everything pending before returning.
+    func flush() { queue.sync { drain() } }
+
+    /// Drops a pending write (the site was deleted, or a newer state was written directly).
+    func cancel(_ id: String) { queue.sync { pending[id] = nil } }
+
+    private func drain() {
+        scheduled = false
+        let items = pending
+        pending = [:]
+        for (_, item) in items {
+            if let message = Self.write(item.project, dir: item.dir) { onError?(message) }
+        }
+    }
+
+    /// Encodes and writes one site. Returns an error message, or nil when it worked.
+    static func write(_ p: SiteProject, dir: URL) -> String? {
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let enc = JSONEncoder()
+            // Sorted keys keep files diffable; no pretty printing (it roughly doubles the size and
+            // the time to write a big site).
+            enc.outputFormatting = [.sortedKeys]
+            enc.dateEncodingStrategy = .iso8601
+            try enc.encode(p).write(to: dir.appendingPathComponent("project.json"), options: .atomic)
+            return nil
+        } catch {
+            return "Could not save project: \(error.localizedDescription)"
+        }
     }
 }

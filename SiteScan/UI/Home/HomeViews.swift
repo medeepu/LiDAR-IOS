@@ -10,6 +10,9 @@ struct HomeView: View {
     @State private var showNew = false
     @State private var newName = ""
     @State private var storageBytes: Int?
+    /// Paused or interrupted scans. Found by listing folders on disk, so it is refreshed when
+    /// Home appears or the sites change, not on every redraw.
+    @State private var toContinue: [(project: SiteProject, floor: Floor, info: ScanCheckpoint.Info)] = []
 
     private var issues: [SiteIssue] {
         store.activeProjects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
@@ -29,7 +32,7 @@ struct HomeView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 16).padding(.vertical, 13)
-                    .background(Capsule().fill(Theme.surface).overlay(Capsule().strokeBorder(Theme.hairline)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
                 }
                 .buttonStyle(TactileStyle(scale: 0.98))
 
@@ -52,7 +55,6 @@ struct HomeView: View {
                         .softSurface(padding: 6)
                     }
 
-                    let toContinue = ScanSupport.isSupported ? ScanCheckpoint.openScans(store: store) : []
                     if !toContinue.isEmpty {
                         SectionTitle(title: "Scans to continue", trailing: "\(toContinue.count)")
                         VStack(spacing: 0) {
@@ -136,6 +138,8 @@ struct HomeView: View {
         }
         .themedBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { refreshOpenScans() }
+        .onChange(of: store.projects.map(\.updatedAt)) { _, _ in refreshOpenScans() }
         .alert("New site", isPresented: $showNew) {
             TextField("Site name", text: $newName)
             Button("Create") {
@@ -224,12 +228,24 @@ struct HomeView: View {
         return used + free
     }
 
+    private func refreshOpenScans() {
+        toContinue = ScanSupport.isSupported ? ScanCheckpoint.openScans(store: store) : []
+    }
+
+    /// Last row of a list card: a plain link row with a chevron, like the rows above it.
     private func seeAll(_ route: AppRoute, _ text: String) -> some View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.hairline)
             NavigationLink(value: route) {
-                Text(text).font(Theme.bodyBold).foregroundStyle(Theme.accent).frame(maxWidth: .infinity).padding(.vertical, 13)
+                HStack(spacing: 6) {
+                    Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TactileStyle(scale: 0.99))
         }
     }
 }

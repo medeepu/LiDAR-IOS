@@ -165,13 +165,26 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
         let live = Set(anchors.map { $0.identifier })
         for (id, n) in nodes where !live.contains(id) { n.removeFromParentNode(); nodes[id] = nil; built[id] = nil }
         var budget = rebuildAll ? Int.max : passBudget
+        // Only mesh near the camera is drawn. The floor's mesh keeps growing during a scan, and
+        // drawing all of it every frame made each frame slower the longer the scan ran. Pieces
+        // out of range are hidden (not rebuilt) and come back when the surveyor walks back.
+        let camPos = SIMD3<Float>(frame.camera.transform.columns.3.x, frame.camera.transform.columns.3.y, frame.camera.transform.columns.3.z)
+        let maxDist2: Float = Self.drawRangeM * Self.drawRangeM
         for a in anchors {
+            let c = SIMD3<Float>(a.transform.columns.3.x, a.transform.columns.3.y, a.transform.columns.3.z)
+            let far = simd_distance_squared(c, camPos) > maxDist2
+            if far {
+                nodes[a.identifier]?.isHidden = true
+                if rebuildAll { built[a.identifier] = nil }   // rebuilt with the new filter when back in range
+                continue
+            }
             let node = nodes[a.identifier] ?? {
                 let n = SCNNode()
                 scene.rootNode.addChildNode(n)
                 nodes[a.identifier] = n
                 return n
             }()
+            node.isHidden = false
             node.simdTransform = a.transform
             let gid = ObjectIdentifier(a.geometry)
             guard rebuildAll || built[a.identifier] != gid, budget > 0 else { continue }
@@ -180,6 +193,9 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
             node.geometry = Self.geometry(a.geometry, hiding: hide, material: material)
         }
     }
+
+    /// Mesh pieces whose centre is further than this from the camera are not drawn.
+    static let drawRangeM: Float = 7
 
     /// Copies one anchor's mesh into a SceneKit geometry, leaving out faces of hidden classes.
     static func geometry(_ g: ARMeshGeometry, hiding: Set<MeshClass>, material: SCNMaterial) -> SCNGeometry? {

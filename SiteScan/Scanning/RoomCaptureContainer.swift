@@ -10,7 +10,7 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     var arSession: ARSession!
     var onProcessed: ((CapturedRoom) -> Void)?
     var onError: ((Error) -> Void)?
-    var onLiveUpdate: ((LiveRoomSnapshot) -> Void)?
+    var onLiveUpdate: ((CapturedRoom) -> Void)?
     var onInstruction: ((String) -> Void)?
     /// A paused scan's map: the session first relocalises with it, then the room starts.
     var initialWorldMap: ARWorldMap?
@@ -112,8 +112,8 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     // MARK: RoomCaptureSessionDelegate (live coverage and coaching)
 
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
-        let snapshot = LiveRoomSnapshot(room: room)
-        Task { @MainActor in self.onLiveUpdate?(snapshot) }
+        // Hand over the room as is: ScanCoach converts only the updates it actually shows.
+        Task { @MainActor in self.onLiveUpdate?(room) }
     }
 
     func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
@@ -139,7 +139,7 @@ struct RoomCaptureContainer: UIViewControllerRepresentable {
         vc.arSession = session.arSession
         vc.onProcessed = { room in Task { @MainActor in session.roomProcessed(room) } }
         vc.onError = { error in Task { @MainActor in session.roomFailed(error) } }
-        vc.onLiveUpdate = { snap in Task { @MainActor in session.coach.update(snap) } }
+        vc.onLiveUpdate = { room in Task { @MainActor in session.coach.update(room) } }
         vc.onInstruction = { id in Task { @MainActor in session.coach.instruction(id) } }
         vc.initialWorldMap = session.relocalizing ? session.relocalizeMap : nil
         vc.onRelocalized = { ok in Task { @MainActor in session.relocalizationEnded(ok: ok) } }
@@ -203,7 +203,7 @@ struct ScanFloorView: View {
                         topBar
                         if let id = coach.instruction, let t = ScanCompleteness.instructionText(id), session.state == .scanning {
                             Label(t.text, systemImage: t.symbol)
-                                .font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
+                                .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                                 .background(Capsule().fill(Theme.accent))
                                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -306,16 +306,18 @@ struct ScanFloorView: View {
     private func planPane(top: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Theme.bg
+            TickerReader(ticker: coach.ticker) { t in
             LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
                         openEnds: coach.openEnds,
                         outline: coach.outlineSoFar,
-                        camera: coach.camera, coverage: coach.coverage,
+                        camera: t.camera, coverage: coach.coverage,
                         objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
                         underlay: isBlueprintMode ? coach.underlay : nil,
                         underlayImage: isBlueprintMode ? blueprintImage : nil,
                         sketch: focus != .camera && power.budget.animations,
                         animated: power.budget.animations,
                         framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [])
+            }
                 .padding(.top, focus == .camera ? 0 : 34)
             if focus != .camera {
                 VStack(alignment: .leading, spacing: 8) {
@@ -404,7 +406,7 @@ struct ScanFloorView: View {
             Spacer()
             HStack(spacing: 8) {
                 Image(systemName: "timer").font(.system(size: 11, weight: .bold))
-                Text(timeString(coach.elapsed)).monospacedDigit()
+                TickerReader(ticker: coach.ticker) { t in Text(timeString(t.elapsed)).monospacedDigit() }
                 Text("·")
                 Text("Room \(session.rooms.count + (session.state == .roomDone ? 0 : 1))")
                 Text("·")
@@ -424,7 +426,7 @@ struct ScanFloorView: View {
                     Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
                         .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial))
                     if coach.evidenceCount > 0 {
-                        Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
+                        Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 4).padding(.vertical, 1).background(Capsule().fill(Theme.accent))
                             .offset(x: 6, y: -4)
                     }

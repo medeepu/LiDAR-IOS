@@ -4,11 +4,25 @@ import Foundation
 /// Used by the real scan, the simulated scan and the floor page.
 @MainActor
 enum ScanReview {
+    /// Saves the scan as a version as soon as the floor is written, before any review. Before,
+    /// the version was only saved when the review finished, so a scan whose review was never
+    /// opened (app closed, a scan finished from saved rooms) left the history unchanged.
+    /// Returns the version's number, to be amended by `complete` after the review.
+    static func saveScanVersion(store: ProjectStore, projectId: String, floorId: String, label: String) -> ScanVersion? {
+        guard AppSettingsStore.shared.settings.autoVersionOnScan else { return nil }
+        return store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan, label: label)
+    }
+
     /// Returns a short summary for the scan screen.
     @discardableResult
     static func complete(store: ProjectStore, projectId: String, floorId: String, deletable: Set<String>,
-                         retention: ScanRetention, versionLabel: String?) -> String {
+                         retention: ScanRetention, versionLabel: String?, amending saved: Int? = nil) -> String {
         let text = apply(store: store, projectId: projectId, floorId: floorId, deletable: deletable, retention: retention)
+        if let saved {
+            // The scan's version already exists: fold the review's changes into it.
+            store.amendLatestVersion(projectId: projectId, floorId: floorId, number: saved)
+            return text
+        }
         var versionText = ""
         if let versionLabel, AppSettingsStore.shared.settings.autoVersionOnScan,
            let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan, label: versionLabel) {

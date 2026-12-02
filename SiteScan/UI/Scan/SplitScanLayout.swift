@@ -95,7 +95,7 @@ struct ScanPaneLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold))
-            Text(title.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(1.1)
+            Text(title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.1)
             if let detail { Text(detail).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textDim) }
         }
         .foregroundStyle(Theme.accent)

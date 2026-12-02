@@ -1,9 +1,235 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings tab: app-wide defaults. Each site keeps its own RF settings, profiles and area
-/// types (Site › RF settings); the values here are what new sites start with.
+/// Settings tab: app-wide defaults, grouped into pages like the iPhone's own Settings, with a
+/// search across every setting. Each site keeps its own RF settings, profiles and area types
+/// (Site › RF settings); the values here are what new sites start with.
 struct SettingsView: View {
+    @ObservedObject private var app = AppSettingsStore.shared
+    @State private var query = ""
+
+    var body: some View {
+        List {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Section {
+                    NavigationLink { SettingsPageView(page: .profile) } label: { profileRow }
+                }
+                .listRowBackground(Theme.surface)
+                ForEach(SettingsGroup.allCases) { group in
+                    Section {
+                        ForEach(group.pages) { page in
+                            NavigationLink { SettingsPageView(page: page) } label: { SettingsRow(page: page, value: summary(page)) }
+                        }
+                    } header: {
+                        Text(group.title)
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            } else {
+                let hits = SettingsSearch.matches(query)
+                if hits.isEmpty {
+                    Text("No setting matches “\(query)”.").font(Theme.body).foregroundStyle(Theme.textDim)
+                        .listRowBackground(Theme.surface)
+                } else {
+                    Section {
+                        ForEach(hits) { hit in
+                            NavigationLink { SettingsPageView(page: hit.page) } label: {
+                                HStack(spacing: 12) {
+                                    SettingsIcon(page: hit.page)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(hit.title).font(Theme.body).foregroundStyle(Theme.text)
+                                        Text(hit.page.title).font(Theme.caption).foregroundStyle(Theme.textDim)
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("\(hits.count) result\(hits.count == 1 ? "" : "s")")
+                    }
+                    .listRowBackground(Theme.surface)
+                }
+            }
+        }
+        .themedForm()
+        .navigationTitle("Settings")
+        // Inline, like the rest of the app: the iOS 26 large title over a transparent bar and a
+        // hidden form background rendered almost invisible.
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
+    }
+
+    private var profileRow: some View {
+        let name = app.settings.surveyorName.trimmingCharacters(in: .whitespaces)
+        let initials = name.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+        return HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Theme.accent.opacity(0.14))
+                if initials.isEmpty {
+                    Image(systemName: "person.fill").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.accent)
+                } else {
+                    Text(initials).font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name.isEmpty ? "Add your name" : name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(app.settings.company.isEmpty ? "Shown on versions, audit log and reports" : app.settings.company)
+                    .font(Theme.caption).foregroundStyle(Theme.textDim).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The current value shown on a page's row, where one value says enough.
+    private func summary(_ page: SettingsPage) -> String? {
+        let s = app.settings
+        switch page {
+        case .general: return s.units.label
+        case .scanning: return s.defaultScanMode.title
+        case .power: return s.powerMode.label
+        case .detection: return s.detectionMode.label
+        case .rf: return Regulatory.domains.first { $0.code == s.defaultCountry }?.name ?? s.defaultCountry
+        case .storage: return s.autoBackup.label
+        case .about: return app.appVersion
+        default: return nil
+        }
+    }
+}
+
+/// Groups on the Settings root page.
+enum SettingsGroup: String, CaseIterable, Identifiable {
+    case survey, planning, data, app
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .survey: return "Survey"
+        case .planning: return "Planning"
+        case .data: return "Data"
+        case .app: return "App"
+        }
+    }
+    var pages: [SettingsPage] {
+        switch self {
+        case .survey: return [.scanning, .power, .detection]
+        case .planning: return [.accessPoints, .rf, .cabling]
+        case .data: return [.scanData, .export, .storage]
+        case .app: return [.general, .about]
+        }
+    }
+}
+
+/// One page of Settings.
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case profile, general, scanning, power, detection, scanData, accessPoints, export, storage, rf, cabling, about
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .profile: return "Profile"
+        case .general: return "General"
+        case .scanning: return "Scanning"
+        case .power: return "Power and heat"
+        case .detection: return "Device detection"
+        case .scanData: return "Scan data and views"
+        case .accessPoints: return "Access point defaults"
+        case .export: return "Export"
+        case .storage: return "Storage and backup"
+        case .rf: return "RF planning"
+        case .cabling: return "Cabling"
+        case .about: return "About"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .profile: return "person.crop.circle"
+        case .general: return "gearshape"
+        case .scanning: return "viewfinder"
+        case .power: return "thermometer.medium"
+        case .detection: return "dot.viewfinder"
+        case .scanData: return "square.3.layers.3d"
+        case .accessPoints: return "wifi.router"
+        case .export: return "square.and.arrow.up"
+        case .storage: return "externaldrive"
+        case .rf: return "antenna.radiowaves.left.and.right"
+        case .cabling: return "cable.connector"
+        case .about: return "info.circle"
+        }
+    }
+
+    /// The settings on the page, by the names shown there (for search).
+    var items: [String] {
+        switch self {
+        case .profile: return ["Your name", "Company", "Surveyor"]
+        case .general: return ["Units", "Metres", "Feet", "Date format", "Appearance", "Dark mode", "Light mode", "Language"]
+        case .scanning: return ["Default scan", "Default focus", "Save a version when a scan finishes", "Haptics", "Vibration"]
+        case .power: return ["Live effects", "Battery saver", "Keep screen awake", "Auto-Lock", "Heat", "Thermal", "Battery"]
+        case .detection: return ["Detect devices", "Confidence", "Photo of each new device", "Review devices and data after each scan",
+                                 "On the blueprint when confirmed", "Detection model", "Core ML", "What can be detected", "IoT", "Cameras"]
+        case .scanData: return ["What a scan keeps", "Retention", "Open plans in", "2D layers", "3D layers", "Layers"]
+        case .accessPoints: return ["Preferred vendor", "Preferred model", "Mounting", "Mount height", "Name pattern", "AP naming",
+                                    "Ask for a mount photo"]
+        case .export: return ["Default formats", "Plan images", "Pixels per metre", "Include photos", "Include raw RoomPlan files",
+                              "Default preset", "Export presets", "OpManager"]
+        case .storage: return ["Automatic backup", "Backups per site", "Photo size", "Photo quality", "Photos and meshes per version",
+                               "Backups", "Storage", "Free space"]
+        case .rf: return ["Country for new sites", "Regulatory domain", "AP catalogue", "Favourites", "Requirement profiles",
+                          "Area types", "Channels", "EIRP"]
+        case .cabling: return ["Cable type", "Service loop", "Patch cords", "Tray height", "Warn from", "Permanent link limit",
+                               "Channel limit", "90 m", "100 m"]
+        case .about: return ["Version", "Site model format", "Backup format", "Reset settings to defaults"]
+        }
+    }
+}
+
+/// Settings search: page titles and the setting names on each page.
+enum SettingsSearch {
+    struct Hit: Identifiable {
+        var page: SettingsPage
+        var title: String
+        var id: String { page.rawValue + "|" + title }
+    }
+
+    static func matches(_ query: String) -> [Hit] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        var out: [Hit] = []
+        for page in SettingsPage.allCases {
+            if page.title.localizedCaseInsensitiveContains(q) { out.append(Hit(page: page, title: page.title)) }
+            for item in page.items where item.localizedCaseInsensitiveContains(q) { out.append(Hit(page: page, title: item)) }
+        }
+        return out
+    }
+}
+
+/// Small rounded icon used on the Settings rows.
+struct SettingsIcon: View {
+    let page: SettingsPage
+    var body: some View {
+        Image(systemName: page.symbol)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Theme.accent)
+            .frame(width: 30, height: 30)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent.opacity(0.12)))
+    }
+}
+
+private struct SettingsRow: View {
+    let page: SettingsPage
+    var value: String?
+    var body: some View {
+        HStack(spacing: 12) {
+            SettingsIcon(page: page)
+            Text(page.title).font(Theme.body).foregroundStyle(Theme.text)
+            Spacer(minLength: 8)
+            if let value { Text(value).font(Theme.body).foregroundStyle(Theme.textDim).lineLimit(1) }
+        }
+    }
+}
+
+/// One Settings page.
+struct SettingsPageView: View {
+    let page: SettingsPage
     @ObservedObject private var app = AppSettingsStore.shared
     @ObservedObject private var power = PowerMonitor.shared
     @State private var confirmReset = false
@@ -11,11 +237,19 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            switch page {
+            case .profile:
             Section {
                 TextField("Your name", text: app.binding(\.surveyorName))
                     .textContentType(.name)
                 TextField("Company", text: app.binding(\.company))
                     .textContentType(.organizationName)
+            } footer: {
+                Text("Your name goes into every change in the audit log and every saved version, and on PDF reports with the company.")
+            }
+            .listRowBackground(Theme.surface)
+            case .general:
+            Section {
                 Picker("Units", selection: app.binding(\.units)) {
                     ForEach(UnitSystem.allCases) { Text($0.label).tag($0) }
                 }
@@ -27,13 +261,11 @@ struct SettingsView: View {
                     ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
                 }
                 LabeledContent("Language", value: "English")
-            } header: {
-                Text("General")
             } footer: {
-                Text("Your name goes into every change in the audit log and every saved version. Units and date format change what screens and PDF reports show; exported data files always use metres and ISO dates, as NMS and CAD tools expect. Plans stay dark in light mode, like a drawing, and so does the live scan. SiteScan is in English only for now; once it's translated, the language follows your iPhone's settings.")
+                Text("Units and date format change what screens and PDF reports show; exported data files always use metres and ISO dates, as NMS and CAD tools expect. SiteScan is in English only for now; once it's translated, the language follows your iPhone's settings.")
             }
             .listRowBackground(Theme.surface)
-
+            case .scanning:
             Section {
                 Picker("Default scan", selection: app.binding(\.defaultScanMode)) {
                     ForEach(ScanMode.allCases) { Text($0.title).tag($0) }
@@ -45,11 +277,9 @@ struct SettingsView: View {
                 }
                 Toggle("Save a version when a scan finishes", isOn: app.binding(\.autoVersionOnScan))
                 Toggle("Haptics", isOn: app.binding(\.haptics))
-            } header: {
-                Text("Scanning")
             }
             .listRowBackground(Theme.surface)
-
+            case .power:
             Section {
                 Picker("Live effects", selection: app.binding(\.powerMode)) {
                     ForEach(PowerMode.allCases) { Text($0.label).tag($0) }
@@ -58,13 +288,11 @@ struct SettingsView: View {
                     ForEach(KeepAwake.allCases) { Text($0.label).tag($0) }
                 }
                 LabeledContent("Phone now", value: "\(power.thermal.label) · \(power.tier.label)\(power.lowPowerMode ? " · Low Power Mode" : "")")
-            } header: {
-                Text("Power and heat")
             } footer: {
                 Text("Automatic shows the full mesh glow while the phone is cool, then lowers frame rates and refreshes as it warms, and switches the glow off when it's hot. Battery saver keeps effects low all the time. None of this changes what a scan measures: RoomPlan, the LiDAR mesh and saved results are the same on every setting. A screen kept awake uses some battery; the camera and LiDAR only run while a scan or AR screen is open.")
             }
             .listRowBackground(Theme.surface)
-
+            case .detection:
             Section {
                 Picker("Detect devices", selection: app.binding(\.detectionMode)) {
                     ForEach(DetectionMode.allCases) { Text($0.label).tag($0) }
@@ -83,13 +311,11 @@ struct SettingsView: View {
                     LabeledContent("Detection model", value: DeviceModelStore.installedName ?? "None")
                 }
                 NavigationLink { DetectionInfoView() } label: { Text("What can be detected") }
-            } header: {
-                Text("IT and IoT device detection")
             } footer: {
                 Text(detectionFooter)
             }
             .listRowBackground(Theme.surface)
-
+            case .scanData:
             Section {
                 NavigationLink { RetentionDefaultsView() } label: {
                     LabeledContent("What a scan keeps", value: app.settings.retention.keepsEverything ? "Everything" : "Your choice")
@@ -103,13 +329,11 @@ struct SettingsView: View {
                 NavigationLink { ViewLayersSettingsView(is3D: true) } label: {
                     LabeledContent("3D layers", value: "\(app.settings.views.model.count) of \(ViewLayer.layers3D.count)")
                 }
-            } header: {
-                Text("Scan data and views")
             } footer: {
                 Text("The review after a scan starts with these choices, and they apply when the review is skipped. Each plan can switch between 2D, 3D and the LiDAR mesh, and change its layers; these are what it opens with.")
             }
             .listRowBackground(Theme.surface)
-
+            case .accessPoints:
             Section {
                 TextField("Preferred vendor", text: app.binding(\.apVendor))
                 TextField("Preferred model", text: app.binding(\.apModel))
@@ -130,13 +354,11 @@ struct SettingsView: View {
                 LabeledContent("Example", value: APNaming.name(pattern: app.settings.apNamePattern, site: "HQ", building: "Block B",
                                                                floor: "Level 2", level: 2, index: 7))
                 Toggle("Ask for a mount photo", isOn: app.binding(\.requireMountPhoto))
-            } header: {
-                Text("Access point defaults")
             } footer: {
                 Text("New APs start with these. Name tokens: {site} {building} {floor} {level} {n} {nn} {nnn}. An AP without a mount photo shows under Needs attention when the photo is asked for.")
             }
             .listRowBackground(Theme.surface)
-
+            case .export:
             Section {
                 NavigationLink {
                     ExportFormatPicker(formats: app.binding(\.exportFormats))
@@ -158,13 +380,11 @@ struct SettingsView: View {
                     app.settings.customExportPresets.remove(atOffsets: idx)
                     if let d = app.settings.defaultExportPresetId, removed.contains(d) { app.settings.defaultExportPresetId = nil }
                 }
-            } header: {
-                Text("Export")
             } footer: {
                 Text("The Export screen starts with the default preset, or with these choices when there is none. Save your own presets from the Export screen; swipe one here to delete it.")
             }
             .listRowBackground(Theme.surface)
-
+            case .storage:
             Section {
                 Picker("Automatic backup", selection: app.binding(\.autoBackup)) {
                     ForEach(AutoBackup.allCases) { Text($0.label).tag($0) }
@@ -178,13 +398,11 @@ struct SettingsView: View {
                         value: app.binding(\.keepMediaVersions), in: 0...50)
                 NavigationLink(value: AppRoute.backups) { Text("Backups") }
                 NavigationLink(value: AppRoute.storage) { Text("Storage") }
-            } header: {
-                Text("Storage and backup")
             } footer: {
                 Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone. Older versions always keep their plan; when a limit is set, Storage can free the photos and meshes only they use. Photo size and quality apply to new wall, AP and object photos; medium is sharp enough for labels and serials at about a quarter of the full size.")
             }
             .listRowBackground(Theme.surface)
-
+            case .rf:
             Section {
                 Picker("Country for new sites", selection: app.binding(\.defaultCountry)) {
                     ForEach(Regulatory.domains) { d in Text(d.name).tag(d.code) }
@@ -194,13 +412,11 @@ struct SettingsView: View {
                 }
                 NavigationLink(value: LibraryRoute.profiles) { Text("Requirement profiles") }
                 NavigationLink(value: LibraryRoute.areaTypes) { Text("Area types") }
-            } header: {
-                Text("RF planning")
             } footer: {
                 Text("A new site takes this country's channels, widths and power limits. Change bands, channels, DFS and targets per site under the site's RF settings. \(Regulatory.caveat)")
             }
             .listRowBackground(Theme.surface)
-
+            case .cabling:
             Section {
                 TextField("Cable type", text: app.binding(\.cableType))
                 Stepper("Service loop \(Int(app.settings.cableSlackM)) m", value: app.binding(\.cableSlackM), in: 0...20)
@@ -216,27 +432,22 @@ struct SettingsView: View {
                         app.settings.cableWarnM = 80; app.settings.cableLinkLimitM = 90; app.settings.cableChannelLimitM = 100
                     }
                 }
-            } header: {
-                Text("Cabling")
             } footer: {
                 Text("New cable runs start with these. The permanent link (route plus service loop) must stay within \(Int(app.settings.cableLinkLimitM)) m and the whole channel, with patch cords, within \(Int(app.settings.cableChannelLimitM)) m; SiteScan warns from \(Int(app.settings.cableWarnM)) m. The standard (TIA-568, ISO 11801) is 90 and 100 m; change them only for your own house rules or a different medium. Tray height is used when a floor has no ceiling height.")
             }
             .listRowBackground(Theme.surface)
-
+            case .about:
             Section {
                 LabeledContent("Version", value: app.appVersion)
                 LabeledContent("Site model format", value: SiteModelExporter.schema)
                 LabeledContent("Backup format", value: "\(BackupManifest.formatName) v\(BackupManifest.currentVersion)")
                 Button("Reset settings to defaults", role: .destructive) { confirmReset = true }
-            } header: {
-                Text("About")
             }
             .listRowBackground(Theme.surface)
+            }
         }
         .themedForm()
-        .navigationTitle("Settings")
-        // Inline, like the rest of the app: the iOS 26 large title over a transparent bar and a
-        // hidden form background rendered almost invisible.
+        .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { heightText = String(format: "%.2f", DisplayUnits.fromMetres(app.settings.apMountHeightM)) }
         .confirmationDialog("Reset every setting except your name and company?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -254,7 +465,7 @@ struct SettingsView: View {
     }
 }
 
-extension SettingsView {
+extension SettingsPageView {
     fileprivate var detectionFooter: String {
         switch app.settings.detectionMode {
         case .off:

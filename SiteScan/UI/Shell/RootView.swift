@@ -120,6 +120,7 @@ struct RootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(AppTab.settings)
         }
+        .tint(Theme.accent)
         .environmentObject(router)
         .onOpenURL { url in
             if url.pathExtension.lowercased() == BackupManifest.fileExtension { router.restoreURL = url }

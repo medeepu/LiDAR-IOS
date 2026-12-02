@@ -363,7 +363,7 @@ struct ObjectListView: View {
             Text(g.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
             Text("\(count)").font(.system(size: 10, weight: .bold)).opacity(0.7)
         }
-        .foregroundStyle(on ? Color(hex: "#141414") : Theme.textDim)
+        .foregroundStyle(on ? Theme.onAccent : Theme.textDim)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity)
         .background(Capsule().fill(on ? Theme.accent.opacity(0.9) : Theme.surfaceHigh))

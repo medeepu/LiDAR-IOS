@@ -1,3 +1,4 @@
+import SwiftUI
 import Foundation
 import ARKit
 import RoomPlan
@@ -44,6 +45,20 @@ struct LiveRoomSnapshot {
     }
 }
 
+/// Fast-changing scan values (camera pose, clock), observed only by the views that draw them.
+@MainActor
+final class ScanTicker: ObservableObject {
+    @Published var camera: ScanCoach.CameraPose?
+    @Published var elapsed: TimeInterval = 0
+}
+
+/// Lets a small part of a view watch the ticker without making the whole screen redraw.
+struct TickerReader<Content: View>: View {
+    @ObservedObject var ticker: ScanTicker
+    @ViewBuilder var content: (ScanTicker) -> Content
+    var body: some View { content(ticker) }
+}
+
 /// Live guidance for the scan HUD: coverage by confidence, coaching, checklists and the stitched floor so far.
 @MainActor
 final class ScanCoach: ObservableObject {
@@ -53,8 +68,11 @@ final class ScanCoach: ObservableObject {
     @Published private(set) var finishedWalls: [Wall] = []
     @Published private(set) var finishedRooms = 0
     @Published private(set) var instruction: String?
-    @Published private(set) var camera: CameraPose?
-    @Published private(set) var elapsed: TimeInterval = 0
+    /// The camera pose and the clock change several times a second. They live in their own
+    /// small object so only the plan map and the clock redraw for them, not the whole scan screen.
+    let ticker = ScanTicker()
+    var camera: CameraPose? { ticker.camera }
+    var elapsed: TimeInterval { ticker.elapsed }
 
     private(set) var instructionCounts: [String: Int] = [:]
     private var lastInstruction: String?
@@ -69,11 +87,12 @@ final class ScanCoach: ObservableObject {
     private var coverageThrottle = Throttle()
     private var evidenceThrottle = Throttle()
     private var liveThrottle = Throttle()
-    private var pendingLive: LiveRoomSnapshot?
+    private var pendingLive: CapturedRoom?
     private var coverageBusy = false
     /// The Coverage camera look is showing, so overlay points are worth computing.
     var wantsOverlayPoints = false
     private static let work = DispatchQueue(label: "sitescan.scancoach", qos: .userInitiated)
+    private static let photoQueue = DispatchQueue(label: "sitescan.scancoach.photos", qos: .utility)
 
     // MARK: New scan flows: coverage, camera overlay, blueprint, evidence, filters
 
@@ -152,7 +171,7 @@ final class ScanCoach: ObservableObject {
             let t = fusion.tracks[r.index]
             if r.isNew || (!t.photoTaken && t.confidence >= 0.5) {
                 if t.confidence >= detectionMinConfidence { newest = t.category }
-                if detectionPhotos, !t.photoTaken, t.confidence >= 0.45, devicePhotoCount < maxDevicePhotos,
+                if detectionPhotos, !t.photoTaken, t.confidence >= 0.45, devicePhotoCount < maxDevicePhotos, pendingPhotos < 3,
                    let frame = arSession?.currentFrame, let cam = camera {
                     devicePhotoCount += 1
                     fusion.markPhotoTaken(r.index)
@@ -176,24 +195,63 @@ final class ScanCoach: ObservableObject {
     private var outlineAll: [Vec2] = []
 
     /// Rebuilds the derived values above. Called when the live room or the finished rooms change.
+    /// The room checklist is cheap and updates at once. The stitched outline rasterises the whole
+    /// floor, which grows with every room, so it runs on a background queue: one build at a
+    /// time, and changes that arrive meanwhile are folded into a single follow-up build. Before
+    /// this ran on the main thread up to four times a second and froze the scan screen after a
+    /// few rooms.
     private func rebuildDerived() {
-        roomChecklist = ScanCompleteness.room(walls: live.walls, doors: live.doors, windows: live.windows, openings: live.openingCount,
-                                              hasFloor: live.hasFloor, objects: live.objects)
+        let checklist = ScanCompleteness.room(walls: live.walls, doors: live.doors, windows: live.windows,
+                                              openings: live.openingCount, hasFloor: live.hasFloor, objects: live.objects)
+        if checklist != roomChecklist { roomChecklist = checklist }
+        guard !derivedBusy else { derivedDirty = true; return }
+        derivedBusy = true
+        derivedDirty = false
+        let finished = finishedWalls, liveWalls = live.walls, rooms = finishedRooms
+        Self.derivedQueue.async { [weak self] in
+            let d = Self.derive(finished: finished, live: liveWalls, rooms: rooms)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.derivedBusy = false
+                self.floorSoFar = d.floor
+                self.outlineAll = d.outline
+                if d.checklist != self.floorChecklist { self.floorChecklist = d.checklist }
+                let shown = self.finishedRooms > 0 ? d.outline : []
+                if shown != self.outlineSoFar { self.outlineSoFar = shown }
+                if d.openEnds != self.openEnds { self.openEnds = d.openEnds }
+                if self.derivedDirty { self.rebuildDerived() }
+            }
+        }
+    }
+
+    private struct Derived {
+        var floor: Floor
+        var outline: [Vec2]
+        var checklist: [ScanCheckItem]
+        var openEnds: [Vec2]
+    }
+
+    private static let derivedQueue = DispatchQueue(label: "sitescan.scancoach.derived", qos: .userInitiated)
+    private var derivedBusy = false
+    private var derivedDirty = false
+
+    nonisolated private static func derive(finished: [Wall], live: [Wall], rooms: Int) -> Derived {
+        // Live preview resolution: about 15 cm cells, a fraction of the work of the saved outline
+        // (the saved floor is still built at full resolution when the scan finishes).
+        let liveOutline = FloorOutlineBuilder.Options(maxCells: 60_000, minCellM: 0.15)
         var f = Floor(id: "scan", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
-        f.walls = WallThicknessEstimator.pairFaces(finishedWalls + live.walls.map { w in
+        f.walls = WallThicknessEstimator.pairFaces(finished + live.map { w in
             var w = w; w.id = "c" + w.id; return w
         }).walls
-        floorSoFar = f
-        floorChecklist = ScanCompleteness.floor(f, roomsScanned: finishedRooms)
-        outlineAll = finishedWalls.count + live.walls.count >= 3 ? FloorOutlineBuilder.build(floor: f).polygon : []
-        outlineSoFar = finishedRooms > 0 ? outlineAll : []
-        if live.walls.count >= 3 {
+        let outline: FloorOutline? = finished.count + live.count >= 3 ? FloorOutlineBuilder.build(floor: f, options: liveOutline) : nil
+        let checklist = ScanCompleteness.floor(f, roomsScanned: rooms, outline: outline)
+        var ends: [Vec2] = []
+        if live.count >= 3 {
             var lf = Floor(id: "live", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
-            lf.walls = live.walls
-            openEnds = FloorOutlineBuilder.build(floor: lf).openEnds
-        } else {
-            openEnds = []
+            lf.walls = live
+            ends = FloorOutlineBuilder.build(floor: lf, options: liveOutline).openEnds
         }
+        return Derived(floor: f, outline: outline?.polygon ?? [], checklist: checklist, openEnds: ends)
     }
 
     func start() {
@@ -224,9 +282,9 @@ final class ScanCoach: ObservableObject {
     private func tick() {
         let now = Date().timeIntervalSince(startedAt)
         // The clock shows whole seconds, so publish only when the second changes (each publish redraws the HUD).
-        if Int(now) != Int(elapsed) { elapsed = now }
+        if Int(now) != Int(elapsed) { ticker.elapsed = now }
         ticks += 1
-        if let p = pendingLive, liveThrottle.ready(at: now, every: budget.liveUpdateS) { pendingLive = nil; apply(p) }
+        if let p = pendingLive, liveThrottle.ready(at: now, every: budget.liveUpdateS) { pendingLive = nil; apply(LiveRoomSnapshot(room: p)) }
         if coverageThrottle.ready(at: now, every: budget.coverageS) { refreshCoverage() }
         if evidenceThrottle.ready(at: now, every: 1.5) { autoEvidence() }
         runDetection(now: now)
@@ -235,18 +293,20 @@ final class ScanCoach: ObservableObject {
         let fwd = Vec3(Double(-t.columns.2.x), Double(-t.columns.2.y), Double(-t.columns.2.z)).plan
         let pose = CameraPose(position: pos, heading: atan2(fwd.y, fwd.x))
         if camera.map({ $0.position.distance(to: pose.position) > 0.03 || abs($0.heading - pose.heading) > 0.05 }) ?? true {
-            camera = pose
+            ticker.camera = pose
         }
     }
 
     /// RoomPlan's live room. RoomPlan sends these many times a second; they are applied at most
     /// once per `liveUpdateS` (the latest one wins), since each one redraws the plan and checklists.
-    func update(_ snapshot: LiveRoomSnapshot) {
+    /// Only the latest CapturedRoom is kept; it is converted to plan values when it is applied,
+    /// so the updates that are skipped cost nothing.
+    func update(_ room: CapturedRoom) {
         if liveThrottle.ready(at: Date().timeIntervalSince(startedAt), every: budget.liveUpdateS) {
             pendingLive = nil
-            apply(snapshot)
+            apply(LiveRoomSnapshot(room: room))
         } else {
-            pendingLive = snapshot
+            pendingLive = room
         }
     }
 
@@ -381,7 +441,8 @@ final class ScanCoach: ObservableObject {
     /// Takes a photo of the wall or object in front of the camera the first time it is in view.
     private func autoEvidence() {
         guard setup.focus.contains(.evidence) || setup.focus.contains(.materials),
-              evidence.count < maxAutoPhotos, let frame = arSession?.currentFrame, let cam = camera else { return }
+              evidence.count < maxAutoPhotos, pendingPhotos < 2,
+              let frame = arSession?.currentFrame, let cam = camera else { return }
         guard case .normal = frame.camera.trackingState else { return }
         if let i = EvidencePlanner.wallInView(position: cam.position, heading: cam.heading, walls: live.walls, maxRange: 4) {
             let w = live.walls[i]
@@ -415,15 +476,18 @@ final class ScanCoach: ObservableObject {
     private func capture(_ frame: ARFrame, cam: CameraPose, objectType: String, objectId: String?, detail: String, source: String) {
         let item = EvidenceItem(id: "ev\(evidence.count + 1)", kind: .photo, file: nil, objectType: objectType, objectId: objectId,
                                 at: Date(), cameraPosition: cam.position, cameraHeadingRad: cam.heading, detail: detail, source: source)
+        // ARKit draws camera images from a small pool; holding one while a JPEG is encoded (or
+        // queued behind other work) starves the pool and the camera feed stalls. So copy the image
+        // into our own buffer now (about 1 ms) and hand ARKit's back at once. Encoding has its own
+        // queue so it never waits behind coverage sampling.
+        guard let buffer = PixelBufferCopy.copy(frame.capturedImage) else { return }
         let index = evidence.count
         evidence.append((item, nil))
         evidenceCount = evidence.count
         lastCaptureNote = objectType == "floor" ? "Photo saved"
             : "Photo saved for this \(objectType == "obstacle" ? "object" : (objectType == "device" ? "device" : "wall"))"
-        // Encode off the main thread. Only the pixel buffer is kept, not the whole ARFrame.
-        let buffer = frame.capturedImage
         pendingPhotos += 1
-        Self.work.async { [weak self] in
+        Self.photoQueue.async { [weak self] in
             let jpeg = Self.jpeg(buffer)
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -431,6 +495,14 @@ final class ScanCoach: ObservableObject {
                 if index < self.evidence.count { self.evidence[index].jpeg = jpeg }
             }
         }
+    }
+
+    /// After the floor is saved: drops photo data and overlay points held for the live screen.
+    func releaseMemory() {
+        stop()
+        evidence = evidence.map { ($0.item, nil) }
+        if !overlayPoints.isEmpty { overlayPoints = [] }
+        pendingLive = nil
     }
 
     /// Photos still being encoded; finishing a floor waits for them (see waitForPhotos).

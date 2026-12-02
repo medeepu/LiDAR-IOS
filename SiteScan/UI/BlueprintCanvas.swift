@@ -330,7 +330,7 @@ enum BlueprintRenderer {
             ctx.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
             ctx.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 5),
                        with: .color(selected ? Theme.accent : color.opacity(0.6)), lineWidth: selected ? 2 : 1)
-            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .heavy)).foregroundColor(Color(hex: "#0C0D10")))
+            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
             ctx.draw(k, at: p, anchor: .center)
             if labels {
                 let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)).foregroundColor(color))
@@ -521,7 +521,7 @@ enum BlueprintRenderer {
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
             let mid = CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2)
             let label = Text(DisplayUnits.length(w.length))
-                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundColor(Theme.accent)
             var layer = ctx
             layer.translateBy(x: mid.x, y: mid.y)
@@ -606,7 +606,7 @@ enum BlueprintRenderer {
             fonts.append((upper, 8))
             if let t = twoLines { fonts.append((t, 8)) }
             let area = ctx.resolve(Text(DisplayUnits.area(abs(polygonArea(r.polygon))))
-                .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
+                .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.textFaint))
             let areaSz = area.measure(in: CGSize(width: 300, height: 40))
 
             func blockSize(_ sz: CGSize, _ withArea: Bool) -> CGSize {
@@ -997,8 +997,8 @@ struct BlueprintCanvas: View {
         let zoomPct = Int((vp.scale / max(fitViewport.scale, 0.001)) * 100)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(scaleLabel).font(.system(size: 11, weight: .bold, design: .rounded))
-                Text("\(zoomPct)%").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textFaint)
+                Text(scaleLabel).font(.system(size: 11, weight: .bold))
+                Text("\(zoomPct)%").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textFaint)
             }
             .foregroundStyle(Theme.text)
             ZStack(alignment: .leading) {

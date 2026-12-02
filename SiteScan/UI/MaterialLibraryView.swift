@@ -264,7 +264,7 @@ struct MaterialRow: View {
                 Swatch(hex: material.colorHex, size: 14)
                 Text(material.name).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
                 if material.custom == true {
-                    Text("CUSTOM").font(.system(size: 9, weight: .heavy)).tracking(0.8).foregroundStyle(Theme.accent)
+                    Text("CUSTOM").font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(Theme.accent)
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(Capsule().strokeBorder(Theme.accent.opacity(0.6)))
                 }

@@ -446,11 +446,12 @@ final class FloorScanSession: ObservableObject {
         var versionText = ""
         if settings.reviewAfterScan {
             needsReview = true
-            versionText = " Review the scan to confirm devices and choose what to keep."
+            savedVersion = ScanReview.saveScanVersion(store: store, projectId: projectId, floorId: floorId, label: versionLabel)
+            versionText = (savedVersion.map { " Saved as \($0.title)." } ?? "")
+                + " Review the scan to confirm devices and choose what to keep."
         } else {
             versionText = " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
-                                                     retention: settings.retention,
-                                                     versionLabel: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan")
+                                                     retention: settings.retention, versionLabel: versionLabel)
         }
         let resumedText: String
         if resumedRooms > 0 && rooms.count > resumedRooms {
@@ -463,16 +464,21 @@ final class FloorScanSession: ObservableObject {
         lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
             + deviceText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+        // The photos are on disk now; drop the in-memory copies (tens of MB on a long scan).
+        coach.releaseMemory()
         state = .finished
     }
 
     /// Finishes the review: applies what to keep, turns confirmed APs into APs, saves the version.
+    /// The version this scan saved when it finished (amended after the review).
+    private(set) var savedVersion: ScanVersion?
+    private var versionLabel: String { setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan" }
+
     func completeReview(store: ProjectStore, retention: ScanRetention) {
         guard needsReview else { return }
         needsReview = false
         let text = ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
-                                       retention: retention,
-                                       versionLabel: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan")
+                                       retention: retention, versionLabel: versionLabel, amending: savedVersion?.number)
         lastSummary = (lastSummary ?? "") + " " + text
     }
 
@@ -520,6 +526,12 @@ final class FloorScanSession: ObservableObject {
 final class LiveScanSessions: ObservableObject {
     static let shared = LiveScanSessions()
     @Published private(set) var sessions: [String: FloorScanSession] = [:]   // floorId -> session
+    /// Floor ids, oldest first.
+    private var order: [String] = []
+    /// Each kept session holds an ARSession with its world map, RoomPlan rooms and the LiDAR mesh.
+    /// Keeping every floor scanned since launch let memory climb all day, so only the latest
+    /// few are kept for AR marking.
+    private let maxKept = 2
 
     func start(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) -> FloorScanSession {
         // Only one ARSession can run at a time. Older floors' sessions are paused; ARKit tries to
@@ -527,6 +539,9 @@ final class LiveScanSessions: ObservableObject {
         for s in sessions.values { s.arSession.pause() }
         let s = FloorScanSession(projectId: projectId, floorId: floorId, setup: setup, underlay: underlay)
         sessions[floorId] = s
+        order.removeAll { $0 == floorId }
+        order.append(floorId)
+        while order.count > maxKept { sessions[order.removeFirst()] = nil }
         return s
     }
 
@@ -538,5 +553,6 @@ final class LiveScanSessions: ObservableObject {
     func discard(floorId: String) {
         sessions[floorId]?.arSession.pause()
         sessions[floorId] = nil
+        order.removeAll { $0 == floorId }
     }
 }
