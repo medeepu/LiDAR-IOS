@@ -643,6 +643,12 @@ struct FloorSettingsView: View {
 
     private var floor: Floor? { store.project(projectId)?.floors.first { $0.id == floorId } }
 
+    /// Typed slab thickness in cm to metres; anything outside 2 to 150 cm clears it.
+    private static func slabMetres(fromCentimetres cm: Double?) -> Double? {
+        guard let cm, cm > 2, cm < 150 else { return nil }
+        return cm / 100
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -694,7 +700,7 @@ struct FloorSettingsView: View {
                             TextField("typical", value: Binding(
                                 get: { floor.slabThicknessM.map { $0 * 100 } },
                                 set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { f in
-                                    f.slabThicknessM = v.flatMap { $0 > 2 && $0 < 150 ? $0 / 100 : nil }
+                                    f.slabThicknessM = Self.slabMetres(fromCentimetres: v)
                                 } }),
                                       format: .number.precision(.fractionLength(0)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
