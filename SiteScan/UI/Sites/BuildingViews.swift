@@ -44,7 +44,7 @@ struct BuildingView: View {
                                 Label("Materials scanned in this building", systemImage: "square.split.bottomrightquarter")
                                     .font(Theme.bodyBold).foregroundStyle(Theme.text)
                                 Spacer()
-                                Text("\(Set(floors.flatMap { $0.walls.map { $0.materialId } }).subtracting([MaterialLibrary.unknownId]).count)")
+                                Text("\(ScannedMaterials.summary(floors: floors, library: project.materials).filter { !$0.isUnknown }.count)")
                                     .font(Theme.caption).foregroundStyle(Theme.textDim)
                                 Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
                             }

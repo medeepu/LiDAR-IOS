@@ -47,7 +47,7 @@ struct ProjectView: View {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         NavigationLink(value: ScannedMaterialsRoute(projectId: projectId, buildingId: nil)) {
                             tileLabel("square.split.bottomrightquarter", "Materials scanned",
-                                      "\(Set(project.floors.flatMap { $0.walls.map { $0.materialId } }).subtracting([MaterialLibrary.unknownId]).count) found on this site")
+                                      "\(ScannedMaterials.summary(floors: project.floors, library: project.materials).filter { !$0.isUnknown }.count) found on this site")
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: MaterialsRoute(projectId: projectId)) {
                             tileLabel("square.stack.3d.up.fill", "Material library", "\(project.materials.materials.count) with dB per band")

@@ -227,7 +227,7 @@ enum BlueprintRenderer {
             let rect = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
             let shape = Path(roundedRect: rect, cornerRadius: side * 0.28)
             let color = Color(hex: d.family.colorHex)
-            let confirmed = d.status == .confirmed
+            let confirmed = d.isOnPlan   // kept on the plan: solid, as in the exports
             ctx.fill(shape, with: .color(BlueprintRenderer.paper.opacity(0.9)))
             ctx.fill(shape, with: .color(color.opacity(confirmed ? 0.32 : 0.14)))
             ctx.stroke(shape, with: .color(color.opacity(confirmed ? 1 : 0.85)),
