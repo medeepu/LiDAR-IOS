@@ -22,6 +22,9 @@ struct ScanPauseRecord: Codable, Hashable {
     var parts: Int
     /// Time spent scanning before the pause, seconds.
     var scanSeconds: Double?
+    /// The paused session had lined up with the floor's saved map (FloorMapStore), so its rooms
+    /// are in the floor's coordinates.
+    var inFloorFrame: Bool?
 
     /// What the surveyor should expect when continuing.
     var resumeAdvice: String {

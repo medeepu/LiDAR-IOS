@@ -224,7 +224,8 @@ enum BackupService {
             p.id = UUID().uuidString
             p.name += " (restored)"
         }
-        try copyFiles(zip: zip, prefixes: ["assets/", "versions/"], to: store.folder(for: p.id))
+        // Floor maps (FloorMapStore) come too: the restored plans keep their coordinates.
+        try copyFiles(zip: zip, prefixes: ["assets/", "versions/", "maps/"], to: store.folder(for: p.id))
         p.updatedAt = Date()
         store.adopt(p)
         let versions = p.floors.reduce(0) { $0 + ($1.versions?.count ?? 0) }

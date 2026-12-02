@@ -81,6 +81,20 @@ def check_json(path, rel):
                 problems.append("cable %s -> unknown closet" % r["id"])
             if r["channel_m"] + 1e-6 < r["permanent_link_m"]:
                 problems.append("cable %s channel shorter than permanent link" % r["id"])
+    # sitemodel/0.3: buildings, alignment, slab
+    floor_ids = {fl["id"] for fl in doc.get("floors", [])}
+    building_ids = {b["id"] for b in (doc.get("buildings") or [])}
+    for b in doc.get("buildings") or []:
+        for f in b.get("floors", []):
+            if f not in floor_ids:
+                problems.append("building %s -> unknown floor %s" % (b["id"], f))
+    mats = doc.get("materials") or {}
+    for fl in doc.get("floors", []):
+        if fl.get("building") and building_ids and fl["building"] not in building_ids:
+            problems.append("floor %s -> unknown building %s" % (fl["id"], fl["building"]))
+        slab = fl.get("slab")
+        if slab and mats and slab["material"] not in mats:
+            problems.append("floor %s slab -> unknown material %s" % (fl["id"], slab["material"]))
     if problems:
         return bad(rel, "; ".join(problems[:5]))
     ok(rel, "%s, %d floor(s), %d AP pair(s)" % (schema, len(doc.get("floors", [])), len(doc.get("ap_pairs", []))))

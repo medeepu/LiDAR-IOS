@@ -14,6 +14,13 @@ struct ARTapHit {
 final class ARAnnotateViewController: UIViewController {
     var arSession: ARSession!
     var onTap: ((ARTapHit) -> Void)?
+    /// The floor's saved map (FloorMapStore), when AR marking starts without the scan's live
+    /// session (after the app restarted, or after a scan that was lined up by its walls). The
+    /// session relocalises with it first, so taps land in the floor's coordinates.
+    var initialWorldMap: ARWorldMap?
+    /// Called once lining up with `initialWorldMap` has worked.
+    var onRelocalized: (() -> Void)?
+    private var relocTimer: Timer?
 
     let sceneView = ARSCNView()
     private let overlayRoot = SCNNode()
@@ -40,8 +47,29 @@ final class ARAnnotateViewController: UIViewController {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) { config.sceneReconstruction = .mesh }
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { config.frameSemantics.insert(.sceneDepth) }
         config.planeDetection = [.horizontal, .vertical]
-        arSession.run(config)
+        if let map = initialWorldMap {
+            // A fresh session: line up with the floor's map. Tracking stays limited
+            // (relocalizing) until ARKit recognises the place, then becomes normal.
+            config.initialWorldMap = map
+            arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
+            relocTimer?.invalidate()
+            // Twice a second is plenty to notice the change; nothing else runs meanwhile.
+            relocTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkRelocalization() }
+            }
+        } else {
+            arSession.run(config)
+        }
         PowerMonitor.shared.scanStarted()
+    }
+
+    private func checkRelocalization() {
+        guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
+        relocTimer?.invalidate()
+        relocTimer = nil
+        // Lined up: later appearances resume this session without resetting it.
+        initialWorldMap = nil
+        onRelocalized?()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -49,6 +77,8 @@ final class ARAnnotateViewController: UIViewController {
         // Stop the camera, LiDAR and scene reconstruction as soon as AR marking closes. The session
         // object is kept, so opening AR marking again resumes in the same world frame.
         arSession.pause()
+        relocTimer?.invalidate()
+        relocTimer = nil
         PowerMonitor.shared.scanEnded()
     }
 

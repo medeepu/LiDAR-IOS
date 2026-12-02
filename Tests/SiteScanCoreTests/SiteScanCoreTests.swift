@@ -199,13 +199,36 @@ final class APAnalysisTests: XCTestCase {
 
         let doc = SiteModelExporter.document(project: p, mappings: [p.floors[0].id: drawing.mapping])
         let json = try JSONSerialization.jsonObject(with: SiteModelExporter.jsonData(doc)) as! [String: Any]
-        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.2")
+        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.3")
         let floors = json["floors"] as! [[String: Any]]
         let wall = (floors[0]["walls"] as! [[String: Any]])[0]
         XCTAssertEqual(wall["thickness_m"] as? Double, 0.23)
         XCTAssertEqual(wall["material_confirmed"] as? Bool, true)
         XCTAssertNotNil(floors[0]["image"] as? [String: Any])
         XCTAssertEqual((json["ap_pairs"] as! [Any]).count, 6)
+    }
+
+    func testSiteModel03AddsBuildingsAlignmentSlabAndZones() throws {
+        var p = project()
+        p.buildings = [Building(id: "b1", name: "HQ", address: nil, notes: nil, createdAt: Date(), isOutdoor: false)]
+        p.floors[0].buildingId = "b1"
+        p.floors[0].alignRotationDeg = 90
+        p.floors[0].alignOffset = Vec2(2, -1)
+        p.floors[0].zones = [PlanZone(id: "z", name: "Atrium", kind: .noAP, polygon: [Vec2(0, 0), Vec2(2, 0), Vec2(2, 2)])]
+        let doc = SiteModelExporter.document(project: p, mappings: [:])
+        let json = try JSONSerialization.jsonObject(with: SiteModelExporter.jsonData(doc)) as! [String: Any]
+        let b = (json["buildings"] as! [[String: Any]])[0]
+        XCTAssertEqual(b["id"] as? String, "b1")
+        XCTAssertEqual(b["floors"] as? [String], [p.floors[0].id])
+        let f = (json["floors"] as! [[String: Any]]).first { $0["id"] as? String == p.floors[0].id }!
+        XCTAssertEqual(f["building"] as? String, "b1")
+        let a = f["alignment"] as! [String: Any]
+        XCTAssertEqual(a["rotation_deg"] as? Double, 90)
+        XCTAssertEqual(a["aligned"] as? Bool, true)
+        let slab = f["slab"] as! [String: Any]
+        XCTAssertEqual(slab["source"] as? String, "site_default")
+        XCTAssertNotNil(slab["attenuation_db"] as? [String: Any])
+        XCTAssertEqual(((f["zones"] as! [[String: Any]])[0])["kind"] as? String, "no_ap")
     }
 }
 

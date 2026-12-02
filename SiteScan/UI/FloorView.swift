@@ -1,4 +1,5 @@
 import SwiftUI
+import ARKit
 
 struct FloorView: View {
     @EnvironmentObject var store: ProjectStore
@@ -11,7 +12,10 @@ struct FloorView: View {
     @State private var scanSession: FloorScanSession?
     @State private var didAutoOpen = false
     @State private var showSaveVersion = false
-    @State private var annotateSession: FloorScanSession?
+    @State private var arTarget: ARMarkTarget?
+    /// The floor has a saved map of the space that still matches its plan (FloorMapStore).
+    @State private var hasFloorMap = false
+    @State private var openingAR = false
     @State private var confirmRescan = false
     @State private var placeAPOnPlan = false
     @State private var inspectWall: IdentifiedString?
@@ -59,8 +63,8 @@ struct FloorView: View {
                             if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
                         }
                         ActionTile(symbol: "arkit", title: "Mark in AR", subtitle: arSubtitle(floor),
-                                   enabled: live.session(for: floorId) != nil) {
-                            annotateSession = live.session(for: floorId)
+                                   enabled: (live.session(for: floorId) != nil || hasFloorMap) && !openingAR) {
+                            openAR()
                         }
                         ActionTile(symbol: placeAPOnPlan ? "checkmark.circle.fill" : "wifi.router",
                                    title: placeAPOnPlan ? "Tap the plan…" : "Place AP on plan",
@@ -117,17 +121,17 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
+            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. It first lines up with the earlier scan (or matches walls when it finishes), so APs, materials and device decisions stay in place. If it can't line up, the summary says so.",
                                 isPresented: $confirmRescan, titleVisibility: .visible) {
                 Button("Re-scan", role: .destructive) { showNewScan = true }
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { annotateSession = s }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openAR() }
                 }
             }
-            .fullScreenCover(item: $annotateSession) { s in
-                ARAnnotateView(projectId: projectId, floorId: floorId, session: s)
+            .fullScreenCover(item: $arTarget) { t in
+                ARAnnotateView(projectId: projectId, floorId: floorId, arSession: t.arSession, initialMap: t.map)
             }
             .fullScreenCover(isPresented: $showFullBlueprint) {
                 BlueprintScreen(projectId: projectId, initialFloorId: floorId, initialMode: fullMode)
@@ -433,6 +437,39 @@ struct FloorView: View {
 
     private func refreshCheckpoint() {
         checkpoint = ScanSupport.isSupported ? ScanCheckpoint.info(projectId: projectId, floorId: floorId, store: store) : nil
+        hasFloorMap = floor.map { FloorMapStore.usableRecord(for: $0, projectId: projectId, store: store) != nil } ?? false
+    }
+
+    // MARK: AR marking
+
+    /// What AR marking runs on: the scan's live session, or a new one that lines up with the
+    /// floor's saved map first.
+    struct ARMarkTarget: Identifiable {
+        let id = UUID()
+        let arSession: ARSession
+        let map: ARWorldMap?
+    }
+
+    /// Opens AR marking in the floor's coordinates: the live scan session when it has them,
+    /// otherwise a new session lined up with the floor's saved map (read off the main thread).
+    private func openAR() {
+        if let s = live.session(for: floorId) {
+            arTarget = ARMarkTarget(arSession: s.arSession, map: nil)
+            return
+        }
+        guard let floor else { return }
+        openingAR = true
+        Task {
+            let map = await FloorMapStore.load(for: floor, projectId: projectId, store: store)
+            openingAR = false
+            guard let map else {
+                hasFloorMap = false
+                checkpointMessage = "This floor has no saved map of the space that matches its plan. Scan it again to mark in AR."
+                return
+            }
+            // Only one AR session runs at a time: the kept scan sessions stay paused.
+            arTarget = ARMarkTarget(arSession: ARSession(), map: map)
+        }
     }
 
     private func resumeCard(_ info: ScanCheckpoint.Info) -> some View {
@@ -510,7 +547,8 @@ struct FloorView: View {
 
     private func arSubtitle(_ floor: Floor) -> String {
         if !ScanSupport.isSupported { return "Needs a LiDAR iPhone" }
-        if live.session(for: floorId) == nil { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
+        if openingAR { return "Loading the floor's map…" }
+        if live.session(for: floorId) == nil && !hasFloorMap { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
         return "APs, materials, thickness"
     }
 
@@ -518,9 +556,16 @@ struct FloorView: View {
         if ScanSupport.isSupported {
             // A new scan replaces whatever an interrupted one left behind.
             ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
-            let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
-            s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
-            scanSession = s
+            Task {
+                // A re-scan lines up with the floor's saved map first, so it lands in the floor's
+                // coordinates. Without one, the scan is lined up by its walls when it finishes.
+                let map: ARWorldMap?
+                if let floor, floor.hasGeometry { map = await FloorMapStore.load(for: floor, projectId: projectId, store: store) } else { map = nil }
+                let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+                s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+                if let map { s.lineUp(withFloorMap: map) }
+                scanSession = s
+            }
         } else {
             demoRun = DemoRun(setup: setup)
         }

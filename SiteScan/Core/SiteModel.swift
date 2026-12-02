@@ -309,6 +309,10 @@ struct Floor: Codable, Hashable, Identifiable {
     // Device detection (optional so older project files still load).
     /// IT and IoT equipment found by the scan or added by hand, with their review status.
     var devices: [DetectedDevice]?
+    /// Identifies the coordinate frame the plan is in: it changes when a scan replaces the plan in
+    /// a new frame, and stays when a scan lined up with the old plan. The floor's saved ARKit map
+    /// (FloorMapStore) is used only while this matches. Nil for floors scanned before it existed.
+    var scanFrameId: String?
 
     var hasGeometry: Bool { !walls.isEmpty }
 

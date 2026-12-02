@@ -1,7 +1,9 @@
 import Foundation
 
-// The vendor-neutral export: sitemodel/0.2 JSON (0.1 plus RF settings, area types, AP models,
-// orientation and radios, closets and cable runs; every 0.1 field is unchanged). Field names follow the draft in
+// The vendor-neutral export: sitemodel/0.3 JSON. 0.2 added RF settings, area types, AP models,
+// orientation and radios, closets and cable runs; 0.3 adds buildings, how each floor lines up in
+// its building, the slab under each floor and no-AP / mount zones. Every earlier field is
+// unchanged, so 0.1 and 0.2 readers keep working. Field names follow the draft in
 // the research doc, plus confidence/source fields on every inferred value and
 // pre-computed AP pairs. See docs/sitemodel-0.1.md for the full description.
 
@@ -20,6 +22,42 @@ struct SiteModelDocument: Codable {
     var areaTypes: [AreaType]? = nil
     /// Catalogue models used by APs in this export, by catalogue id.
     var apModels: [String: APModelDTO]? = nil
+    // 0.3
+    var buildings: [BuildingDTO]? = nil
+
+    struct BuildingDTO: Codable {
+        var id: String
+        var name: String
+        var outdoor: Bool
+        /// Floor ids in this building, lowest level first.
+        var floors: [String]
+    }
+
+    /// How a floor's plan sits in its building's shared frame, so floors can be stacked:
+    /// building point = rotate the plan point clockwise by `rotation_deg` about the plan origin,
+    /// then add `offset_m`. Identity (0, [0, 0]) when the floor hasn't been aligned.
+    struct AlignmentDTO: Codable {
+        var rotationDeg: Double
+        var offsetM: Vec2
+        var aligned: Bool
+    }
+
+    /// The slab under a floor (between it and the floor below).
+    struct SlabDTO: Codable {
+        var material: String
+        /// "floor" when set on the floor, "site_default" otherwise.
+        var source: String
+        var thicknessM: Double
+        var attenuationDb: BandValues
+    }
+
+    struct ZoneDTO: Codable {
+        var id: String
+        var name: String
+        /// "no_ap" or "mount_only".
+        var kind: String
+        var polygon: [Vec2]
+    }
 
     struct Generator: Codable {
         var app: String
@@ -228,6 +266,11 @@ struct SiteModelDocument: Codable {
         var version: Int? = nil
         /// IT and IoT devices found by the scan or added by hand (rejected ones are left out).
         var devices: [DeviceDTO]? = nil
+        // 0.3
+        var building: String? = nil
+        var alignment: AlignmentDTO? = nil
+        var slab: SlabDTO? = nil
+        var zones: [ZoneDTO]? = nil
     }
 
     struct DeviceDTO: Codable {
@@ -324,8 +367,8 @@ struct FloorExportFiles {
 }
 
 enum SiteModelExporter {
-    static let appVersion = "0.2.0"
-    static let schema = "sitemodel/0.2"
+    static let appVersion = "0.3.0"
+    static let schema = "sitemodel/0.3"
 
     /// - Parameter mappings: image mapping per floor id, when images were rendered.
     /// - Parameter catalog: AP models, to describe the ones the APs use.
@@ -342,7 +385,7 @@ enum SiteModelExporter {
                 SiteModelDocument.ImageDTO(file: files.png, svg: files.svg, dxf: files.dxf, pxPerM: $0.pxPerM,
                                            originPx: $0.originPx, widthPx: $0.widthPx, heightPx: $0.heightPx)
             }
-            return SiteModelDocument.FloorDTO(
+            var dto = SiteModelDocument.FloorDTO(
                 id: f.id, name: f.name, level: f.level, elevationM: f.elevationM, ceilingHeightM: f.ceilingHeightM,
                 image: image,
                 walls: f.walls.map { w in
@@ -408,6 +451,13 @@ enum SiteModelExporter {
                 cableRuns: (f.cableRuns ?? []).isEmpty ? nil : (f.cableRuns ?? []).compactMap { cableDTO($0, floor: f, project: project) },
                 version: versions[f.id].flatMap { $0 > 0 ? $0 : nil },
                 devices: f.activeDevices.isEmpty ? nil : f.activeDevices.map(deviceDTO))
+            dto.building = f.buildingId
+            dto.alignment = .init(rotationDeg: (f.alignRotationDeg ?? 0).rounded(toPlaces: 3),
+                                  offsetM: f.alignOffset ?? Vec2(0, 0), aligned: f.isAligned)
+            dto.slab = slabDTO(f, project: project)
+            let zones = f.zones ?? []
+            dto.zones = zones.isEmpty ? nil : zones.map { .init(id: $0.id, name: $0.name, kind: $0.kind.rawValue, polygon: $0.polygon) }
+            return dto
         }
 
         let pairs = APAnalysis.pairs(project: project).map { p in
@@ -450,7 +500,21 @@ enum SiteModelExporter {
         var models: [String: SiteModelDocument.APModelDTO] = [:]
         for m in catalog where used.contains(m.id) { models[m.id] = modelDTO(m) }
         doc.apModels = models.isEmpty ? nil : models
+        let buildings = project.buildings ?? []
+        doc.buildings = buildings.isEmpty ? nil : buildings.map { b in
+            .init(id: b.id, name: b.name, outdoor: b.isOutdoor ?? false,
+                  floors: project.floors.filter { $0.buildingId == b.id }.sorted { $0.level < $1.level }.map { $0.id })
+        }
         return doc
+    }
+
+    /// The slab under a floor: the floor's own material, else the site's default.
+    static func slabDTO(_ f: Floor, project: SiteProject) -> SiteModelDocument.SlabDTO {
+        let fallback = project.rfSettings.propagation?.slabMaterialId ?? PropagationSettings().slabMaterialId
+        let id = f.slabMaterialId ?? fallback
+        let m = project.materials.material(id)
+        return .init(material: id, source: f.slabMaterialId == nil ? "site_default" : "floor",
+                     thicknessM: m.typicalThicknessM.rounded(toPlaces: 3), attenuationDb: m.attenuation(thicknessM: nil))
     }
 
     static func modelDTO(_ m: APModelSpec) -> SiteModelDocument.APModelDTO {

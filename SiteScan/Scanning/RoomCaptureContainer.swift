@@ -478,13 +478,18 @@ struct ScanFloorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Lining up with the paused scan…").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                    Text(session.relocalizeTarget == .floorMap ? "Lining up with this floor's earlier scan…" : "Lining up with the paused scan…")
+                        .font(Theme.bodyBold).foregroundStyle(Theme.text)
                 }
-                Text(session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly.")
+                Text(session.relocalizeTarget == .floorMap
+                     ? "Point the camera at walls from the earlier scan and move slowly. Once lined up, materials, thickness and device decisions carry over exactly."
+                     : (session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly."))
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
                 Button("Start without lining up") { handle.skipRelocalization() }
                     .buttonStyle(GhostButtonStyle())
-                Text("Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
+                Text(session.relocalizeTarget == .floorMap
+                     ? "Without it, the app lines the new scan up by matching walls when it finishes."
+                     : "Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
                     .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
             }
         case .ready, .scanning:
@@ -550,7 +555,7 @@ struct ScanFloorView: View {
                 }
             }
         case .merging:
-            HStack { ProgressView(); Text("Merging rooms, measuring walls, stitching the outline…").font(Theme.caption).foregroundStyle(Theme.text) }
+            HStack { ProgressView(); Text(session.finishStep ?? "Merging rooms, measuring walls, stitching the outline…").font(Theme.caption).foregroundStyle(Theme.text) }
         case .finished:
             VStack(alignment: .leading, spacing: 8) {
                 Label("Floor saved", systemImage: "checkmark.seal.fill").font(Theme.bodyBold).foregroundStyle(Theme.good)

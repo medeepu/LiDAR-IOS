@@ -12,6 +12,13 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.11.0", date: "2 Dec 2026", items: [
+            "Re-scans keep the floor's coordinates. Each floor saves ARKit's map of the space when a scan finishes, and a re-scan lines up with it first. If it can't, the new walls are matched onto the old plan when the scan finishes. Materials, measured thickness and device decisions carry over only when the two scans line up, and the scan summary says which happened.",
+            "AR marking works after the app restarts: it lines up with the floor's saved map instead of needing a fresh scan.",
+            "Finishing a scan no longer freezes the screen on large floors: the plan is built in the background with a progress line, the LiDAR mesh is written to disk in pieces, and the floor is saved once.",
+            "If a scan file can't be saved (a full phone, say), the scan summary says what was lost.",
+            "sitemodel 0.3 export: buildings, how each floor sits in its building, the slab under each floor, and planning zones.",
+        ]),
         ReleaseNote(version: "0.10.0", date: "2 Dec 2026", items: [
             "Library › Material library is now the app's own library: always there, even with no sites. Add your own materials there; new sites start with a copy, and new materials are added to existing sites too.",
             "New device and appliance catalogue in Library: about 40 common network, security, IoT, AV and power models, plus microwaves, fridges, vending machines and DECT phones, with size, mounting, PoE and what each does to Wi-Fi. Add your own, import and export.",

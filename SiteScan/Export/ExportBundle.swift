@@ -5,7 +5,7 @@ import SceneKit
 
 /// Writes the export set the surveyor picked, validates every file, and zips it.
 ///
-///   sitemodel.json                    vendor-neutral model (sitemodel/0.2)
+///   sitemodel.json                    vendor-neutral model (sitemodel/0.3)
 ///   opmanager/ap_positions.csv        AP positions in pixels on the floor PNGs
 ///   floor_L<n>_<name>.png/.svg/.dxf   per-floor plans (scale in sitemodel.json)
 ///   report/<site>_survey_report.pdf   survey report

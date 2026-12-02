@@ -58,6 +58,7 @@ enum StorageUsage {
                 let k: Kind
                 if rel.hasPrefix("assets/") { k = kind(forAsset: String(rel.dropFirst("assets/".count))) }
                 else if rel.hasPrefix("versions/") { k = .versions }
+                else if rel.hasPrefix("maps/") { k = .rawScans }   // floors' saved maps of the space
                 else { k = .siteData }
                 by[k, default: 0] += size
             }
