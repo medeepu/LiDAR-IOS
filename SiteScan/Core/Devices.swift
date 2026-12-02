@@ -545,6 +545,11 @@ struct DeviceFusion {
         return (tracks.count - 1, true)
     }
 
+    /// Moves every track (a scan lined up with the floor's plan after it finished, see WallFit).
+    mutating func move(by t: PlanTransform) {
+        for i in tracks.indices { tracks[i].world = t.apply(tracks[i].world) }
+    }
+
     /// Different categories at the same spot stay separate, unless one is still unidentified.
     private static func compatible(_ t: Track, _ c: DeviceCategory?) -> Bool {
         guard let c else { return true }
