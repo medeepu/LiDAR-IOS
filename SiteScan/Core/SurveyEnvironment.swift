@@ -14,6 +14,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
     case hospital
     case campus
     case home
+    case parking
 
     var id: String { rawValue }
 
@@ -25,6 +26,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .hospital: return "Hospital"
         case .campus: return "Campus"
         case .home: return "Home"
+        case .parking: return "Parking lot"
         }
     }
 
@@ -36,6 +38,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .hospital: return "Specialized walls, medical equipment and critical coverage zones."
         case .campus: return "Multiple buildings, repeated layouts and distributed surveyors."
         case .home: return "Houses and apartments: bedrooms, living areas, brick or timber walls and a router or mesh points."
+        case .parking: return "Covered or multi-storey parking: concrete columns and slabs, open sides, ramps and APs on columns or under the slab."
         }
     }
 
@@ -48,6 +51,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .hospital: return "cross.case"
         case .campus: return "graduationcap"
         case .home: return "house"
+        case .parking: return "car"
         }
     }
 
@@ -55,7 +59,7 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
     var focus: Set<ScanFocus> {
         switch self {
         case .office, .campus, .hospital, .home: return Set(ScanFocus.allCases)
-        case .warehouse: return [.geometry, .obstacles, .materials, .evidence]
+        case .warehouse, .parking: return [.geometry, .obstacles, .materials, .evidence]
         case .dataCenter: return [.geometry, .obstacles, .materials, .thickness, .evidence]
         }
     }
@@ -81,6 +85,11 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .home:
             return ["Scan every room, bedrooms and bathrooms too: the walls between them decide the coverage.",
                     "Pause on the router and any mesh points so they are found."]
+        case .parking:
+            return ["Walk each drive aisle and pass close to every column; columns are what block the signal here.",
+                    "Tilt up to the slab and beams in each bay so the ceiling height is measured, and pause on APs on columns or under the slab.",
+                    "Scan along open sides and barriers: with no wall there, the plan shows an open edge.",
+                    "Parked cars move and come and go: they aren't kept as obstacles."]
         }
     }
 
@@ -107,6 +116,10 @@ enum SurveyEnvironment: String, Codable, CaseIterable, Identifiable, Hashable {
         case .home:
             r.minRoomCoverage = 0.6
             r.defaultAreaType = "home"
+        case .parking:
+            r.requireRoomCeilings = true
+            r.minRoomCoverage = 0.5
+            r.defaultAreaType = "parking"
         }
         return r
     }

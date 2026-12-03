@@ -32,10 +32,17 @@ struct ConstructionProfile: Codable, Hashable {
 
     /// A starting guess from the kind of space and the country. GUESS: common construction, not data.
     /// Homes in the US and Canada are mostly timber frame with drywall; elsewhere mostly masonry.
+    /// Offices in the US and Canada: concrete shell, drywall inside; elsewhere brick shell, block inside.
     static func suggested(environment: SurveyEnvironment?, region: String?) -> ConstructionProfile {
         let timberFrame = ["US", "CA"].contains((region ?? "").uppercased())
         switch environment ?? .office {
-        case .office: return ConstructionProfile(exteriorMaterialId: "concrete", interiorMaterialId: "drywall")
+        case .office:
+            // Outside North America, office shells are mostly brick or block masonry, often plastered.
+            return timberFrame ? ConstructionProfile(exteriorMaterialId: "concrete", interiorMaterialId: "drywall")
+                               : ConstructionProfile(exteriorMaterialId: "brick_double", interiorMaterialId: "block")
+        case .parking:
+            // Concrete frame: barriers and core walls in concrete, columns reinforced.
+            return ConstructionProfile(exteriorMaterialId: "concrete", interiorMaterialId: "concrete_reinforced")
         case .warehouse: return ConstructionProfile(exteriorMaterialId: "metal_cladding", interiorMaterialId: "block")
         case .dataCenter: return ConstructionProfile(exteriorMaterialId: "concrete", interiorMaterialId: "block")
         case .hospital: return ConstructionProfile(exteriorMaterialId: "concrete", interiorMaterialId: "drywall_heavy")

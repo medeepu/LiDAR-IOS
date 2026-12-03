@@ -459,6 +459,7 @@ struct AreaType: Codable, Hashable, Identifiable {
         AreaType(id: "bathroom", name: "Washroom", profileId: "none", m2PerPerson: nil, devicesPerPerson: nil, symbol: "drop", builtIn: true),
         AreaType(id: "plant", name: "Plant room, shaft or riser", profileId: "none", m2PerPerson: nil, devicesPerPerson: nil, symbol: "gearshape.2", builtIn: true),
         AreaType(id: "home", name: "Home living space", profileId: "office_data", m2PerPerson: 15, devicesPerPerson: 4, symbol: "sofa", builtIn: true),
+        AreaType(id: "parking", name: "Parking", profileId: "basic", m2PerPerson: 50, devicesPerPerson: 1, symbol: "car", builtIn: true),
         AreaType(id: "outdoor", name: "Outdoor area", profileId: "basic", m2PerPerson: 10, devicesPerPerson: 1, symbol: "tree", outdoor: true, builtIn: true),
     ]
 
@@ -467,11 +468,13 @@ struct AreaType: Codable, Hashable, Identifiable {
         guard let c = category?.lowercased() else { return nil }
         switch c {
         case "office", "open_plan", "meeting", "corridor", "lobby", "kitchen", "bathroom", "storage",
-             "server_room", "warehouse", "classroom", "ward", "retail", "auditorium", "outdoor":
+             "server_room", "warehouse", "classroom", "ward", "retail", "auditorium", "outdoor", "parking":
             return c
         case "dining": return "kitchen"
         case "living", "bedroom": return "office"
-        case "laundry", "garage": return "storage"
+        case "laundry": return "storage"
+        case "garage", "parking_lot": return "parking"
+        case "open_office": return "open_plan"
         default: return nil
         }
     }

@@ -55,7 +55,7 @@ enum FurnitureShapes {
 
     /// Works out the shape of one object. Nil for categories without a furniture drawing, or when
     /// the object has no 4-corner box.
-    static func infer(_ o: Obstacle, walls: [Wall], rooms: [Room] = []) -> FurnitureShape? {
+    static func infer(_ o: Obstacle, walls: [Wall], rooms: [Room] = [], others: [Obstacle] = []) -> FurnitureShape? {
         guard let kind = kind(of: o.category), o.polygon.count == 4 else { return nil }
         let p = o.polygon
         let ex = p[1] - p[0], ez = p[3] - p[0]
@@ -111,8 +111,29 @@ enum FurnitureShapes {
             }
         }
 
+        // A chair faces the desk or table it is at: its back away from it.
+        var facedTable = false
+        if kind == .chair {
+            var best: (d: Double, p: Vec2)?
+            for t in others where t.id != o.id && ["table", "desk"].contains(t.category.lowercased()) && t.outline.count >= 3 {
+                let q = closestPoint(on: t.outline, to: c)
+                let d = pointInPolygon(c, t.outline) ? 0 : q.distance(to: c)
+                if d < 1.0 && (best == nil || d < best!.d) { best = (d, q) }
+            }
+            if let b = best, b.p.distance(to: c) > 0.05 {
+                let dir = (b.p - c).normalized
+                let nu = dir.perpendicular
+                let pu = p.map { ($0 - c).dot(nu) }, pv = p.map { ($0 - c).dot(dir) }
+                s.u = nu
+                s.width = (pu.max() ?? 0) - (pu.min() ?? 0)
+                s.depth = (pv.max() ?? 0) - (pv.min() ?? 0)
+                s.backSign = 1     // v = nu.perpendicular = -dir: the back points away from the table
+                facedTable = true
+            }
+        }
+
         // Back (sofa, chair) or head (bed): against the nearest wall, else facing into the room.
-        if !backFromTrace && kind != .table {
+        if !backFromTrace && !facedTable && kind != .table {
             let plus = s.world(0, depth / 2), minus = s.world(0, -depth / 2)
             let dPlus = nearestParallelWall(plus, along: u, walls: walls)
             let dMinus = nearestParallelWall(minus, along: u, walls: walls)
@@ -131,6 +152,17 @@ enum FurnitureShapes {
             s.lEnd = right >= left ? 1 : -1
         }
         return s
+    }
+
+    static func closestPoint(on poly: [Vec2], to p: Vec2) -> Vec2 {
+        var best = poly[0], bd = Double.infinity
+        for k in poly.indices {
+            let seg = Segment(a: poly[k], b: poly[(k + 1) % poly.count])
+            let q = seg.a + (seg.b - seg.a) * seg.closestParameter(to: p)
+            let d = q.distance(to: p)
+            if d < bd { bd = d; best = q }
+        }
+        return best
     }
 
     /// Distance from p to the nearest wall running roughly along `dir` (within 25 degrees).
@@ -219,10 +251,13 @@ enum FurnitureShapes {
         case .chair:
             let back = min(0.1, s.depth * 0.2)
             if s.outline == .round {
+                // Office or swivel chair: round seat with the backrest as a bar at the back.
                 out.append((0..<20).map { k in
                     let a = Double(k) / 20 * 2 * Double.pi
                     return s.world(w * 0.55 * cos(a), d * 0.55 * sin(a))
                 } + [s.world(w * 0.55, 0)])
+                line([(-w * 0.7, d - back), (w * 0.7, d - back)])
+                line([(-w * 0.7, d - back * 0.3), (w * 0.7, d - back * 0.3)])
             } else {
                 line([(-w, d - back), (w, d - back)])
             }
@@ -308,7 +343,8 @@ enum FurnitureShapes {
         case .chair:
             let seatH = min(0.47, h * 0.55), back = min(0.08, s.depth * 0.2)
             if s.outline == .round {
-                return [(outline(s), seatH - 0.06, seatH), (rect(-0.04, -0.04, 0.04, 0.04), 0, seatH - 0.06)]
+                return [(outline(s), seatH - 0.06, seatH), (rect(-0.04, -0.04, 0.04, 0.04), 0, seatH - 0.06),
+                        (rect(-w * 0.7, d - back, w * 0.7, d), seatH, h)]
             }
             return [(rect(-w, -d, w, d - back), seatH - 0.06, seatH), (rect(-w, d - back, w, d), seatH - 0.06, h),
                     (rect(-0.03, -0.03, 0.03, 0.03), 0, seatH - 0.06)]
@@ -320,7 +356,7 @@ enum FurnitureShapes {
     static func apply(to obstacles: inout [Obstacle], walls: [Wall], rooms: [Room]) -> Int {
         var n = 0
         for i in obstacles.indices {
-            obstacles[i].furniture = infer(obstacles[i], walls: walls, rooms: rooms)
+            obstacles[i].furniture = infer(obstacles[i], walls: walls, rooms: rooms, others: obstacles)
             if obstacles[i].furniture != nil { n += 1 }
         }
         return n
@@ -331,7 +367,7 @@ extension Floor {
     /// A sofa, bed, table or chair's drawing shape: the one saved at scan finish, else worked out now
     /// (floors scanned before 0.15).
     func furnitureShape(_ o: Obstacle) -> FurnitureShape? {
-        o.furniture ?? FurnitureShapes.infer(o, walls: walls, rooms: rooms)
+        o.furniture ?? FurnitureShapes.infer(o, walls: walls, rooms: rooms, others: obstacles)
     }
 
     /// The shape drawn on the plan and built in 3D: the furniture outline for sofas, beds, tables

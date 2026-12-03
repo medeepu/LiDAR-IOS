@@ -450,6 +450,8 @@ final class FloorScanSession: ObservableObject {
         } ?? ""
         let kept = result.kept
         let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
+        let meshObjects = result.objectsFromMesh > 0
+            ? " Added \(result.objectsFromMesh) desk(s) and chair(s) RoomPlan missed, from the LiDAR mesh." : ""
         let mats = result.materials
         let materialText = mats.suggested > 0
             ? " Suggested a material for \(mats.suggested) wall(s)" + (mats.withPhoto > 0 ? " (\(mats.withPhoto) from their photo)" : "")
@@ -483,7 +485,7 @@ final class FloorScanSession: ObservableObject {
         } else {
             resumedText = ""
         }
-        lastSummary = counts + result.outlineText + thickness + meshText + keptText + materialText + result.alignment.summary
+        lastSummary = counts + result.outlineText + thickness + meshText + meshObjects + keptText + materialText + result.alignment.summary
             + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + deviceText + failText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         // The photos are on disk now; drop the in-memory copies (tens of MB on a long scan).
