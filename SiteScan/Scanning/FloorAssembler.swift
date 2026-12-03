@@ -67,6 +67,18 @@ enum FloorAssembler {
         var priorMeshFiles: [String]
         var pausedAt: Date?
         var relocalizedToPause: Bool
+
+        /// Adding rooms to a floor that has some (RoomAppend): how to line the session up.
+        var append: AppendHints? = nil
+    }
+
+    struct AppendHints {
+        /// Where the surveyor started (a doorway leading to unscanned space), in plan coordinates.
+        var near: Vec2?
+        /// The session lined up with an area map saved by an earlier session: that session's move.
+        var areaTransform: PlanTransform?
+        /// Camera position when the session's first room began, in the session's coordinates.
+        var startInSession: Vec2?
     }
 
     struct Output {
@@ -86,6 +98,10 @@ enum FloorAssembler {
         var materials: WallMaterialPriors.Result
         var objectsFromMesh: Int
         var counts: (walls: Int, openings: Int, objects: Int)
+        /// For Add rooms: how the session was lined up (nil otherwise).
+        var append: AppendAlignment? = nil
+        /// Doorframe labels seen, in the floor's coordinates once lined up.
+        var anchors = AnchorSightings()
     }
 
     static func run(_ input: Input) -> Output {
@@ -99,10 +115,26 @@ enum FloorAssembler {
 
         // 2. How this scan relates to the old plan. A wall fit moves everything onto the old plan,
         //    including the height of the floor plane (each AR session has its own origin).
-        var alignment = ScanAlignment.decide(newWalls: out.walls, old: old, inFloorFrame: input.inFloorFrame)
-        if case .wallFit(var t, let score) = alignment {
-            t.dy = (old.floorWorldY ?? out.floorWorldY) - out.floorWorldY
-            alignment = .wallFit(t, score: score)
+        var alignment: ScanAlignment
+        var appendAlignment: AppendAlignment?
+        if let hints = input.append, old.hasGeometry {
+            // Adding rooms: only part of the new scan overlaps the plan (AppendAlignment).
+            let a = AppendAlignment.decide(newWalls: out.walls, newFloorY: out.floorWorldY, old: old, near: hints.near,
+                                           inFloorFrame: input.inFloorFrame, areaTransform: hints.areaTransform,
+                                           seen: input.fusion.anchors, startInSession: hints.startInSession,
+                                           newRooms: out.rooms.map { $0.polygon }, newOpenings: out.openings)
+            appendAlignment = a
+            switch a {
+            case .savedMap(nil): alignment = .sameFrame
+            case .needsPlacement(let reason, _): alignment = .notAligned(reason: reason)
+            default: alignment = .wallFit(a.transform ?? .identity, score: 1)
+            }
+        } else {
+            alignment = ScanAlignment.decide(newWalls: out.walls, old: old, inFloorFrame: input.inFloorFrame)
+            if case .wallFit(var t, let score) = alignment {
+                t.dy = (old.floorWorldY ?? out.floorWorldY) - out.floorWorldY
+                alignment = .wallFit(t, score: score)
+            }
         }
         let move = alignment.transform
 
@@ -299,9 +331,24 @@ enum FloorAssembler {
         let area = String(format: "%.0f", o.areaM2)
         let outlineText = o.isClosed ? "\(area) m² inside a closed outline. " : "\(area) m² inside the outline, \(o.openEnds.count) gap(s). "
 
+        // Doorframe labels: kept with the floor when they are in its coordinates. An Add rooms
+        // session records them itself (after any placement by hand).
+        if input.append == nil {
+            let session = old.scanSessions?.last?.index ?? 1
+            switch alignment {
+            case .firstScan, .notAligned:
+                f.anchors = fusion.anchors.isEmpty ? nil : FloorAnchor.record(fusion.anchors, into: [], floorY: f.floorWorldY ?? 0, session: session)
+            case .sameFrame, .wallFit:
+                if !fusion.anchors.isEmpty {
+                    f.anchors = FloorAnchor.record(fusion.anchors, into: old.anchors ?? [], floorY: f.floorWorldY ?? 0, session: session)
+                }
+            }
+        }
+
         return Output(floor: f, alignment: alignment, files: files, failures: failures, kept: kept, pairsFound: out.pairsFound,
                       traced: traced, meshApplied: meshApplied, outlineText: outlineText, devicesSuggested: suggested,
-                      devicesShown: shown, materials: materials, objectsFromMesh: meshFound.count, counts: (content.walls.count, content.openings.count, content.obstacles.count))
+                      devicesShown: shown, materials: materials, objectsFromMesh: meshFound.count, counts: (content.walls.count, content.openings.count, content.obstacles.count),
+                      append: appendAlignment, anchors: fusion.anchors)
     }
 
     /// Devices for the saved floor from the live sightings, RoomPlan objects and the LiDAR mesh,

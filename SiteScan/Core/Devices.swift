@@ -567,6 +567,8 @@ struct DeviceFusion {
     }
 
     private(set) var tracks: [Track] = []
+    /// Doorframe QR labels seen (AnchorMarker), for lining up Add rooms sessions. Not devices.
+    private(set) var anchors = AnchorSightings()
     private var counter = 0
     /// Observations within this distance of a track are the same device.
     var mergeRadiusM = 0.6
@@ -578,6 +580,10 @@ struct DeviceFusion {
     /// Adds one sighting. Returns the track's index and whether it is new.
     @discardableResult
     mutating func add(_ o: DeviceObservation) -> (index: Int, isNew: Bool)? {
+        if let text = o.text, let marker = AnchorMarker.parse(text) {
+            anchors.add(marker, world: o.world)
+            return nil
+        }
         let radius = (o.source == .labelText || o.source == .barcode) ? textRadiusM : mergeRadiusM
         var near: (Int, Double)?
         for i in tracks.indices {
@@ -608,6 +614,7 @@ struct DeviceFusion {
     /// Moves every track (a scan lined up with the floor's plan after it finished, see WallFit).
     mutating func move(by t: PlanTransform) {
         for i in tracks.indices { tracks[i].world = t.apply(tracks[i].world) }
+        anchors.move(by: t)
     }
 
     /// Different categories at the same spot stay separate, unless one is still unidentified.
