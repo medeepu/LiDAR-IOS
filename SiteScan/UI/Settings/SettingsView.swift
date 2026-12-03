@@ -14,10 +14,11 @@ struct SettingsView: View {
         Group {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 SettingsHeader(title: "Settings", subtitle: subtitle)
+                SettingsSearchField(text: $query)
                 NavigationLink { SettingsPageView(page: .profile) } label: { profileCard }
                     .buttonStyle(TactileStyle(scale: 0.99))
-                ForEach(SettingsGroup.allCases) { group in
-                    SettingsSection(group.title) {
+                ForEach(Array(SettingsGroup.allCases.enumerated()), id: \.element) { gi, group in
+                    SettingsSection(group.title, index: gi + 1) {
                         ForEach(group.pages) { page in
                             NavigationLink { SettingsPageView(page: page) } label: { SettingsRow(page: page, value: summary(page)) }
                                 .buttonStyle(TactileStyle(scale: 0.99))
@@ -26,6 +27,8 @@ struct SettingsView: View {
                 }
                 DestructiveOutlineButton(title: "Reset settings to defaults", symbol: "arrow.counterclockwise") { confirmReset = true }
             } else {
+                SettingsHeader(title: "Settings", subtitle: subtitle)
+                SettingsSearchField(text: $query)
                 let hits = SettingsSearch.matches(query)
                 if hits.isEmpty {
                     Text("No setting matches “\(query)”.").font(Theme.body).foregroundStyle(Theme.textDim)
@@ -52,11 +55,11 @@ struct SettingsView: View {
                 }
             }
         }
-        .settingsPage()
+        .settingsPage(animated: true)
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .principal) { Text("") } }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
+        // The page draws its own title and search, so the empty bar is hidden (it used to leave a
+        // blank strip at the top with the search drawer floating over the content).
+        .toolbar(.hidden, for: .navigationBar)
         .confirmSheet(isPresented: $confirmReset) {
             ConfirmSpec(title: "Reset all settings?", message: "Every setting goes back to its default, except your name and company. Sites are not changed.",
                         confirmLabel: "Reset settings", symbol: "arrow.counterclockwise", tone: .caution) {
@@ -97,6 +100,12 @@ struct SettingsView: View {
 
     /// The current value shown on a page's row, where one value says enough.
     private func summary(_ page: SettingsPage) -> String? {
+        // Only short values go in the pill; long ones ("After each saved version") are on the page.
+        guard let v = fullSummary(page), v.count <= 14 else { return nil }
+        return v
+    }
+
+    private func fullSummary(_ page: SettingsPage) -> String? {
         let s = app.settings
         switch page {
         case .general: return s.units.label
@@ -274,11 +283,14 @@ private struct SettingsRow: View {
         HStack(spacing: 12) {
             SettingsIcon(page: page)
             VStack(alignment: .leading, spacing: 2) {
-                Text(page.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                Text(page.blurb).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(1)
+                Text(page.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Text(page.blurb).font(.system(size: 13)).foregroundStyle(Theme.textDim).lineLimit(2)
             }
+            .frame(minWidth: 130, alignment: .leading)
+            .layoutPriority(1)
             Spacer(minLength: 8)
-            if let value { ValuePill(text: value) }
+            if let value { ValuePill(text: value, maxWidth: 120) }
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

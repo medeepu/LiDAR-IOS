@@ -14,8 +14,7 @@ struct ScanLauncherView: View {
                     Eyebrow(ScanSupport.isSupported ? "LiDAR ready" : (ScanSupport.isSimulator ? "Demo mode" : "No LiDAR on this device"),
                             color: ScanSupport.isSupported ? Theme.good : Theme.warn)
                     Text("Scan a floor").font(Theme.serif(32)).foregroundStyle(Theme.text)
-                    Text(ScanSupport.isSupported ? "Pick the floor you're standing on. The New Scan sheet opens with your default mode and focus."
-                                                 : "Scans here are simulated, so you can try the whole flow.")
+                    Text(ScanSupport.isSupported ? "Pick the floor you're on." : "Scans here are simulated.")
                         .font(Theme.body).foregroundStyle(Theme.textDim)
                 }
                 .padding(.top, 24)
@@ -64,7 +63,7 @@ struct ScanLauncherView: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
         }
-        .themedBackground()
+        .themedBackground(animated: true)
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -88,10 +87,9 @@ struct ScanLauncherView: View {
                     Chip(text: "L\(f.level)", color: Theme.accent)
                     if let v = FloorVersioning.latest(f) { Chip(text: v.title) }
                 }
-                Text(f.hasGeometry ? "\(f.walls.count) walls · last scanned \((f.scannedAt ?? Date()).formatted(.relative(presentation: .named)))"
+                Text(f.hasGeometry ? "\(f.walls.count) walls · \((f.scannedAt ?? Date()).formatted(.relative(presentation: .named)))"
                                    : "Not scanned yet")
                     .font(Theme.caption).foregroundStyle(f.hasGeometry ? Theme.textDim : Theme.warn)
-                Text(SiteHierarchy.building(of: f, in: p)?.name ?? p.name).font(Theme.caption).foregroundStyle(Theme.textFaint)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
@@ -178,7 +176,7 @@ struct LibraryView: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
         }
-        .themedBackground()
+        .themedBackground(animated: true)
         .toolbar(.hidden, for: .navigationBar)
     }
 

@@ -23,7 +23,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                header
+                header.reveal(0)
 
                 NavigationLink(value: AppRoute.search) {
                     HStack(spacing: 10) {
@@ -36,7 +36,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(TactileStyle(scale: 0.98))
 
-                quickActions
+                quickActions.reveal(2)
 
                 if store.projects.isEmpty {
                     emptyState

@@ -53,7 +53,7 @@ static float ss_fbm(float2 p) {
     float2 uv = position / max(size, float2(1.0));
     float aspect = size.x / max(size.y, 1.0);
     float2 p = float2(uv.x * aspect, uv.y) * 1.35;
-    float t = time * 0.045;
+    float t = time * 0.075;   // 0.18.1: a little livelier
 
     // Domain warp: the second noise field is pushed around by the first, which gives the
     // liquid, folding look.

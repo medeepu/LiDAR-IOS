@@ -45,9 +45,10 @@ struct ProjectListView: View {
                                 Label(sort.rawValue, systemImage: "arrow.up.arrow.down").font(Theme.caption).foregroundStyle(Theme.textDim)
                             }
                         }
-                        ForEach(sortedProjects) { p in
+                        ForEach(Array(sortedProjects.enumerated()), id: \.element.id) { i, p in
                             Button { Haptics.tap(); router.sitesPath.append(p.id) } label: { ProjectCard(project: p) }
                                 .buttonStyle(TactileStyle())
+                                .reveal(i)
                                 .swipeToReveal([
                                     SwipeAction(title: "Rename", symbol: "pencil", tint: Theme.accentDeep) {
                                         renameText = p.name; renaming = RenameTarget(id: p.id, kind: "site", current: p.name)
@@ -84,15 +85,19 @@ struct ProjectListView: View {
                 .padding(.horizontal, Theme.gutter)
                 .padding(.bottom, 120)
             }
-            .themedBackground()
+            .themedBackground(animated: true)
             .onAppear { SiteUnits.apply(nil) }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 12) {
+                // Two equal-height buttons: New site takes two thirds, Restore one third.
+                HStack(spacing: 10) {
                     Button { showNew = true } label: { Label("New site", systemImage: "plus") }
                         .buttonStyle(PrimaryButtonStyle())
-                    Button { router.showRestorePicker = true } label: { Label("Restore", systemImage: "tray.and.arrow.down") }
-                        .buttonStyle(GhostButtonStyle())
-                        .frame(maxWidth: 140)
+                        .layoutPriority(1)
+                    Button { router.showRestorePicker = true } label: {
+                        Label("Restore", systemImage: "tray.and.arrow.down").labelStyle(.titleAndIcon).lineLimit(1)
+                    }
+                    .buttonStyle(GhostButtonStyle())
+                    .frame(width: 128)
                 }
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, 8)

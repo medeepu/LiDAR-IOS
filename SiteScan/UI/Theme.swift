@@ -225,9 +225,10 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(Theme.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 18)
             .background { PrimaryFill(pressed: configuration.isPressed) }
+            .glossSheen(in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
             .modifier(LiquidPress(pressed: configuration.isPressed))
@@ -260,9 +261,9 @@ struct GhostButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, 16)
             .background { Capsule().fill(Color.clear).liquidGlass(in: Capsule(), interactive: true) }
             .contentShape(Capsule())
@@ -308,6 +309,7 @@ struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(value).font(Theme.number(26)).foregroundStyle(tint)
+                .contentTransition(.numericText())
             Text(label).font(Theme.caption).foregroundStyle(Theme.textDim)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -330,6 +332,7 @@ struct ActionTile: View {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(highlighted ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.accent.opacity(0.14)))
                         .glassRim(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay { if highlighted { GlossSheen(delay: 0.6).clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous)) } }
                         .frame(width: 38, height: 38)
                     Image(systemName: symbol).font(.system(size: 16, weight: .medium))
                         .foregroundStyle(highlighted ? Theme.onAccent : Theme.accent)
