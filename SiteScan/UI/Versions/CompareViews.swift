@@ -217,7 +217,7 @@ struct VersionCompareView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.glassFill))
     }
 
     private func legend(_ diff: PlanDiff) -> some View {

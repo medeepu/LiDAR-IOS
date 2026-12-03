@@ -46,7 +46,7 @@ struct SiteDefaultsView: View {
             } header: { Text("Display") } footer: {
                 Text("Screens for this site show lengths in these units. Exports always use metres.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             Section {
                 TextField("Vendor (app: \(a.apVendor.isEmpty ? "none" : a.apVendor))", text: text(\.apVendor))
@@ -74,12 +74,12 @@ struct SiteDefaultsView: View {
             } header: { Text("New access points") } footer: {
                 Text("APs added on this site start with these. Empty fields use the app's Settings.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             Section {
                 TextField("Cable type (app: \(a.cableType))", text: text(\.cableType))
             } header: { Text("Cabling") }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             if !d.isEmpty {
                 Section {
@@ -89,7 +89,7 @@ struct SiteDefaultsView: View {
                         SiteUnits.apply(store.project(projectId))
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
         }
         .themedForm()

@@ -279,7 +279,7 @@ struct SiteDetailsView: View {
                     TextField("Address", text: optionalBinding(\.address), axis: .vertical)
                     TextField("Site contact (name, phone)", text: optionalBinding(\.contact))
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     TextField("Surveyor", text: Binding(
                         get: { store.project(projectId)?.surveyor ?? "" },
@@ -292,11 +292,11 @@ struct SiteDetailsView: View {
                 } footer: {
                     Text("Shown on the report and recorded with every change in the audit log.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Notes") {
                     TextField("Notes", text: binding(\.notes), axis: .vertical).lineLimit(3...8)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle("Site details")
@@ -347,7 +347,7 @@ struct AddFloorView: View {
                 } footer: {
                     Text("Elevation is estimated as level × floor-to-floor height (\(DisplayUnits.length(Double(level) * floorHeightM, digits: 1))). One scan can't measure it, so check it against drawings if you have them.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle("Add floor")

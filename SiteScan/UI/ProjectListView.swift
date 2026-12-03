@@ -96,8 +96,7 @@ struct ProjectListView: View {
                 }
                     .padding(.horizontal, Theme.gutter)
                     .padding(.bottom, 8)
-                    .background(LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg], startPoint: .top, endPoint: .bottom)
-                        .ignoresSafeArea())
+                    // The glass buttons float over the list (no solid strip behind them).
             }
             .toolbar(.hidden, for: .navigationBar)
             // Every destination lives on the stack root. Registered inside pushed screens, they weren't
@@ -167,7 +166,7 @@ struct ProjectListView: View {
             }
             Spacer(minLength: 0)
         }
-        .softSurface(fill: Theme.surface)
+        .softSurface()
     }
 
     private var emptyState: some View {

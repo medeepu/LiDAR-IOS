@@ -544,7 +544,7 @@ struct RoomCoverageSheet: View {
                 } footer: {
                     Text(explanation)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if let d = room.devices {
                     Section {
                         LabeledContent("Devices (from its area type)", value: "\(Int(d))")
@@ -554,7 +554,7 @@ struct RoomCoverageSheet: View {
                         Text(room.capacityOK ? "Enough APs for the devices expected here."
                              : "More devices than its APs should carry. The planner adds APs inside rooms like this when Capacity is on.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 if !room.weakest.isEmpty {
                     Section("Weakest spots") {
@@ -563,7 +563,7 @@ struct RoomCoverageSheet: View {
                                            value: String(format: "%.0f dBm, %.1f dB short (%@ GHz)", w.signalDbm, -w.marginDb, w.band))
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()
@@ -603,14 +603,14 @@ struct PlanCompareSheet: View {
                     } header: {
                         HStack { Text(a.name).lineLimit(1); Spacer(); Text("vs"); Spacer(); Text(b.name).lineLimit(1) }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section("Rooms") {
                         ForEach(a.result.rooms) { r in
                             let other = b.result.rooms.first { $0.roomId == r.roomId }
                             row(r.roomName, "\(Int((r.share * 100).rounded()))%", other.map { "\(Int(($0.share * 100).rounded()))%" } ?? "-")
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()
@@ -656,7 +656,7 @@ struct ChannelPlanView: View {
                     .disabled(applied)
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             ForEach(WiFiBand.allCases) { band in
                 let rows = list.filter { $0.band == band }
                 if !rows.isEmpty {
@@ -676,7 +676,7 @@ struct ChannelPlanView: View {
                             }
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
         }
@@ -810,7 +810,7 @@ struct FloorStackView: View {
                             .frame(height: CGFloat(min(420, 90 + floors.count * 70)))
                             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
                     } header: { Text(title + " · elevation") }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section(title) {
                         ForEach(floors) { f in
                             VStack(alignment: .leading, spacing: 6) {
@@ -847,13 +847,13 @@ struct FloorStackView: View {
                             }
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 Section {
                     Text("Floors stack by elevation. Signal reaches the floors directly above and below through the slab, so set each slab, and line floors up where separate scans don't share a frame (use the stair core, lift shaft or columns). Set ceiling heights over about 5 m by hand in Floor settings: LiDAR can't reach them.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle("Floors and slabs")

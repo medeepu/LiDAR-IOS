@@ -232,32 +232,32 @@ struct MaterialImportSheet: View {
                 } header: {
                     Text(fileName)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if !plan.changed.isEmpty {
                     Section {
                         Toggle("Replace existing materials with the imported values", isOn: $replaceChanged)
                     } footer: {
                         Text("Walls keep their material id, so their loss updates to the imported values.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 if !plan.problems.isEmpty {
                     Section("Check these") {
                         ForEach(plan.problems, id: \.self) { Text($0).font(Theme.caption).foregroundStyle(Theme.warn) }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 if !plan.added.isEmpty {
                     Section("New") {
                         ForEach(plan.added) { MaterialRow(material: $0) }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 if !plan.changed.isEmpty {
                     Section("Changed") {
                         ForEach(plan.changed) { MaterialRow(material: $0) }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -330,7 +330,7 @@ struct MaterialEditor: View {
                         ForEach(MaterialCategory.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
 
                 Section("Loss per pass (dB)") {
                     ForEach(WiFiBand.allCases) { band in
@@ -343,7 +343,7 @@ struct MaterialEditor: View {
                         }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
 
                 if let itu = material.ituReferenceDb {
                     Section {
@@ -355,12 +355,12 @@ struct MaterialEditor: View {
                     } footer: {
                         Text("Solid-slab physics for \(material.ituClass?.label.lowercased() ?? "this class"). Real walls with studs and voids usually lose less, which is why planning values sit lower.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
 
                 if let note = material.measuredNote {
                     Section("Published measurement") { Text(note).font(Theme.caption) }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                 }
 
                 Section {
@@ -384,7 +384,7 @@ struct MaterialEditor: View {
                 } footer: {
                     Text("With scaling on, a wall twice the reference thickness gets twice the loss (capped at 0.5× to 2×). Typical thickness is used when a wall's thickness wasn't measured.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
 
                 Section("Sources") {
                     if material.custom == true {
@@ -400,7 +400,7 @@ struct MaterialEditor: View {
                         }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 12) {
@@ -424,7 +424,7 @@ struct MaterialEditor: View {
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(Theme.bg.opacity(0.95))
+                .background(.ultraThinMaterial)
             }
             .confirmSheet(isPresented: $confirmDelete) {
                 ConfirmSpec(title: "Delete \(material.name)?",

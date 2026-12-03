@@ -1,12 +1,14 @@
 import SwiftUI
 import UIKit
 
-// SiteScan design system: a neutral, enterprise look. Slate greys, one restrained blue accent,
-// flat cards with hairline borders, the system typeface (SF Pro) in medium and semibold weights,
-// and light and dark versions of every colour. Original styling; no third-party brand assets.
+// SiteScan design system (0.18 "liquid" look): slate and one blue accent as before, now over a
+// slow liquid gradient (UI/Glass/AmbientLook.swift), with Liquid Glass controls (UI/Glass/Glass.swift)
+// and glass-look cards: a translucent fill and a lit rim. The system typeface (SF Pro) in medium
+// and semibold weights, and light and dark versions of every colour. Original styling; no
+// third-party brand assets or code.
 //
-// Efficiency: cards are flat (a fill and a 1 pt border). The old cards drew two large blurred
-// shadows each, which the GPU renders off-screen on every scroll frame.
+// Efficiency: cards have no live blur and no large shadows (one small shadow in light mode), so
+// scrolling costs the same as before. Real glass (blur and refraction) is only on controls.
 
 enum Theme {
     // Palette. Each token resolves against the view's colour scheme (Settings › General › Appearance).
@@ -32,6 +34,25 @@ enum Theme {
     static let ap = adaptive(dark: "#3FB68B", light: "#13805A")
     static let shadow = Color(uiColor: UIColor { UIColor(hex: "#0F172A", alpha: $0.userInterfaceStyle == .light ? 0.06 : 0) })
 
+    // Glass look (0.18).
+    /// Card and list-row fill: the surface colour, partly see-through so the gradient glows through.
+    static let glassFill = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#FFFFFF", alpha: 0.74) : UIColor(hex: "#151B26", alpha: 0.72) })
+    /// Recessed wells (inputs, readouts) on a glass card.
+    static let well = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#EEF2F8", alpha: 0.85) : UIColor(hex: "#0A0F1A", alpha: 0.55) })
+    /// The lit rim: bright top-left edge, faint bottom-right edge.
+    static let rimTop = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor.white.withAlphaComponent(0.95) : UIColor.white.withAlphaComponent(0.20) })
+    static let rimBottom = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#0F172A", alpha: 0.10) : UIColor.white.withAlphaComponent(0.05) })
+    static let glassShadow = Color(uiColor: UIColor { UIColor(hex: "#0B1220", alpha: $0.userInterfaceStyle == .light ? 0.10 : 0.35) })
+    /// A lighter blue for gradients on the accent (top of primary buttons, icon tiles).
+    static let accentLight = adaptive(dark: "#79AAFF", light: "#3D7BF0")
+    /// Accent glints used only in gradients: violet and ice.
+    static let violet = adaptive(dark: "#8B7CF8", light: "#6352E0")
+    static let ice = adaptive(dark: "#5AD1FF", light: "#0E8FC2")
+    /// The accent as a soft vertical gradient (primary buttons, highlighted tiles).
+    static var accentGradient: LinearGradient {
+        LinearGradient(colors: [accentLight, accent, accentDeep], startPoint: .top, endPoint: .bottom)
+    }
+
     // Type: SF Pro throughout, medium and semibold weights, tabular figures for numbers.
     static func display(_ size: CGFloat = 34) -> Font { .system(size: size, weight: .bold) }
     /// Page and hero titles (kept under its old name so every call site picks up the new face).
@@ -51,24 +72,31 @@ enum Theme {
         func dyn(_ dark: String, _ light: String, alpha: CGFloat = 1) -> UIColor {
             UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: light, alpha: alpha) : UIColor(hex: dark, alpha: alpha) }
         }
+        // Bars are see-through at the top of a page (the gradient runs under them) and frosted once
+        // content scrolls beneath. On iOS 26 the system draws them as Liquid Glass.
+        let titles: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#E6EAF0", "#111827"),
+                                                     .font: UIFont.systemFont(ofSize: 17, weight: .semibold)]
+        let large: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#E6EAF0", "#111827"),
+                                                    .font: UIFont.systemFont(ofSize: 30, weight: .bold)]
         let nav = UINavigationBarAppearance()
         nav.configureWithDefaultBackground()
-        nav.backgroundColor = dyn("#0E1116", "#F3F5F8", alpha: 0.94)
-        nav.shadowColor = dyn("#FFFFFF", "#0F172A", alpha: 0.08)
-        nav.titleTextAttributes = [.foregroundColor: dyn("#E6EAF0", "#111827"),
-                                   .font: UIFont.systemFont(ofSize: 17, weight: .semibold)]
-        nav.largeTitleTextAttributes = [.foregroundColor: dyn("#E6EAF0", "#111827"),
-                                        .font: UIFont.systemFont(ofSize: 30, weight: .bold)]
+        nav.titleTextAttributes = titles
+        nav.largeTitleTextAttributes = large
+        let edge = UINavigationBarAppearance()
+        edge.configureWithTransparentBackground()
+        edge.titleTextAttributes = titles
+        edge.largeTitleTextAttributes = large
         UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = edge
         UINavigationBar.appearance().compactAppearance = nav
         UINavigationBar.appearance().tintColor = dyn("#4D8DF7", "#1F5BD8")
-        let tab = UITabBarAppearance()
-        tab.configureWithDefaultBackground()
-        tab.backgroundColor = dyn("#0E1116", "#FFFFFF", alpha: 0.94)
-        tab.shadowColor = dyn("#FFFFFF", "#0F172A", alpha: 0.08)
-        UITabBar.appearance().standardAppearance = tab
-        UITabBar.appearance().scrollEdgeAppearance = tab
+        if #unavailable(iOS 26.0) {
+            let tab = UITabBarAppearance()
+            tab.configureWithDefaultBackground()
+            tab.shadowColor = dyn("#FFFFFF", "#0F172A", alpha: 0.08)
+            UITabBar.appearance().standardAppearance = tab
+            UITabBar.appearance().scrollEdgeAppearance = tab
+        }
         UISegmentedControl.appearance().selectedSegmentTintColor = dyn("#2A3340", "#FFFFFF")
         UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#E6EAF0", "#111827"),
                                                                  .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
@@ -111,20 +139,20 @@ enum Haptics {
 
 // MARK: Surfaces
 
-/// A card: flat fill, 1 pt hairline border, and in light mode a barely-there shadow (small
-/// radius, so it's cheap to draw).
+/// A glass-look card: a translucent fill the background glows through, a lit rim, and in light
+/// mode a barely-there shadow. No live blur, so long lists scroll as cheaply as flat cards.
 struct SoftSurface: ViewModifier {
     var radius: CGFloat = Theme.radius
-    var fill: Color = Theme.surface
+    var fill: Color = Theme.glassFill
     var padding: CGFloat? = 16
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
             .padding(padding ?? 0)
             .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(fill)
-                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+                shape.fill(fill)
+                    .glassRim(shape)
                     .shadow(color: Theme.shadow, radius: 2, x: 0, y: 1)
             }
     }
@@ -138,27 +166,28 @@ struct InsetSurface: ViewModifier {
             .padding(.horizontal, 14).padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Theme.bg)
+                    .fill(Theme.well)
                     .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
             )
     }
 }
 
 extension View {
-    func softSurface(radius: CGFloat = Theme.radius, fill: Color = Theme.surface, padding: CGFloat? = 16) -> some View {
+    func softSurface(radius: CGFloat = Theme.radius, fill: Color = Theme.glassFill, padding: CGFloat? = 16) -> some View {
         modifier(SoftSurface(radius: radius, fill: fill, padding: padding))
     }
     func insetSurface(radius: CGFloat = 10) -> some View { modifier(InsetSurface(radius: radius)) }
 
-    /// Full-screen page background.
-    func themedBackground() -> some View {
-        background(Theme.bg.ignoresSafeArea())
+    /// Full-screen page background: the liquid gradient, drawn once and held still. Pass
+    /// `animated` on the few screens allowed to move (Home, About); PowerPolicy still decides.
+    func themedBackground(animated: Bool = false) -> some View {
+        background(AuroraBackground(animated: animated).ignoresSafeArea())
     }
 
     /// Styling for Form/List-based screens and sheets.
-    func themedForm() -> some View {
+    func themedForm(animated: Bool = false) -> some View {
         self.scrollContentBackground(.hidden)
-            .background(Theme.bg.ignoresSafeArea())
+            .background(AuroraBackground(animated: animated).ignoresSafeArea())
             .tint(Theme.accent)
     }
 }
@@ -177,24 +206,45 @@ struct TactileStyle: ButtonStyle {
     }
 }
 
-/// The main action on a screen: solid accent, white label, 12 pt corners, 48 pt tall.
+/// The main action on a screen: a blue liquid-glass capsule with a white label, 50 pt tall.
+/// Before iOS 26: an accent gradient with a lit rim.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(Theme.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .padding(.horizontal, 16)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(configuration.isPressed ? Theme.accentDeep : Theme.accent))
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 18)
+            .background { PrimaryFill(pressed: configuration.isPressed) }
+            .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { _, pressed in if pressed { Haptics.press() } }
+            .modifier(LiquidPress(pressed: configuration.isPressed))
     }
 }
 
-/// Secondary actions: surface fill with a border, text in the body colour.
+private struct PrimaryFill: View {
+    let pressed: Bool
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Capsule().fill(Color.clear).liquidGlass(in: Capsule(), tint: Theme.accent, interactive: true)
+        } else {
+            legacy
+        }
+        #else
+        legacy
+        #endif
+    }
+    private var legacy: some View {
+        Capsule().fill(Theme.accentGradient)
+            .overlay(Capsule().fill(Color.black.opacity(pressed ? 0.12 : 0)))
+            .glassRim(Capsule())
+            .shadow(color: Theme.accent.opacity(0.28), radius: 6, x: 0, y: 3)
+    }
+}
+
+/// Secondary actions: a clear liquid-glass capsule, text in the body colour.
 struct GhostButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
@@ -202,13 +252,11 @@ struct GhostButtonStyle: ButtonStyle {
             .font(.system(size: 15, weight: .medium))
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .padding(.horizontal, 14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(configuration.isPressed ? Theme.surfaceHigh : Theme.surface)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1)))
+            .padding(.horizontal, 16)
+            .background { Capsule().fill(Color.clear).liquidGlass(in: Capsule(), interactive: true) }
+            .contentShape(Capsule())
             .opacity(isEnabled ? 1 : 0.45)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { _, pressed in if pressed { Haptics.press() } }
+            .modifier(LiquidPress(pressed: configuration.isPressed))
     }
 }
 
@@ -268,9 +316,10 @@ struct ActionTile: View {
         Button(action: { Haptics.tap(); action() }) {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(highlighted ? Theme.accent : Theme.accent.opacity(0.12))
-                        .frame(width: 36, height: 36)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(highlighted ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.accent.opacity(0.14)))
+                        .glassRim(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: 38, height: 38)
                     Image(systemName: symbol).font(.system(size: 16, weight: .medium))
                         .foregroundStyle(highlighted ? Theme.onAccent : Theme.accent)
                 }
@@ -301,8 +350,8 @@ struct Chip: View {
             .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(filled ? Theme.onAccent : color)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(filled ? color : color.opacity(0.12)))
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background(Capsule().fill(filled ? color : color.opacity(0.14)))
             // A chip never wraps mid-word ("Draf / t"); the text beside it truncates instead.
             .fixedSize()
     }
@@ -321,9 +370,15 @@ struct FilterChip: View {
                 Text(text).font(.system(size: 13, weight: .medium))
             }
             .foregroundStyle(selected ? Theme.onAccent : Theme.text)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Theme.accent : Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(selected ? .clear : Theme.hairline))
+            .padding(.horizontal, 13).padding(.vertical, 8)
+            .background {
+                // Flat fills (no live glass): filter rows can hold a dozen chips.
+                if selected {
+                    Capsule().fill(Theme.accentGradient).glassRim(Capsule())
+                } else {
+                    Capsule().fill(Theme.glassFill).glassRim(Capsule())
+                }
+            }
         }
         .buttonStyle(TactileStyle(scale: 0.94))
     }
@@ -337,8 +392,8 @@ struct Meter: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.surfaceHigh)
-                Capsule().fill(tint)
+                Capsule().fill(Theme.surfaceHigh.opacity(0.8))
+                Capsule().fill(LinearGradient(colors: [tint.opacity(0.75), tint], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(height, g.size.width * min(1, max(0, fraction))))
             }
         }

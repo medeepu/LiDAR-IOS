@@ -989,10 +989,8 @@ struct BlueprintCanvas: View {
         Image(systemName: symbol)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.text)
-            .frame(width: 38, height: 38)
-            .background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
-            .overlay(Circle().strokeBorder(Theme.hairline))
-            .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+            .frame(width: 40, height: 40)
+            .liquidGlass(in: Circle(), interactive: true)
     }
 
     private var scaleBar: some View {

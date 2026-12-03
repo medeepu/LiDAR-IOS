@@ -20,7 +20,8 @@ struct OnboardingView: View {
                 // Leaving the details page puts the keyboard away.
                 .onChange(of: page) { _, _ in hideKeyboard() }
             }
-            .themedBackground()
+            // The only full-screen moment besides Home that moves (briefly, within PowerPolicy).
+            .themedBackground(animated: true)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Skip") { finish() }
@@ -33,10 +34,9 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             Spacer()
-            Image(systemName: "viewfinder")
-                .font(.system(size: 30, weight: .medium)).foregroundStyle(Theme.onAccent)
-                .frame(width: 64, height: 64)
-                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Theme.accent))
+            LiquidMark(size: 56)
+                .padding(14)
+                .liquidGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             Text("Survey a site with your phone").font(Theme.display(32)).foregroundStyle(Theme.text)
             VStack(alignment: .leading, spacing: 12) {
                 point("cube.transparent", "Scan floors with LiDAR", "Walls, doors, windows and rooms, with material and thickness.")
@@ -58,7 +58,7 @@ struct OnboardingView: View {
             } header: { Text("You") } footer: {
                 Text("Your name goes on every saved version and audit log entry.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             Section {
                 Picker("Units", selection: app.binding(\.units)) {
                     ForEach(UnitSystem.allCases) { Text($0.label).tag($0) }
@@ -69,9 +69,11 @@ struct OnboardingView: View {
             } header: { Text("Defaults") } footer: {
                 Text("The country sets the Wi-Fi channels and power limits new sites plan for. Exports always use metres.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
-        .themedForm()
+        // No second gradient here: the pager's own background shows through.
+        .scrollContentBackground(.hidden)
+        .tint(Theme.accent)
         .scrollDismissesKeyboard(.interactively)
         // A proper button pinned under the form, like the other pages (it used to be a plain
         // row inside the form).
@@ -79,7 +81,6 @@ struct OnboardingView: View {
             Button("Continue") { hideKeyboard(); withAnimation { page = 2 } }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, Theme.gutter).padding(.top, 8).padding(.bottom, 44)
-                .background(Theme.bg)
         }
     }
 
@@ -109,7 +110,8 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent)
                 .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent.opacity(0.12)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.accent.opacity(0.14))
+                    .glassRim(RoundedRectangle(cornerRadius: 10, style: .continuous)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Theme.bodyBold).foregroundStyle(Theme.text)
                 Text(text).font(Theme.caption).foregroundStyle(Theme.textDim)

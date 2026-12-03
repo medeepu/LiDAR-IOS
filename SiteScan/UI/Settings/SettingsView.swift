@@ -14,7 +14,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { SettingsPageView(page: .profile) } label: { profileRow }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 ForEach(SettingsGroup.allCases) { group in
                     Section {
                         ForEach(group.pages) { page in
@@ -23,13 +23,13 @@ struct SettingsView: View {
                     } header: {
                         Text(group.title)
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             } else {
                 let hits = SettingsSearch.matches(query)
                 if hits.isEmpty {
                     Text("No setting matches “\(query)”.").font(Theme.body).foregroundStyle(Theme.textDim)
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                 } else {
                     Section {
                         ForEach(hits) { hit in
@@ -46,7 +46,7 @@ struct SettingsView: View {
                     } header: {
                         Text("\(hits.count) result\(hits.count == 1 ? "" : "s")")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
         }
@@ -163,7 +163,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .profile: return ["Your name", "Company", "Surveyor"]
         case .general: return ["Units", "Metres", "Feet", "Date format", "Appearance", "Dark mode", "Light mode", "Language"]
         case .scanning: return ["Default scan", "Default focus", "Save a version when a scan finishes", "Haptics", "Vibration"]
-        case .power: return ["Live effects", "Battery saver", "Keep screen awake", "Auto-Lock", "Heat", "Thermal", "Battery"]
+        case .power: return ["Live effects", "Battery saver", "Keep screen awake", "Auto-Lock", "Heat", "Thermal", "Battery",
+                                "Background motion", "Animation", "Liquid glass", "Gradient", "Look"]
         case .detection: return ["Detect devices", "Confidence", "Photo of each new device", "Review devices and data after each scan",
                                  "On the blueprint when confirmed", "Detection model", "Core ML", "What can be detected", "IoT", "Cameras"]
         case .scanData: return ["What a scan keeps", "Retention", "Open plans in", "2D layers", "3D layers", "Layers"]
@@ -206,11 +207,25 @@ enum SettingsSearch {
 struct SettingsIcon: View {
     let page: SettingsPage
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Image(systemName: page.symbol)
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Theme.accent)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Color.white)
             .frame(width: 30, height: 30)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.accent.opacity(0.12)))
+            .background(shape.fill(LinearGradient(colors: [tint.opacity(0.78), tint], startPoint: .top, endPoint: .bottom)))
+            .glassRim(shape)
+    }
+
+    /// A small family of tints from the brand palette, so the list is easy to scan by colour.
+    private var tint: Color {
+        switch page {
+        case .profile, .scanning, .rf, .about: return Theme.accent
+        case .power: return Theme.warn
+        case .detection, .cabling: return Theme.ice
+        case .scanData, .export: return Theme.violet
+        case .accessPoints: return Theme.good
+        case .general, .storage: return Color(hex: "#64748B")
+        }
     }
 }
 
@@ -247,7 +262,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("Your name goes into every change in the audit log and every saved version, and on PDF reports with the company.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .general:
             Section {
                 Picker("Units", selection: app.binding(\.units)) {
@@ -264,7 +279,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("Units and date format change what screens and PDF reports show; exported data files always use metres and ISO dates, as NMS and CAD tools expect. SiteScan is in English only for now; once it's translated, the language follows your iPhone's settings.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .scanning:
             Section {
                 Picker("Default scan", selection: app.binding(\.defaultScanMode)) {
@@ -278,7 +293,7 @@ struct SettingsPageView: View {
                 Toggle("Save a version when a scan finishes", isOn: app.binding(\.autoVersionOnScan))
                 Toggle("Haptics", isOn: app.binding(\.haptics))
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .power:
             Section {
                 Picker("Live effects", selection: app.binding(\.powerMode)) {
@@ -291,7 +306,18 @@ struct SettingsPageView: View {
             } footer: {
                 Text("Automatic shows the full mesh glow while the phone is cool, then lowers frame rates and refreshes as it warms, and switches the glow off when it's hot. Battery saver keeps effects low all the time. None of this changes what a scan measures: RoomPlan, the LiDAR mesh and saved results are the same on every setting. A screen kept awake uses some battery; the camera and LiDAR only run while a scan or AR screen is open.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
+            Section {
+                Picker("Background motion", selection: app.binding(\.ambientMotion)) {
+                    ForEach(AmbientMotion.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledContent("Moving now", value: ambientNow)
+            } header: {
+                Text("Look")
+            } footer: {
+                Text("The flowing background and the liquid-metal logo on Home and About. It runs at up to 30 frames a second and only while the phone is Cool, live effects are full, Low Power Mode and Reduce Motion are off, and no scan or AR screen is open. Otherwise it is drawn once and holds still. Other screens never move.")
+            }
+            .listRowBackground(Theme.glassFill)
             case .detection:
             Section {
                 Picker("Detect devices", selection: app.binding(\.detectionMode)) {
@@ -314,7 +340,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text(detectionFooter)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .scanData:
             Section {
                 NavigationLink { RetentionDefaultsView() } label: {
@@ -332,7 +358,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("The review after a scan starts with these choices, and they apply when the review is skipped. Each plan can switch between 2D, 3D and the LiDAR mesh, and change its layers; these are what it opens with.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .accessPoints:
             Section {
                 TextField("Preferred vendor", text: app.binding(\.apVendor))
@@ -357,7 +383,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("New APs start with these. Name tokens: {site} {building} {floor} {level} {n} {nn} {nnn}. An AP without a mount photo shows under Needs attention when the photo is asked for.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .export:
             Section {
                 NavigationLink {
@@ -383,7 +409,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("The Export screen starts with the default preset, or with these choices when there is none. Save your own presets from the Export screen; swipe one here to delete it.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .storage:
             Section {
                 Picker("Automatic backup", selection: app.binding(\.autoBackup)) {
@@ -401,7 +427,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("Backups go to On My iPhone › SiteScan › Backups in the Files app. From there you can copy them to iCloud Drive, a USB drive or another phone. Older versions always keep their plan; when a limit is set, Storage can free the photos and meshes only they use. Photo size and quality apply to new wall, AP and object photos; medium is sharp enough for labels and serials at about a quarter of the full size.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .rf:
             Section {
                 Picker("Country for new sites", selection: app.binding(\.defaultCountry)) {
@@ -415,7 +441,7 @@ struct SettingsPageView: View {
             } footer: {
                 Text("A new site takes this country's channels, widths and power limits. Change bands, channels, DFS and targets per site under the site's RF settings. \(Regulatory.caveat)")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .cabling:
             Section {
                 TextField("Cable type", text: app.binding(\.cableType))
@@ -435,8 +461,13 @@ struct SettingsPageView: View {
             } footer: {
                 Text("New cable runs start with these. The permanent link (route plus service loop) must stay within \(Int(app.settings.cableLinkLimitM)) m and the whole channel, with patch cords, within \(Int(app.settings.cableChannelLimitM)) m; SiteScan warns from \(Int(app.settings.cableWarnM)) m. The standard (TIA-568, ISO 11801) is 90 and 100 m; change them only for your own house rules or a different medium. Tray height is used when a floor has no ceiling height.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             case .about:
+            Section {
+                LiquidBrandHeader(subtitle: "Version \(AppInfo.version) · build \(AppInfo.build)")
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             Section {
                 LabeledContent("Version", value: AppInfo.version)
                 LabeledContent("Build", value: AppInfo.build)
@@ -447,7 +478,7 @@ struct SettingsPageView: View {
                 LabeledContent("Backup format", value: "\(BackupManifest.formatName) v\(BackupManifest.currentVersion)")
                 Button("Reset settings to defaults", role: .destructive) { confirmReset = true }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             }
         }
         .themedForm()
@@ -471,6 +502,16 @@ struct SettingsPageView: View {
 }
 
 extension SettingsPageView {
+    /// Whether the ambient look may move right now, and if not, why.
+    fileprivate var ambientNow: String {
+        if app.settings.ambientMotion == .off { return "Off" }
+        if UIAccessibility.isReduceMotionEnabled { return "No · Reduce Motion" }
+        if power.lowPowerMode { return "No · Low Power Mode" }
+        if power.thermal != .nominal { return "No · phone is \(power.thermal.label.lowercased())" }
+        if power.tier != .full { return "No · \(power.tier.label.lowercased())" }
+        return "Yes"
+    }
+
     fileprivate var detectionFooter: String {
         switch app.settings.detectionMode {
         case .off:
@@ -502,27 +543,27 @@ private struct ViewLayersSettingsView: View {
                 Text(is3D ? "The 3D model is built from the plan: walls in their material colours, doors, windows, objects, APs and devices. Cut walls at 1.2 m shows it like a dollhouse."
                           : "Plans open with these layers. Each plan's layer button can change them for the moment, or save them as the new default.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             Section {
                 ForEach(ObjectGroup.allCases) { g in
                     Toggle(g.title, isOn: Binding(get: { !app.settings.views.hiddenGroups.contains(g) },
                                                   set: { on in if on { app.settings.views.hiddenGroups.remove(g) } else { app.settings.views.hiddenGroups.insert(g) } }))
                 }
             } header: { Text("Object types") }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             Section {
                 ForEach(DeviceFamily.allCases) { f in
                     Toggle(f.title, isOn: Binding(get: { !app.settings.views.hiddenDeviceFamilies.contains(f) },
                                                   set: { on in if on { app.settings.views.hiddenDeviceFamilies.remove(f) } else { app.settings.views.hiddenDeviceFamilies.insert(f) } }))
                 }
             } header: { Text("Device types") }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             Section {
                 Button("Reset to the standard layers") {
                     if is3D { app.settings.views.model = ViewPrefs.defaultModel } else { app.settings.views.plan = ViewPrefs.defaultPlan }
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .scrollContentBackground(.hidden)
         .themedBackground()
@@ -548,7 +589,7 @@ struct DevicePlanFamiliesView: View {
             } footer: {
                 Text("When you confirm a device of a type that is on here, it is kept as a marking on the 2D plan, the 3D model and the PNG, SVG, DXF and PDF exports. Types that are off stay in the device list and the device schedule but aren't drawn. You can change any single device in the review or on the device's page.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .scrollContentBackground(.hidden)
         .themedBackground()
@@ -582,7 +623,7 @@ private struct DetectionModelView: View {
             } footer: {
                 Text("A Core ML object-detection model (.mlmodel or .mlpackage) from Create ML, trained on photos of your own devices. Labels are matched by name: access_point, camera, smoke_detector, switch, rack, network_jack, access_reader, thermostat, printer, display, tv and the other device types. It runs on the Neural Engine every other detection pass, so it adds little heat. It stays on this phone.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .scrollContentBackground(.hidden)
         .themedBackground()
@@ -621,7 +662,7 @@ private struct FocusPicker: View {
             } footer: {
                 Text("What the scan coach asks for by default. Turn everything off to use each mode's own default.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("Default focus")
@@ -647,7 +688,7 @@ private struct ExportFormatPicker: View {
                     }
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("Default formats")
@@ -661,6 +702,11 @@ struct WhatsNewView: View {
 
     var body: some View {
         List {
+            Section {
+                LiquidBrandHeader(subtitle: onlyLatest ? "What's new in \(AppInfo.version)" : "Release notes", markSize: 56)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             ForEach(onlyLatest ? Array(ReleaseNotes.all.prefix(1)) : ReleaseNotes.all) { note in
                 Section {
                     ForEach(note.items, id: \.self) { item in
@@ -672,12 +718,12 @@ struct WhatsNewView: View {
                 } header: {
                     Text("Version \(note.version) · \(note.date)")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             Section {
                 LabeledContent("Installed", value: AppInfo.full)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("What's new")

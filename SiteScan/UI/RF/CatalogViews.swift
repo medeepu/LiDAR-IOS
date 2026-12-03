@@ -81,7 +81,7 @@ struct APCatalogView: View {
                     TextField("Vendor, model or family", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.glassFill))
                 .padding(.top, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -348,7 +348,7 @@ struct APModelEditorSheet: View {
                         ForEach(PoEClass.allCases) { Text($0.label).tag(Optional($0)) }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Supported mounts") {
                     ForEach(Mounting.allCases, id: \.self) { m in
                         Toggle(m.label, isOn: Binding(get: { (model.mounts ?? []).contains(m) },
@@ -359,7 +359,7 @@ struct APModelEditorSheet: View {
                                                       }))
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 ForEach(WiFiBand.allCases) { b in
                     Section(b.label) {
                         Toggle("Has a \(b.label) radio", isOn: Binding(get: { model.bands.contains(b) }, set: { on in
@@ -375,7 +375,7 @@ struct APModelEditorSheet: View {
                             }
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 if model.antenna == .internalDirectional {
                     Section("Beam") {
@@ -386,13 +386,13 @@ struct APModelEditorSheet: View {
                             ValueRow(label: "Vertical beamwidth", value: "\(Int(model.beamwidthV ?? 30))°")
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 Section {
                     Toggle("Checked against the vendor datasheet", isOn: $model.verified)
                     TextField("Notes", text: Binding(get: { model.notes ?? "" }, set: { model.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle(isNew ? "New AP model" : "Edit \(model.model)")
@@ -433,13 +433,13 @@ struct APModelPickerSheet: View {
             List {
                 if selectedId != nil {
                     Button("No catalogue model") { onPick(nil); dismiss() }.foregroundStyle(Theme.bad)
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                 }
                 ForEach(list) { m in
                     Button { onPick(m); dismiss() } label: {
                         APModelRow(model: m, favourite: favs.contains(m.id), selected: m.id == selectedId)
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .scrollContentBackground(.hidden)

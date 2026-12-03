@@ -60,7 +60,7 @@ struct ScanReviewView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, Theme.gutter).padding(.vertical, 10)
-                .background(Theme.bg.opacity(0.96))
+                .background(.ultraThinMaterial)
             }
             .themedBackground()
             .navigationTitle("Review scan")
@@ -362,7 +362,7 @@ struct DeviceDetailView: View {
                             Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 260)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                     }
                     Section {
                         Picker("Type", selection: d.category) {
@@ -399,7 +399,7 @@ struct DeviceDetailView: View {
                     } header: {
                         Text("Device")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     Section {
                         LabeledContent("Confidence", value: "\(Int((d.wrappedValue.confidence * 100).rounded()))%")
@@ -419,7 +419,7 @@ struct DeviceDetailView: View {
                     } footer: {
                         Text(d.wrappedValue.category.howDetected)
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     Section {
                         if d.wrappedValue.linkedAPId != nil {
@@ -434,7 +434,7 @@ struct DeviceDetailView: View {
                     } footer: {
                         Text("Kept devices are drawn as a marking on the 2D plan and 3D model, and in the PNG, SVG, DXF and PDF exports. Devices left off stay in this list, the device schedule and the JSON, marked as not on the plan.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     Section {
                         if d.wrappedValue.category == .accessPoint {
@@ -466,7 +466,7 @@ struct DeviceDetailView: View {
                     } footer: {
                         if let message { Text(message) }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -719,7 +719,7 @@ struct FloorRetentionView: View {
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(retention.keepsEverything)
                     .padding(.horizontal, Theme.gutter).padding(.vertical, 10)
-                    .background(Theme.bg.opacity(0.96))
+                    .background(.ultraThinMaterial)
             }
             .themedBackground()
             .navigationTitle("Scan data")
@@ -756,7 +756,7 @@ struct DetectionInfoView: View {
                 Text("Everything runs on the phone. RoomPlan and the LiDAR mesh find racks, TVs and small things under the ceiling once, after the scan. During the scan the camera reads labels, QR codes and barcodes when you are close (about 1 to 2 m), and a team-trained model, if you add one, recognises devices by sight.")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             ForEach(DetectionReliability.allCases.reversed(), id: \.self) { r in
                 let cats = DeviceCategory.allCases.filter { $0.reliability == r && $0 != .other }
                 if !cats.isEmpty {
@@ -772,14 +772,14 @@ struct DetectionInfoView: View {
                     } header: {
                         Text("\(r.label) without a trained model")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             Section {
                 Text("To make cameras, detectors, sensors and jacks reliable: in Create ML on a Mac, train an Object Detection model on photos of your own devices (the device photos SiteScan takes are a good start), name the labels access_point, camera, smoke_detector, network_jack and so on, then import it in Settings › Device detection.")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             } header: { Text("Making it better") }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .scrollContentBackground(.hidden)
         .themedBackground()

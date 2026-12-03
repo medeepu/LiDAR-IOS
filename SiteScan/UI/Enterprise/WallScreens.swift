@@ -155,7 +155,7 @@ struct WallListView: View {
             }
             .foregroundStyle(selection.isEmpty ? Theme.textFaint : Theme.text)
             .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.surface))
+            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.glassFill))
         }
         .disabled(selection.isEmpty)
     }
@@ -470,7 +470,7 @@ struct MaterialPickerSheet: View {
                                 }
                             }
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                     }
                 }
             }

@@ -56,4 +56,51 @@ final class PowerPolicyTests: XCTestCase {
         XCTAssertEqual(back.powerMode, .batterySaver)
         XCTAssertEqual(back.keepAwake, .duringScans)
     }
+
+    // MARK: Ambient motion (0.18 look)
+
+    func testAmbientMotionOnlyRunsWhenCoolIdleAndAllowed() {
+        func ok(_ setting: AmbientMotion = .brief, tier: PowerTier = .full, thermal: ThermalLevel = .nominal,
+                lpm: Bool = false, scans: Int = 0, reduce: Bool = false) -> Bool {
+            AmbientMotion.allowed(setting: setting, tier: tier, thermal: thermal, lowPowerMode: lpm, activeScans: scans, reduceMotion: reduce)
+        }
+        XCTAssertTrue(ok())
+        XCTAssertTrue(ok(.always))
+        XCTAssertFalse(ok(.off))
+        XCTAssertFalse(ok(scans: 1), "never during a scan or AR screen")
+        XCTAssertFalse(ok(lpm: true), "never in Low Power Mode")
+        XCTAssertFalse(ok(thermal: .fair), "stops once the phone is warm, even with Full effects")
+        XCTAssertFalse(ok(tier: .reduced))
+        XCTAssertFalse(ok(reduce: true), "respects Reduce Motion")
+        // Full effects keeps the tier at full when warm; ambient motion still stops.
+        let warmTier = PowerTier.choose(mode: .fullEffects, thermal: .fair, lowPowerMode: false)
+        XCTAssertFalse(ok(.always, tier: warmTier, thermal: .fair))
+    }
+
+    func testBriefMotionEasesToAStopWithoutJumping() {
+        let m = AmbientMotion.brief
+        let run = AmbientMotion.briefRunS, ease = AmbientMotion.briefEaseS
+        XCTAssertEqual(m.animationTime(elapsed: 5), 5, accuracy: 1e-9)
+        XCTAssertEqual(m.animationTime(elapsed: run), run, accuracy: 1e-9)
+        // Continuous and slowing: the last stretch advances less than real time, then stops.
+        let end = m.animationTime(elapsed: run + ease)
+        XCTAssertEqual(end, run + ease / 2, accuracy: 1e-9)
+        XCTAssertEqual(m.animationTime(elapsed: run + ease + 60), end, accuracy: 1e-9)
+        XCTAssertLessThan(m.animationTime(elapsed: run + ease) - m.animationTime(elapsed: run + ease - 0.1), 0.01)
+        XCTAssertTrue(m.finished(elapsed: run + ease))
+        XCTAssertFalse(m.finished(elapsed: run))
+        XCTAssertFalse(AmbientMotion.always.finished(elapsed: 1_000))
+        XCTAssertEqual(AmbientMotion.always.animationTime(elapsed: 100), 100)
+        XCTAssertLessThanOrEqual(AmbientMotion.maxFPS, 30)
+    }
+
+    func testAmbientMotionSettingSurvivesOldSettingsFiles() throws {
+        var s = AppSettings()
+        XCTAssertEqual(s.ambientMotion, .brief)
+        s.ambientMotion = .off
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.ambientMotion, .off)
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(old.ambientMotion, .brief)
+    }
 }

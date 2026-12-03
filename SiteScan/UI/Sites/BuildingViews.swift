@@ -150,7 +150,7 @@ struct BuildingEditorSheet: View {
                     TextField("Address, if different from the site", text: $address, axis: .vertical)
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(2...6)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if buildingId == nil {
                     Section {
                         Toggle("Add a ground floor", isOn: $addGroundFloor)
@@ -158,7 +158,7 @@ struct BuildingEditorSheet: View {
                     } footer: {
                         Text("Outdoor scanning tools arrive in a later update. For now an outdoor area holds its floors and APs like a building.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()
@@ -233,7 +233,7 @@ struct DuplicateFloorSheet: View {
                 } footer: {
                     Text("The copy has the same walls, rooms, doors, windows and objects, with no APs, photos or history. Scan it to replace the copied plan with the real one.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle("Duplicate \(floor.name)")

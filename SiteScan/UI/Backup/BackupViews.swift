@@ -202,7 +202,7 @@ struct BackupsView: View {
                 Button { router.showRestorePicker = true } label: { Label("Restore from a file…", systemImage: "tray.and.arrow.down") }
                 if let message { Text(message).font(Theme.caption).foregroundStyle(Theme.good) }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             Section("On this phone") {
                 if files.isEmpty { Text("No backups yet.").foregroundStyle(Theme.textDim) }
@@ -216,7 +216,7 @@ struct BackupsView: View {
                         }
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("Backups")
@@ -256,7 +256,7 @@ struct StorageManagerView: View {
                 if let free = StorageUsage.freeBytes { LabeledContent("Free on this phone", value: StorageUsage.format(free)) }
                 if let message { Text(message).font(Theme.caption).foregroundStyle(Theme.good) }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             ForEach(usage) { u in
                 Section(u.name) {
@@ -279,7 +279,7 @@ struct StorageManagerView: View {
                         }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
         }
         .themedForm()

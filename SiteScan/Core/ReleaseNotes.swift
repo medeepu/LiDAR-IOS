@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.0", date: "3 Dec 2026", items: [
+            "A new look. A slow liquid gradient sits behind every screen (deep navy, blue and violet in dark mode; pale slate and ice in light mode). Buttons, chips, the search bar and the floating controls on plans are Liquid Glass on iOS 26, and frosted glass on earlier iOS. Cards are see-through glass with a lit edge.",
+            "The SiteScan mark is now liquid metal: it flows like poured chrome on Home, the welcome screens, About and What's new. The app icon matches.",
+            "3D view: a studio look with a soft sky backdrop that also lights the model, sun shadows, shading where walls meet the floor, and a short glide in when it opens. New 3D, Top and Front buttons glide the camera to that view; tap again to re-centre.",
+            "Settings › Power and heat › Background motion: Off, Briefly when a screen opens (default) or While the phone is cool. Motion never runs during a scan or AR screen, in Low Power Mode, once the phone is warm, or with Reduce Motion. Only Home, About and the welcome screens ever move, at up to 30 frames a second; everywhere else the gradient is drawn once and holds still.",
+        ]),
         ReleaseNote(version: "0.17.0", date: "3 Dec 2026", items: [
             "Add rooms: scan a big floor over several sessions. Scan a few rooms, finish, and come back later (an hour or days) to add more. The new rooms are added to the plan; rooms already there are never replaced. A wall seen from both sessions is kept once, with its material and thickness.",
             "The floor page shows the doorways that lead to unscanned space. Pick one to start from. While you scan, the earlier rooms show faintly on the live plan once the app has lined up.",
