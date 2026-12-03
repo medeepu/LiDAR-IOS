@@ -107,7 +107,7 @@ struct SettingRow<Trailing: View>: View {
     }
 }
 
-/// A value in a soft teal pill, in mono (like "Metric (m/mm)").
+/// A value in a soft lime pill, in mono (like "Metric (m/mm)").
 struct ValuePill: View {
     let text: String
     var maxWidth: CGFloat = 150
@@ -121,7 +121,7 @@ struct ValuePill: View {
     }
 }
 
-/// A plain value on the right, in mono teal (like "85%").
+/// A plain value on the right, in mono accent (like "85%").
 struct ValueText: View {
     let text: String
     var tint: Color = Theme.accent

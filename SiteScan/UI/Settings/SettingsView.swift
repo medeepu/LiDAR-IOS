@@ -270,7 +270,7 @@ struct SettingsIcon: View {
         case .power: return Theme.warn
         case .detection, .cabling: return Theme.sea
         case .scanData, .export: return Theme.clay
-        case .accessPoints: return Theme.good
+        case .accessPoints: return Theme.violet
         case .general, .storage: return Color(hex: "#64748B")
         }
     }

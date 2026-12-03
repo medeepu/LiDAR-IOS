@@ -1,7 +1,9 @@
 import SwiftUI
 import UIKit
 
-// SiteScan design system (0.18 "liquid" look): now deep teal with amber for attention (from Deepu's mockup), now over a
+// SiteScan design system (0.18 "liquid" look). 0.18.2: the palette of deepu.live: near-black ink,
+// neon lime for the one accent (olive in light mode so text stays readable), with orange, sky blue,
+// pink and violet as secondary colours and cream for light mode. Over a
 // slow liquid gradient (UI/Glass/AmbientLook.swift), with Liquid Glass controls (UI/Glass/Glass.swift)
 // and glass-look cards: a translucent fill and a lit rim. The system typeface (SF Pro) in medium
 // and semibold weights, and light and dark versions of every colour. Original styling; no
@@ -15,48 +17,50 @@ enum Theme {
     static func adaptive(dark: String, light: String) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: light) : UIColor(hex: dark) })
     }
-    // 0.18 palette (Deepu's mockup): deep teal primary, amber for attention, green-grey neutrals.
-    static let bg = adaptive(dark: "#101414", light: "#F7FAF8")
-    static let bgRaised = adaptive(dark: "#141918", light: "#FBFCFB")
-    static let surface = adaptive(dark: "#181C1C", light: "#FFFFFF")
-    static let surfaceHigh = adaptive(dark: "#262B2A", light: "#EBEFED")
-    static let hairline = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#3E4947", alpha: 0.16) : UIColor.white.withAlphaComponent(0.09) })
-    static let text = adaptive(dark: "#E0E3E1", light: "#181C1C")
-    static let textDim = adaptive(dark: "#BDC9C6", light: "#3E4947")
-    static let textFaint = adaptive(dark: "#889391", light: "#6E7977")
-    /// The one accent: links, selection, primary buttons (deep teal; light teal in dark mode).
-    static let accent = adaptive(dark: "#80D5CB", light: "#005C55")
-    static let accentDeep = adaptive(dark: "#5FBFB4", light: "#00463F")
+    // 0.18.2 palette (deepu.live): ink and cream neutrals, lime accent, orange for attention.
+    static let bg = adaptive(dark: "#0C0F14", light: "#F2F0EA")
+    static let bgRaised = adaptive(dark: "#11151B", light: "#F7F6F1")
+    static let surface = adaptive(dark: "#161A22", light: "#FFFFFF")
+    static let surfaceHigh = adaptive(dark: "#222733", light: "#E7E4DA")
+    static let hairline = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#2A2E36", alpha: 0.14) : UIColor.white.withAlphaComponent(0.09) })
+    static let text = adaptive(dark: "#F2F0EA", light: "#0C0F14")
+    static let textDim = adaptive(dark: "#B9BDC7", light: "#3A3F49")
+    static let textFaint = adaptive(dark: "#7F8594", light: "#6A6F7A")
+    /// The one accent: links, selection, primary buttons (neon lime in dark mode, olive in light mode).
+    static let accent = adaptive(dark: "#DCFA5A", light: "#4D6A00")
+    static let accentDeep = adaptive(dark: "#AFCF2E", light: "#3A5000")
     /// Text and icons drawn on an accent fill.
-    static let onAccent = adaptive(dark: "#003733", light: "#FFFFFF")
-    /// Soft teal pill behind values ("Metric", "v0.18") and its text.
-    static let pill = adaptive(dark: "#304E4B", light: "#C5E6E1")
-    static let onPill = adaptive(dark: "#C8E9E4", light: "#173532")
+    static let onAccent = adaptive(dark: "#0C0F14", light: "#FFFFFF")
+    /// Soft lime pill behind values ("Metric", "v0.18") and its text.
+    static let pill = adaptive(dark: "#2B3316", light: "#E4F2B4")
+    static let onPill = adaptive(dark: "#E8FA9C", light: "#2C3A00")
     /// Amber: attention and gaps (the mockup's accent).
-    static let amber = adaptive(dark: "#F5A524", light: "#D97706")
-    static let good = adaptive(dark: "#6BD49A", light: "#15803D")
-    static let warn = adaptive(dark: "#F5A524", light: "#B45309")
-    static let bad = adaptive(dark: "#FFB4AB", light: "#BA1A1A")
-    static let ap = adaptive(dark: "#6BD49A", light: "#15803D")
-    static let shadow = Color(uiColor: UIColor { UIColor(hex: "#0F172A", alpha: $0.userInterfaceStyle == .light ? 0.06 : 0) })
+    static let amber = adaptive(dark: "#EF8F58", light: "#C2551C")
+    static let good = adaptive(dark: "#6FDDA0", light: "#15803D")
+    static let warn = adaptive(dark: "#EF8F58", light: "#B4470F")
+    static let bad = adaptive(dark: "#FF8F8F", light: "#BA1A1A")
+    static let ap = adaptive(dark: "#8EC3F7", light: "#1D5FA8")
+    static let shadow = Color(uiColor: UIColor { UIColor(hex: "#0C0F14", alpha: $0.userInterfaceStyle == .light ? 0.07 : 0) })
 
     // Glass look (0.18).
     /// Card and list-row fill: the surface colour, partly see-through so the gradient glows through.
-    static let glassFill = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#FFFFFF", alpha: 0.78) : UIColor(hex: "#181C1C", alpha: 0.74) })
+    static let glassFill = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#FFFFFF", alpha: 0.78) : UIColor(hex: "#161A22", alpha: 0.76) })
     /// Recessed wells (inputs, readouts) on a glass card.
-    static let well = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#F1F4F3", alpha: 0.9) : UIColor(hex: "#0B0F0E", alpha: 0.55) })
+    static let well = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#ECE9E0", alpha: 0.9) : UIColor(hex: "#07090D", alpha: 0.55) })
     /// The lit rim: bright top-left edge, faint bottom-right edge.
     static let rimTop = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor.white.withAlphaComponent(0.95) : UIColor.white.withAlphaComponent(0.20) })
-    static let rimBottom = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#3E4947", alpha: 0.14) : UIColor.white.withAlphaComponent(0.05) })
-    static let glassShadow = Color(uiColor: UIColor { UIColor(hex: "#0B1413", alpha: $0.userInterfaceStyle == .light ? 0.10 : 0.35) })
-    /// A lighter blue for gradients on the accent (top of primary buttons, icon tiles).
-    static let accentLight = adaptive(dark: "#A3FAEF", light: "#0F766E")
+    static let rimBottom = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#2A2E36", alpha: 0.14) : UIColor.white.withAlphaComponent(0.05) })
+    static let glassShadow = Color(uiColor: UIColor { UIColor(hex: "#05070A", alpha: $0.userInterfaceStyle == .light ? 0.10 : 0.35) })
+    /// A lighter tone for gradients on the accent (top of primary buttons, icon tiles).
+    static let accentLight = adaptive(dark: "#EEFF9E", light: "#6B8E00")
     /// Pills and panels over the live camera: a solid, slightly see-through fill instead of a live
     /// blur. A material blur re-renders with every camera frame; this costs nothing extra.
-    static let hud = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#FFFFFF", alpha: 0.86) : UIColor(hex: "#1C2020", alpha: 0.82) })
+    static let hud = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: "#FFFFFF", alpha: 0.86) : UIColor(hex: "#161A22", alpha: 0.84) })
     /// Secondary tints (Settings icons, charts): clay and sea blue.
-    static let clay = adaptive(dark: "#FFB598", light: "#9C573A")
-    static let sea = adaptive(dark: "#7DD3FC", light: "#0E7490")
+    static let clay = adaptive(dark: "#E86BC0", light: "#B0307F")
+    static let sea = adaptive(dark: "#8EC3F7", light: "#1D5FA8")
+    /// Violet, the fourth accent from deepu.live (charts, Settings icons).
+    static let violet = adaptive(dark: "#9B7CF0", light: "#5B3FC4")
     /// The accent as a soft vertical gradient (primary buttons, highlighted tiles).
     static var accentGradient: LinearGradient {
         LinearGradient(colors: [accentLight, accent, accentDeep], startPoint: .top, endPoint: .bottom)
@@ -85,9 +89,9 @@ enum Theme {
         }
         // Bars are see-through at the top of a page (the gradient runs under them) and frosted once
         // content scrolls beneath. On iOS 26 the system draws them as Liquid Glass.
-        let titles: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#E0E3E1", "#181C1C"),
+        let titles: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#F2F0EA", "#0C0F14"),
                                                      .font: UIFont(name: "Syne-Bold", size: 17) ?? UIFont.systemFont(ofSize: 17, weight: .semibold)]
-        let large: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#E0E3E1", "#181C1C"),
+        let large: [NSAttributedString.Key: Any] = [.foregroundColor: dyn("#F2F0EA", "#0C0F14"),
                                                     .font: UIFont(name: "Syne-Bold", size: 30) ?? UIFont.systemFont(ofSize: 30, weight: .bold)]
         let nav = UINavigationBarAppearance()
         nav.configureWithDefaultBackground()
@@ -100,18 +104,18 @@ enum Theme {
         UINavigationBar.appearance().standardAppearance = nav
         UINavigationBar.appearance().scrollEdgeAppearance = edge
         UINavigationBar.appearance().compactAppearance = nav
-        UINavigationBar.appearance().tintColor = dyn("#80D5CB", "#005C55")
+        UINavigationBar.appearance().tintColor = dyn("#DCFA5A", "#4D6A00")
         if #unavailable(iOS 26.0) {
             let tab = UITabBarAppearance()
             tab.configureWithDefaultBackground()
-            tab.shadowColor = dyn("#FFFFFF", "#0F172A", alpha: 0.08)
+            tab.shadowColor = dyn("#FFFFFF", "#0C0F14", alpha: 0.08)
             UITabBar.appearance().standardAppearance = tab
             UITabBar.appearance().scrollEdgeAppearance = tab
         }
-        UISegmentedControl.appearance().selectedSegmentTintColor = dyn("#80D5CB", "#005C55")
-        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#003733", "#FFFFFF"),
+        UISegmentedControl.appearance().selectedSegmentTintColor = dyn("#DCFA5A", "#4D6A00")
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#0C0F14", "#FFFFFF"),
                                                                  .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
-        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#BDC9C6", "#3E4947"),
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#B9BDC7", "#3A3F49"),
                                                                  .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
     }
 }
@@ -217,8 +221,9 @@ struct TactileStyle: ButtonStyle {
     }
 }
 
-/// The main action on a screen: a blue liquid-glass capsule with a white label, 50 pt tall.
-/// Before iOS 26: an accent gradient with a lit rim.
+/// The main action on a screen: a glossy lime liquid-glass capsule, 48 pt tall.
+/// Before iOS 26: an accent gradient with a lit rim and a darker bottom lip, like the glossy
+/// buttons on deepu.live.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
@@ -249,8 +254,9 @@ private struct PrimaryFill: View {
         #endif
     }
     private var legacy: some View {
-        Capsule().fill(Theme.accentGradient)
-            .overlay(Capsule().fill(Color.black.opacity(pressed ? 0.12 : 0)))
+        Capsule().fill(Theme.accentDeep)
+            .overlay(Capsule().fill(Theme.accentGradient).padding(.bottom, pressed ? 1 : 3))
+            .overlay(Capsule().fill(Color.black.opacity(pressed ? 0.10 : 0)))
             .glassRim(Capsule())
             .shadow(color: Theme.accent.opacity(0.28), radius: 6, x: 0, y: 3)
     }

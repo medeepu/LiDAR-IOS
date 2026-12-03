@@ -12,6 +12,10 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.2", date: "3 Dec 2026", items: [
+            "New colours from deepu.live: near-black ink with neon lime as the accent, orange for attention, and sky blue, pink and violet for secondary marks. Light mode is cream with an olive-lime accent so text stays readable.",
+            "Primary buttons are glossy lime with a darker lip at the bottom, and the liquid-metal SiteScan mark, the app icon, the background gradient and the 3D studio sky all match the new palette.",
+        ]),
         ReleaseNote(version: "0.18.1", date: "3 Dec 2026", items: [
             "Settings: rows no longer squeeze their titles (\"Storage and backup\" was one letter per line, and one Survey row lost its title). Titles always come first; long values move onto the page instead of a pill.",
             "Settings search sits in the page and scrolls with it, instead of floating over the profile card and section names.",
