@@ -12,6 +12,10 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.4", date: "3 Dec 2026", items: [
+            "Re-scanning a floor that already has a plan no longer walks you through the new-scan setup. Re-scan offers just three choices: Add rooms, Patch a room, or Start from scratch, all using the floor's own space type.",
+            "The floor's space type (Office, Warehouse, Hospital and so on) is now in Floor settings, so you change it there instead of during a scan.",
+        ]),
         ReleaseNote(version: "0.18.3", date: "3 Dec 2026", items: [
             "Sites: New site is a lime button beside the title, and Restore a backup (and archived sites) are in the ⋯ menu next to it. The two mismatched buttons that floated over the list are gone.",
             "Scan: Continue is now one card with the floor's plan, its site and a resume button.",
