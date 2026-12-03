@@ -173,10 +173,13 @@ struct DeviceModelDetailView: View {
             .navigationTitle(m.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editing) { m in DeviceModelEditorSheet(model: m, isNew: false) }
-            .confirmationDialog(catalog.isBuiltIn(m.id) ? "Put back the built-in values?" : "Delete this model? Devices linked to it keep their vendor and model text.",
-                                isPresented: $confirmRevert, titleVisibility: .visible) {
-                Button(catalog.isBuiltIn(m.id) ? "Put back" : "Delete", role: .destructive) {
-                    let builtIn = catalog.isBuiltIn(m.id)
+            .confirmSheet(isPresented: $confirmRevert) {
+                let builtIn = catalog.isBuiltIn(m.id)
+                return ConfirmSpec(title: builtIn ? "Put back the built-in values?" : "Delete this model?",
+                                   message: builtIn ? "Your edits to this model are replaced by the catalogue's values."
+                                                    : "Devices linked to it keep their vendor and model text.",
+                                   confirmLabel: builtIn ? "Put back" : "Delete model",
+                                   symbol: builtIn ? "arrow.counterclockwise" : "trash", tone: builtIn ? .caution : .destructive) {
                     catalog.revert(m.id)
                     if !builtIn { dismiss() }
                 }

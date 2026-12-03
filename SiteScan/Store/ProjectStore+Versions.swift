@@ -149,6 +149,7 @@ extension ProjectStore {
     func deleteFloor(projectId: String, floorId: String) {
         update(projectId) { p in p.floors.removeAll { $0.id == floorId } }
         try? FileManager.default.removeItem(at: versionsFolder(projectId: projectId, floorId: floorId))
+        FloorMapStore.remove(projectId: projectId, floorId: floorId, store: self)
         snapshotCache = snapshotCache.filter { !$0.key.hasPrefix("\(projectId)/\(floorId)/") }
         fingerprintCache[floorId] = nil
         RecentFloors.shared.forget(projectId: projectId, floorId: floorId)

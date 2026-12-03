@@ -37,6 +37,12 @@ final class FloorScanSession: ObservableObject {
     @Published var alignMessage: String?
 
     @Published var state: State = .ready
+    /// Patching one room: only this room of the floor is replaced (RoomPatch).
+    var patchRoomId: String?
+    /// A short note for the scan screen ("Tracking was lost, so the room restarted").
+    @Published var scanNotice: String?
+    /// Automatic restarts after RoomPlan lost tracking, since the last room was captured.
+    private var trackingRetries = 0
     @Published private(set) var rooms: [CapturedRoom] = []
     @Published var lastSummary: String?
     /// Bumped to force a fresh RoomCaptureView for the next room.
@@ -62,6 +68,21 @@ final class FloorScanSession: ObservableObject {
     @Published private(set) var relocalizing = false
     /// The paused session's coordinates were recovered, so old and new rooms share one frame.
     @Published private(set) var relocalized = false
+    /// What the session is lining up with before the first room.
+    enum RelocalizeTarget { case pausedScan, floorMap }
+    private(set) var relocalizeTarget: RelocalizeTarget = .pausedScan
+    /// This session's coordinates are the floor's: it lined up with the floor's saved map
+    /// (FloorMapStore), or continued a paused scan that had. Decides whether the finished scan
+    /// needs lining up by its walls (ScanAlignment).
+    private(set) var inFloorFrame = false
+    /// How the finished scan was lined up with the floor's earlier plan.
+    @Published private(set) var alignment: ScanAlignment?
+    /// The step running while the floor is being finished, for the progress line.
+    @Published private(set) var finishStep: String?
+    /// This session's AR coordinates are the floor's plan coordinates, so AR marking can use the
+    /// live session. False after the scan was moved onto the old plan by a wall fit; AR marking
+    /// then lines up with the floor's saved map instead.
+    var arFrameMatchesFloor: Bool { alignment?.transform == nil }
     /// This scan continues a paused one.
     private(set) var pauseRecord: ScanPauseRecord?
     /// LiDAR mesh points and mesh files from the sessions before this one (a paused scan).
@@ -141,6 +162,8 @@ final class FloorScanSession: ObservableObject {
 
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
+        trackingRetries = 0
+        scanNotice = nil
         if let checkpointFolder { ScanCheckpoint.save(room, index: rooms.count, in: checkpointFolder) }
         coach.roomFinished(room)
         state = .roomDone
@@ -161,7 +184,18 @@ final class FloorScanSession: ObservableObject {
         priorMeshFiles = loaded.record.meshFiles
         coach.restore(loaded.photos)
         relocalizeMap = loaded.map
+        relocalizeTarget = .pausedScan
         relocalizing = loaded.map != nil
+        // Without a map to line up with, the new rooms start in their own coordinates.
+        inFloorFrame = loaded.map != nil && (loaded.record.inFloorFrame ?? false)
+    }
+
+    /// A re-scan: line up with the floor's saved map before the first room, so the new rooms land
+    /// in the floor's coordinates and materials, thickness and devices carry over reliably.
+    func lineUp(withFloorMap map: ARWorldMap) {
+        relocalizeMap = map
+        relocalizeTarget = .floorMap
+        relocalizing = true
     }
 
     /// Called by the capture screen when lining up ends: `ok` when ARKit relocalised, false when
@@ -169,8 +203,23 @@ final class FloorScanSession: ObservableObject {
     func relocalizationEnded(ok: Bool) {
         relocalizeMap = nil
         relocalizing = false
-        relocalized = ok
-        if ok { Haptics.success() }
+        switch relocalizeTarget {
+        case .pausedScan:
+            relocalized = ok
+            if !ok { inFloorFrame = false }
+        case .floorMap:
+            inFloorFrame = ok
+        }
+        if ok {
+            Haptics.success()
+            if patchRoomId == nil { scanNotice = nil }
+        } else if patchRoomId != nil {
+            scanNotice = "Scanning without lining up first. The room is matched to the walls around it when you finish."
+        } else {
+            scanNotice = relocalizeTarget == .floorMap
+                ? "Scanning without lining up first. The new scan is matched to the floor's walls when it finishes."
+                : "Scanning without lining up first. New rooms get their own coordinates."
+        }
     }
 
     /// Saves everything needed to continue later and stops the camera and LiDAR.
@@ -199,19 +248,28 @@ final class FloorScanSession: ObservableObject {
             }
             photos.append(item)
         }
-        // Mesh from before an earlier pause only counts when this session lined up with it.
-        let samples = MeshSampleCodec.merge(earlierSamples, MeshSampler.samples(from: arSession))
-        var meshFiles = priorMeshFiles
+        // The mesh is read and written off the main thread (it can be several MB). Anchors never
+        // change once ARKit hands them out, so they are safe to read there.
+        let anchors = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+        let earlier = earlierSamples   // mesh from before an earlier pause, when this session lined up with it
         let part = thisSessionPart ?? "mesh_part\(priorMeshFiles.count + 1).obj"
-        if MeshSampler.writeOBJ(from: arSession, to: folder.appendingPathComponent(part)) > 0 {
-            meshFiles.append(part)
+        let mesh = await Task.detached(priority: .utility) { () -> (samples: [MeshSample], wrote: Bool) in
+            let samples = MeshSampleCodec.merge(earlier, MeshSampler.samplesWithStep(anchors: anchors, maxSamples: 600_000).samples)
+            let wrote = MeshSampler.writeOBJ(anchors: anchors, to: folder.appendingPathComponent(part)) > 0
+            return (samples, wrote)
+        }.value
+        var meshFiles = priorMeshFiles
+        if mesh.wrote {
+            if !meshFiles.contains(part) { meshFiles.append(part) }
             thisSessionPart = part
         }
         let record = ScanPauseRecord(pausedAt: Date(), setup: setup, rooms: rooms.count, hasWorldMap: map != nil, mapStatus: status,
-                                     photos: photos, meshSamples: samples.count, meshFiles: meshFiles,
+                                     photos: photos, meshSamples: mesh.samples.count, meshFiles: meshFiles,
                                      parts: (pauseRecord?.parts ?? 0) + 1,
-                                     scanSeconds: (pauseRecord?.scanSeconds ?? 0) + coach.elapsed)
+                                     scanSeconds: (pauseRecord?.scanSeconds ?? 0) + coach.elapsed,
+                                     inFloorFrame: inFloorFrame)
         let photoFiles = jpegs
+        let samples = mesh.samples
         let ok = await Task.detached(priority: .utility) {
             ScanCheckpoint.writePause(record, map: map, samples: samples, photos: photoFiles, in: folder)
         }.value
@@ -230,7 +288,7 @@ final class FloorScanSession: ObservableObject {
         scanNextRoom()
     }
 
-    private static func mapStatus(_ s: ARFrame.WorldMappingStatus) -> String {
+    static func mapStatus(_ s: ARFrame.WorldMappingStatus) -> String {
         switch s {
         case .mapped: return "mapped"
         case .extending: return "extending"
@@ -241,7 +299,38 @@ final class FloorScanSession: ObservableObject {
     }
 
     func roomFailed(_ error: Error) {
-        state = .failed(error.localizedDescription)
+        // RoomPlan stops for good when ARKit loses tracking (a black camera, then "World tracking
+        // failure"). Recover once on our own; after that, say what helps and offer to try again.
+        if Self.isTrackingFailure(error), trackingRetries < 1 {
+            trackingRetries += 1
+            retryRoom()
+            scanNotice = "Tracking was lost, so this room restarted. Keep the camera on lit, textured surfaces and move slowly."
+            return
+        }
+        state = .failed(Self.isTrackingFailure(error)
+            ? "The camera lost track of where it is. This happens in dim light, on blank walls or with fast movement. Try this room again; the rooms already captured are kept."
+            : error.localizedDescription)
+    }
+
+    static func isTrackingFailure(_ error: Error) -> Bool {
+        if let e = error as? RoomCaptureSession.CaptureError, case .worldTrackingFailure = e { return true }
+        return error.localizedDescription.localizedCaseInsensitiveContains("tracking")
+    }
+
+    /// Starts the current room again after a failure. Before any room of this session, tracking
+    /// restarts from scratch (there is nothing to stay lined up with). After one, the AR session
+    /// keeps running so the next attempt stays in the same coordinates as the captured rooms.
+    func retryRoom() {
+        let noRoomsYet = rooms.count == resumedRooms
+        if noRoomsYet {
+            RoomCaptureViewController.restartTracking(arSession)
+            // A fresh start loses any lining up done before the first room.
+            relocalizeMap = nil
+            relocalizing = false
+            if inFloorFrame { inFloorFrame = false }
+            if fromEarlierSession { relocalized = false }
+        }
+        scanNextRoom()
     }
 
     func scanNextRoom() {
@@ -249,16 +338,22 @@ final class FloorScanSession: ObservableObject {
         state = .ready
     }
 
-    /// Merges all rooms, converts them into the floor model, saves raw RoomPlan files, and stores the floor.
+    /// Merges all rooms, converts them into the floor model, saves raw RoomPlan files, and stores
+    /// the floor. The heavy part runs off the main thread (FloorAssembler) and the result is
+    /// applied in one save, so the screen stays responsive at the end of a long scan.
     func finish(store: ProjectStore) async {
         guard !rooms.isEmpty, let project = store.project(projectId) else {
             state = .failed("Nothing scanned yet.")
             return
         }
         state = .merging
+        finishStep = "Merging rooms…"
         // Photos are encoded in the background during the scan; make sure the last ones are in.
         await coach.waitForPhotos()
-        let oldDevices = project.floors.first(where: { $0.id == floorId })?.devices
+        let fullOldFloor = project.floors.first(where: { $0.id == floorId })
+            ?? Floor(id: floorId, name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
+        // A room patch lines up with, and carries over from, only the plan around that room.
+        let oldFloor = patchRoomId.flatMap { RoomPatch.neighbourhood(of: fullOldFloor, roomId: $0) } ?? fullOldFloor
 
         // Merge with StructureBuilder; fall back to plain concatenation (same frame anyway).
         var walls: [CapturedRoom.Surface] = []
@@ -285,164 +380,83 @@ final class FloorScanSession: ObservableObject {
             }
         }
 
-        let out = RoomPlanConverter.convert(walls: walls, doors: doors, windows: windows, openings: openings,
-                                            floors: floors, objects: objects, capturedRooms: capturedRooms,
-                                            library: project.materials)
-
-        // True object outlines and heights from the LiDAR mesh (RoomPlan only gives boxes).
-        // Mesh points from before a pause count when the sessions were lined up.
-        let samples = MeshSampleCodec.merge(earlierSamples, MeshSampler.samples(from: arSession))
-        var obstacles = out.obstacles
-        let traced = ObjectShape.refine(&obstacles, samples: samples, floorY: out.floorWorldY)
-
-        // Save the raw RoomPlan output next to the project (JSON + USDZ), for 3D use and re-processing.
-        var files: [String] = []
-        let enc = JSONEncoder()
-        // A per-scan stamp keeps earlier scans' files, which older versions of the floor still point at.
-        let short = "\(floorId.prefix(8))_\(Int(Date().timeIntervalSince1970))"
-        for (i, r) in rooms.enumerated() {
-            let base = "scan_\(short)_room\(i + 1)"
-            if let data = try? enc.encode(r) {
-                let name = base + ".json"
-                try? data.write(to: store.assetURL(projectId: projectId, file: name))
-                files.append(name)
-            }
-            let usdz = base + ".usdz"
-            if (try? r.export(to: store.assetURL(projectId: projectId, file: usdz))) != nil { files.append(usdz) }
-        }
-        if let s = structure, let data = try? enc.encode(s) {
-            let name = "scan_\(short)_structure.json"
-            try? data.write(to: store.assetURL(projectId: projectId, file: name))
-            files.append(name)
-        }
-
-        // Evidence: photos taken during the scan, the mesh, and object measurements.
-        var evidence: [EvidenceItem] = []
-        for (i, e) in coach.evidence.enumerated() {
-            var item = e.item
-            if let data = e.jpeg {
-                let name = "ev_\(short)_\(i + 1).jpg"
-                if (try? data.write(to: store.assetURL(projectId: projectId, file: name))) != nil { item.file = name }
-            }
-            evidence.append(item)
-        }
-        evidence = EvidencePlanner.attach(evidence, walls: out.walls, obstacles: obstacles)
-        let meshName = "scan_\(short)_mesh.obj"
-        let meshVerts = MeshSampler.writeOBJ(from: arSession, to: store.assetURL(projectId: projectId, file: meshName))
-        if meshVerts > 0 {
-            files.append(meshName)
-            evidence.append(EvidenceItem(id: "ev_mesh", kind: .mesh, file: meshName, objectType: "floor", objectId: floorId,
-                                         at: Date(), cameraPosition: nil, cameraHeadingRad: nil,
-                                         detail: "LiDAR mesh, \(meshVerts) vertices (OBJ, ARKit world metres)"))
-        }
-        // Mesh of each part scanned before a pause, kept as evidence too.
-        if let checkpointFolder {
-            for (i, part) in priorMeshFiles.enumerated() {
-                let name = "scan_\(short)_mesh_part\(i + 1).obj"
-                let dest = store.assetURL(projectId: projectId, file: name)
-                try? FileManager.default.removeItem(at: dest)
-                guard (try? FileManager.default.copyItem(at: checkpointFolder.appendingPathComponent(part), to: dest)) != nil else { continue }
-                files.append(name)
-                evidence.append(EvidenceItem(id: "ev_mesh_part\(i + 1)", kind: .mesh, file: name, objectType: "floor", objectId: floorId,
-                                             at: pauseRecord?.pausedAt ?? Date(), cameraPosition: nil, cameraHeadingRad: nil,
-                                             detail: "LiDAR mesh scanned before pause \(i + 1) (OBJ, \(relocalized ? "same" : "its own") coordinates)"))
-            }
-        }
-        for o in obstacles where o.shapeSource == "lidar_mesh" {
-            evidence.append(EvidenceItem(id: "ev_shape_\(o.id)", kind: .measurement, file: nil, objectType: "obstacle", objectId: o.id,
-                                         at: Date(), cameraPosition: nil, cameraHeadingRad: nil,
-                                         detail: String(format: "Traced outline %.2f m², height %.2f m (RoomPlan box %.2f m²)",
-                                                        abs(polygonArea(o.outline)), o.measuredHeightM ?? o.heightM,
-                                                        abs(polygonArea(o.polygon)))))
-        }
-        // Photos also listed on the wall/object they show. Walls keep the materials and measured
-        // thickness an earlier scan of this floor had.
-        var photoWalls = out.walls
-        let oldWalls = project.floors.first(where: { $0.id == floorId })?.walls ?? []
-        let kept = ScanMerge.carryOver(from: oldWalls, into: &photoWalls, library: project.materials)
-        for e in evidence where e.kind == .photo {
-            guard let file = e.file, let id = e.objectId else { continue }
-            if e.objectType == "wall", let i = photoWalls.firstIndex(where: { $0.id == id }) {
-                photoWalls[i].photoFiles = (photoWalls[i].photoFiles ?? []) + [file]
-            } else if e.objectType == "obstacle", let i = obstacles.firstIndex(where: { $0.id == id }) {
-                obstacles[i].photoFiles = (obstacles[i].photoFiles ?? []) + [file]
-            }
-        }
-        let finalWalls = photoWalls
-        let finalObstacles = obstacles
-        let finalEvidence = evidence
-        let finalCoverage = coach.coverage
-        let finalUnderlay = coach.underlay
-
-        store.updateFloor(projectId: projectId, floorId: floorId) { f in
-            f.walls = finalWalls
-            f.openings = out.openings
-            f.obstacles = finalObstacles
-            f.evidence = finalEvidence
-            f.coverage = finalCoverage
-            if let u = finalUnderlay { f.underlay = u }
-            f.rooms = out.rooms
-            f.floorWorldY = out.floorWorldY
-            f.ceilingHeightM = out.ceilingHeightM
-            f.scannedAt = Date()
-            f.scanFiles = files
-            f.scanStats = coach.stats()
-        }
-        coach.stop()
-
-        // Wall thickness at door/window frames and ceiling heights from the same mesh, with a record each.
-        var meshText = ""
-        if !samples.isEmpty, let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
-            let th = MeshAnalysis.thicknessAtOpenings(samples: samples, floor: saved)
-            let ce = MeshAnalysis.ceilingHeights(samples: samples, floor: saved)
-            var applied = (walls: 0, rooms: 0)
-            let now = Date()
-            let records: [EvidenceItem] = th.map { r in
-                EvidenceItem(id: "ev_th_\(r.openingId)", kind: .measurement, file: nil, objectType: "wall",
-                             objectId: r.wallId, at: now, cameraPosition: nil, cameraHeadingRad: nil,
-                             detail: String(format: "Thickness %.0f cm from %ld mesh points, confidence %.2f", r.thicknessM * 100,
-                                            r.samples, r.confidence) + " at \(r.openingId) (\(r.note))")
-            } + ce.map { c in
-                EvidenceItem(id: "ev_ceil_\(c.roomId)", kind: .measurement, file: nil, objectType: "room",
-                             objectId: c.roomId, at: now, cameraPosition: nil, cameraHeadingRad: nil,
-                             detail: String(format: "Ceiling %.2f m from %ld mesh points", c.heightM, c.samples))
-            }
-            store.updateFloor(projectId: projectId, floorId: floorId) { f in
-                applied = MeshAnalysis.apply(thickness: th, ceilings: ce, to: &f)
-                f.evidence = (f.evidence ?? []) + records
-            }
-            meshText = " Mesh: thickness on \(applied.walls) wall(s), ceiling in \(applied.rooms) room(s), \(traced) object outline(s) traced."
-        }
-
-        var outlineText = ""
-        if let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
-            let o = FloorOutlineBuilder.build(floor: saved)
-            let area = String(format: "%.0f", o.areaM2)
-            outlineText = o.isClosed ? "\(area) m² inside a closed outline. " : "\(area) m² inside the outline, \(o.openEnds.count) gap(s). "
-        }
-        let counts = "\(out.walls.count) walls, \(out.openings.count) doors/windows/openings, \(out.obstacles.count) objects. "
-        let thickness = "Thickness measured on \(out.pairsFound) wall(s) from both faces.\(mergeNote)"
-        let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
-        let coveragePct = Int((coach.coverageFraction * 100).rounded())
-        let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
-        // IT and IoT devices: what the camera saw during the scan, plus RoomPlan's objects and
-        // small things under the ceiling in the LiDAR mesh (one pass, after the scan).
-        var deviceText = ""
+        // Take what the background work needs from ARKit now. Mesh anchors never change once
+        // ARKit hands them out, so they are safe to read off the main thread; the frame itself
+        // is let go at once (holding ARFrames stalls ARKit).
+        let anchors = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+        // The map of the space, saved for the floor below when it describes the floor's coordinates.
+        let worldMap = await arSession.floorWorldMap()
         let settings = AppSettingsStore.shared.settings
-        if settings.detectionMode != .off, let saved = store.project(projectId)?.floors.first(where: { $0.id == floorId }) {
-            let found = Self.detectDevices(fusion: coach.fusion, floor: saved, samples: samples, floorY: out.floorWorldY,
-                                           minConfidence: settings.detectionMinConfidence, evidence: saved.evidence ?? [],
-                                           old: oldDevices)
-            store.updateFloor(projectId: projectId, floorId: floorId) { f in
-                f.devices = found.devices.isEmpty ? nil : found.devices
-                f.evidence = found.evidence.isEmpty ? nil : found.evidence
-            }
-            devicesFound = found.devices.filter { $0.status == .suggested }.count
-            let passes = coach.detectionPasses
-            deviceText = " \(found.devices.filter { $0.status != .rejected }.count) IT/IoT device(s) found"
-                + (passes > 0 ? " (\(passes) camera passes)." : ".")
+        // A per-scan stamp keeps earlier scans' files, which older versions of the floor still point at.
+        let stamp = "\(floorId.prefix(8))_\(Int(Date().timeIntervalSince1970))"
+        let input = FloorAssembler.Input(
+            walls: walls, doors: doors, windows: windows, openings: openings, floors: floors, objects: objects,
+            capturedRooms: capturedRooms, rawRooms: rooms, structure: structure, library: project.materials,
+            anchors: anchors, earlierSamples: earlierSamples, evidence: coach.evidence, coverage: coach.coverage,
+            // Only a blueprint aligned during this scan is in this scan's coordinates; otherwise the
+            // floor keeps the one it has.
+            underlay: alignPairs.count >= 2 ? coach.underlay : nil, fusion: coach.fusion, stats: coach.stats(),
+            oldFloor: oldFloor, inFloorFrame: inFloorFrame,
+            detectionOn: settings.detectionMode != .off, detectionMinConfidence: settings.detectionMinConfidence,
+            environment: setup.environment,
+            assetsFolder: store.assetsFolder(for: projectId), stamp: stamp,
+            checkpointFolder: checkpointFolder, priorMeshFiles: priorMeshFiles, pausedAt: pauseRecord?.pausedAt,
+            relocalizedToPause: relocalized)
+        coach.stop()
+        finishStep = "Building the plan, measuring from the mesh and finding devices…"
+        let result = await Task.detached(priority: .userInitiated) { FloorAssembler.run(input) }.value
+        finishStep = "Saving…"
+
+        if let roomId = patchRoomId {
+            applyPatch(result, roomId: roomId, onto: fullOldFloor, store: store, settings: settings)
+            return
         }
-        writtenFiles = Set(files + finalEvidence.compactMap { $0.file })
+
+        // One save for the whole floor (each save diffs the site for the audit log).
+        let built = result.floor
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            f.walls = built.walls
+            f.openings = built.openings
+            f.obstacles = built.obstacles
+            f.evidence = built.evidence
+            f.coverage = built.coverage
+            f.underlay = built.underlay
+            f.rooms = built.rooms
+            f.floorWorldY = built.floorWorldY
+            f.ceilingHeightM = built.ceilingHeightM
+            f.scannedAt = built.scannedAt
+            f.scanFiles = built.scanFiles
+            f.scanStats = built.scanStats
+            f.devices = built.devices
+            f.scanFrameId = built.scanFrameId
+            f.surveyEnvironment = built.surveyEnvironment
+        }
+        alignment = result.alignment
+        devicesFound = result.devicesSuggested
+
+        // The map describes the floor's coordinates unless the scan was moved onto the old plan
+        // (then the old map still does, and is kept).
+        if result.alignment.newMapMatchesFloor, let map = worldMap.map, let frame = built.scanFrameId {
+            FloorMapStore.save(map, mapStatus: worldMap.status, frameId: frame, projectId: projectId, floorId: floorId, store: store)
+        }
+
+        let counts = "\(result.counts.walls) walls, \(result.counts.openings) doors/windows/openings, \(result.counts.objects) objects. "
+        let thickness = "Thickness measured on \(result.pairsFound) wall(s) from both faces.\(mergeNote)"
+        let meshText = result.meshApplied.map {
+            " Mesh: thickness on \($0.walls) wall(s), ceiling in \($0.rooms) room(s), \(result.traced) object outline(s) traced."
+        } ?? ""
+        let kept = result.kept
+        let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
+        let photos = (built.evidence ?? []).filter { $0.kind == .photo && $0.file != nil }.count
+        let coveragePct = Int((coach.coverageFraction * 100).rounded())
+        var deviceText = ""
+        if settings.detectionMode != .off {
+            let passes = coach.detectionPasses
+            deviceText = " \(result.devicesShown) IT/IoT device(s) found" + (passes > 0 ? " (\(passes) camera passes)." : ".")
+        }
+        let failText = result.failures.isEmpty ? ""
+            : " Couldn't save " + result.failures.joined(separator: ", ") + " (is the phone's storage full?). The plan itself is saved."
+        writtenFiles = Set(result.files + (built.evidence ?? []).compactMap { $0.file })
         var versionText = ""
         if settings.reviewAfterScan {
             needsReview = true
@@ -461,11 +475,55 @@ final class FloorScanSession: ObservableObject {
         } else {
             resumedText = ""
         }
-        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
-            + deviceText + versionText + resumedText
+        lastSummary = counts + result.outlineText + thickness + meshText + keptText + result.alignment.summary
+            + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + deviceText + failText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         // The photos are on disk now; drop the in-memory copies (tens of MB on a long scan).
         coach.releaseMemory()
+        finishStep = nil
+        state = .finished
+    }
+
+    /// Puts a patch scan of one room into the floor. Needs the scan to be in the floor's
+    /// coordinates; otherwise nothing changes and the surveyor is told why.
+    private func applyPatch(_ result: FloorAssembler.Output, roomId: String, onto old: Floor, store: ProjectStore, settings: AppSettings) {
+        var lined = result.alignment.carriesOver
+        if case .firstScan = result.alignment { lined = false }
+        guard lined, let patched = RoomPatch.apply(patch: result.floor, onto: old, roomId: roomId) else {
+            coach.releaseMemory()
+            finishStep = nil
+            state = .failed("This room couldn't be lined up with the floor's plan, so nothing was changed. Start inside the room, "
+                            + "point the camera at its walls for a few seconds before scanning, or re-scan the whole floor.")
+            return
+        }
+        alignment = result.alignment
+        let f2 = patched.floor
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            f.walls = f2.walls
+            f.openings = f2.openings
+            f.obstacles = f2.obstacles
+            f.rooms = f2.rooms
+            f.devices = f2.devices
+            f.evidence = f2.evidence
+            f.scanFiles = f2.scanFiles
+            f.scannedAt = f2.scannedAt
+        }
+        devicesFound = result.devicesSuggested
+        writtenFiles = Set(result.files + (result.floor.evidence ?? []).compactMap { $0.file })
+        let label = "Patch: \(patched.report.roomName)"
+        let versionText: String
+        if settings.reviewAfterScan {
+            needsReview = true
+            savedVersion = ScanReview.saveScanVersion(store: store, projectId: projectId, floorId: floorId, label: label)
+            versionText = (savedVersion.map { " Saved as \($0.title)." } ?? "") + " Review the scan to confirm devices and choose what to keep."
+        } else {
+            versionText = " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
+                                                     retention: settings.retention, versionLabel: label)
+        }
+        lastSummary = patched.report.summary + result.alignment.summary + versionText
+        ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+        coach.releaseMemory()
+        finishStep = nil
         state = .finished
     }
 
@@ -480,43 +538,6 @@ final class FloorScanSession: ObservableObject {
         let text = ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: writtenFiles,
                                        retention: retention, versionLabel: versionLabel, amending: savedVersion?.number)
         lastSummary = (lastSummary ?? "") + " " + text
-    }
-
-    /// Devices for the saved floor from the live sightings, RoomPlan objects and the LiDAR mesh,
-    /// with the decisions of earlier scans kept and device photos attached.
-    static func detectDevices(fusion live: DeviceFusion, floor: Floor, samples: [MeshSample], floorY: Double, minConfidence: Double,
-                              evidence: [EvidenceItem], old: [DetectedDevice]?) -> (devices: [DetectedDevice], evidence: [EvidenceItem]) {
-        var fusion = live
-        var obstacleOf: [String: String] = [:]   // track id -> obstacle id
-        for (o, oid) in RoomPlanDevices.observations(from: floor.obstacles, floorY: floorY) {
-            if let r = fusion.add(o) { obstacleOf[fusion.tracks[r.index].id] = oid }
-        }
-        if !samples.isEmpty {
-            let ceilingAt: (Vec2) -> Double? = { p in
-                floor.rooms.first { $0.polygon.count >= 3 && pointInPolygon(p, $0.polygon) }?.ceilingHeightM ?? floor.ceilingHeightM
-            }
-            for c in CeilingDevices.find(samples: samples, floorY: floorY, walls: floor.walls, ceilingAt: ceilingAt) {
-                fusion.add(CeilingDevices.observation(c, floorY: floorY))
-            }
-        }
-        var fresh = fusion.devices(floorY: floorY, minConfidence: minConfidence)
-        let photos = Dictionary(evidence.filter { $0.objectType == "device" && $0.file != nil }.map { ($0.objectId ?? "", $0.file!) },
-                                uniquingKeysWith: { a, _ in a })
-        for i in fresh.indices {
-            let track = String(fresh[i].id.dropFirst("dev_".count))
-            fresh[i].photoFile = photos[track]
-            fresh[i].linkedObstacleId = obstacleOf[track]
-        }
-        var out = DevicePromotion.carryOver(old: old ?? [], new: fresh)
-        DevicePromotion.renumber(&out, existing: out.map { $0.id })
-        // Point the device photos at the final ids.
-        var finalId: [String: String] = [:]
-        for i in fresh.indices { finalId[String(fresh[i].id.dropFirst("dev_".count))] = out[i].id }
-        let ev = evidence.map { e -> EvidenceItem in
-            guard e.objectType == "device", let id = e.objectId, let f = finalId[id] else { return e }
-            var e = e; e.objectId = f; return e
-        }
-        return (out, ev)
     }
 }
 
@@ -546,7 +567,7 @@ final class LiveScanSessions: ObservableObject {
     }
 
     func session(for floorId: String) -> FloorScanSession? {
-        guard let s = sessions[floorId], s.state == .finished else { return nil }
+        guard let s = sessions[floorId], s.state == .finished, s.arFrameMatchesFloor else { return nil }
         return s
     }
 

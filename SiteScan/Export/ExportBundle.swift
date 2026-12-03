@@ -5,7 +5,7 @@ import SceneKit
 
 /// Writes the export set the surveyor picked, validates every file, and zips it.
 ///
-///   sitemodel.json                    vendor-neutral model (sitemodel/0.2)
+///   sitemodel.json                    vendor-neutral model (sitemodel/0.3)
 ///   opmanager/ap_positions.csv        AP positions in pixels on the floor PNGs
 ///   floor_L<n>_<name>.png/.svg/.dxf   per-floor plans (scale in sitemodel.json)
 ///   report/<site>_survey_report.pdf   survey report
@@ -107,6 +107,13 @@ enum ExportBundle {
                 floorVersions[fl.id] = ExportHistory.exportedVersion(original, scope: options.scope, hasDraft: store.hasDraft(original))
             }
         }
+        // Each floor's survey before the latest, for "changed since last survey".
+        var baselines: [String: SurveyBaseline] = [:]
+        for fl in fullProject.floors {
+            if let v = SurveyChanges.baselineVersion(fl), let snap = store.snapshot(projectId: fullProject.id, floorId: fl.id, number: v.number) {
+                baselines[fl.id] = SurveyBaseline(version: v, floor: FloorVersioning.restore(snap, onto: fl))
+            }
+        }
         let stamp: String = {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
@@ -149,7 +156,7 @@ enum ExportBundle {
 
         if f.contains(.json) {
             let doc = SiteModelExporter.document(project: project, mappings: mappings, catalog: APCatalogStore.shared.models,
-                                                 versions: floorVersions)
+                                                 versions: floorVersions, baselines: baselines)
             try writeData(try SiteModelExporter.jsonData(doc), "sitemodel.json")
         }
         if f.contains(.opmanager) {

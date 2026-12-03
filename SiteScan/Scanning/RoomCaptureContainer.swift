@@ -20,6 +20,7 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     private var captureView: RoomCaptureView!
     private var isRunning = false
     private var relocTimer: Timer?
+    private var relocTicks = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -71,10 +72,19 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     }
 
     private func checkRelocalization() {
+        relocTicks += 1
         // With an initial map, tracking stays limited (relocalizing) until ARKit matches the place.
-        guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
-        endRelocalization(ok: true)
+        if let frame = arSession.currentFrame, case .normal = frame.camera.trackingState {
+            endRelocalization(ok: true)
+            return
+        }
+        // ARKit hasn't recognised the place in time (it changed, or the map is from elsewhere):
+        // go on without it rather than leave the surveyor waiting on a black screen.
+        if Double(relocTicks) * 0.5 >= Self.relocalizeTimeoutS { endRelocalization(ok: false) }
     }
+
+    /// How long lining up may take before the scan starts without it.
+    static let relocalizeTimeoutS = 30.0
 
     /// Goes on without lining up (the place changed, or it's taking too long).
     func skipRelocalization() {
@@ -86,8 +96,19 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
         relocTimer?.invalidate()
         relocTimer = nil
         initialWorldMap = nil
+        if !ok {
+            // The session is still trying to match the saved map, and RoomPlan, started on top of
+            // that, gives up with "World tracking failure". Start tracking afresh first.
+            Self.restartTracking(arSession)
+        }
         onRelocalized?(ok)
         startCapture()
+    }
+
+    /// Fresh world tracking on the session: no saved map, no old anchors. RoomPlan sets its own
+    /// configuration when the room starts.
+    static func restartTracking(_ session: ARSession) {
+        session.run(ARWorldTrackingConfiguration(), options: [.resetTracking, .removeExistingAnchors])
     }
 
     /// Ends this room but keeps the ARSession running for the next room / AR annotation.
@@ -478,19 +499,28 @@ struct ScanFloorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Lining up with the paused scan…").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                    Text(session.relocalizeTarget == .floorMap ? "Lining up with this floor's earlier scan…" : "Lining up with the paused scan…")
+                        .font(Theme.bodyBold).foregroundStyle(Theme.text)
                 }
-                Text(session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly.")
+                Text(session.relocalizeTarget == .floorMap
+                     ? "Point the camera at walls from the earlier scan and move slowly. Once lined up, materials, thickness and device decisions carry over exactly."
+                     : (session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly."))
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
                 Button("Start without lining up") { handle.skipRelocalization() }
                     .buttonStyle(GhostButtonStyle())
-                Text("Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
+                Text(session.relocalizeTarget == .floorMap
+                     ? "Without it, the app lines the new scan up by matching walls when it finishes."
+                     : "Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
                     .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
             }
         case .ready, .scanning:
             let checklist = ScanCompleteness.progress(coach.roomChecklist)
             let progress = ScanProgress.overall(coverage: coach.coverageFraction, checklist: checklist, mode: session.setup.mode)
             VStack(spacing: 8) {
+                if let n = session.scanNotice {
+                    Label(n, systemImage: "info.circle").font(Theme.caption).foregroundStyle(Theme.textDim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 HStack {
                     Text("Coverage \(Int((coach.coverageFraction * 100).rounded()))% · room checklist \(Int((checklist * 100).rounded()))%")
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.textDim)
@@ -550,7 +580,7 @@ struct ScanFloorView: View {
                 }
             }
         case .merging:
-            HStack { ProgressView(); Text("Merging rooms, measuring walls, stitching the outline…").font(Theme.caption).foregroundStyle(Theme.text) }
+            HStack { ProgressView(); Text(session.finishStep ?? "Merging rooms, measuring walls, stitching the outline…").font(Theme.caption).foregroundStyle(Theme.text) }
         case .finished:
             VStack(alignment: .leading, spacing: 8) {
                 Label("Floor saved", systemImage: "checkmark.seal.fill").font(Theme.bodyBold).foregroundStyle(Theme.good)
@@ -579,7 +609,7 @@ struct ScanFloorView: View {
                 Label("Scan problem", systemImage: "exclamationmark.triangle.fill").font(Theme.bodyBold).foregroundStyle(Theme.warn)
                 Text(message).font(Theme.caption).foregroundStyle(Theme.textDim)
                 HStack {
-                    Button("Try this room again") { session.scanNextRoom() }.buttonStyle(GhostButtonStyle())
+                    Button("Try this room again") { session.retryRoom() }.buttonStyle(GhostButtonStyle())
                     if !session.rooms.isEmpty {
                         Button("Finish with \(session.rooms.count) room(s)") {
                             Task { await session.finish(store: store) }

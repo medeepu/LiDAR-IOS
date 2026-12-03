@@ -50,6 +50,7 @@ final class DeviceDetector {
         let k = camera.intrinsics
         let res = camera.imageResolution
         let at = frame.timestamp
+        let cameraWorld = Vec3(Double(transform.columns.3.x), Double(transform.columns.3.y), Double(transform.columns.3.z))
         // Alternate the work between passes: labels and codes on one, the model (if any) on the next.
         let runModel = pass % 2 == 0
         queue.async { [weak self] in
@@ -63,7 +64,8 @@ final class DeviceDetector {
                     guard let world = Self.raycast(h.point, transform: transform, fx: Double(k[0][0]), fy: Double(k[1][1]),
                                                    cx: Double(k[2][0]), cy: Double(k[2][1]),
                                                    width: Double(res.width), height: Double(res.height), session: session) else { return nil }
-                    return DeviceObservation(category: h.category, confidence: h.confidence, source: h.source, world: world, text: h.text, at: at)
+                    return DeviceObservation(category: h.category, confidence: h.confidence, source: h.source, world: world, text: h.text, at: at,
+                                             camera: cameraWorld)
                 }
                 completion(obs)
             }

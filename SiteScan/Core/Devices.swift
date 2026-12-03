@@ -326,6 +326,22 @@ struct DetectedDevice: Codable, Hashable, Identifiable {
     /// The device catalogue model this device is (DeviceCatalog), when one was picked.
     var catalogModelId: String? = nil
 
+    // R3: evidence for identifying the device remotely (optional so older files still load).
+    /// The sightings its position was worked out from (at most 16 kept).
+    var sightings: [DeviceSighting]? = nil
+    /// Horizontal radius it is within, metres, from the spread of its sightings.
+    var positionUncertaintyM: Double? = nil
+    /// ± height, metres.
+    var heightUncertaintyM: Double? = nil
+    /// Close-up cut from the photo taken when it was found.
+    var cropFile: String? = nil
+    /// Printed marker label ID (MarkerID), read from its QR code during the scan or given on confirming.
+    var markerId: String? = nil
+    /// How it seems to be mounted, from its height and the nearest wall and ceiling.
+    var mountingGuess: Mounting? = nil
+    /// Direction it faces when wall-mounted: 0° = plan +y, clockwise.
+    var facingDeg: Double? = nil
+
     var family: DeviceFamily { category.family }
     /// Drawn on the blueprint and in the plan exports. Devices that became an AP are drawn as that AP.
     var isOnPlan: Bool { status != .rejected && linkedAPId == nil && (onPlan ?? (status == .confirmed)) }
@@ -479,6 +495,19 @@ struct DeviceObservation: Hashable {
     /// Label text or barcode payload.
     var text: String?
     var at: TimeInterval = 0
+    /// Where the camera was, for camera sightings.
+    var camera: Vec3? = nil
+}
+
+/// One sighting kept with a device, for the evidence screen and the export.
+struct DeviceSighting: Codable, Hashable {
+    var world: Vec3
+    var source: DetectionSource
+    var confidence: Double
+    /// Seconds into the scan.
+    var at: TimeInterval
+    /// Camera distance, metres, for camera sightings.
+    var rangeM: Double?
 }
 
 /// Merges sightings of the same device (same spot, compatible category) into one track with a
@@ -499,6 +528,37 @@ struct DeviceFusion {
         var serial: String?
         var texts: [String] = []
         var photoTaken = false
+        /// Kept sightings (the first and the latest, at most `maxSightings`).
+        var sightings: [DeviceSighting] = []
+        /// Spread of the positional sightings (Welford): count, mean and sum of squared deviations.
+        var posN = 0
+        var posMean = Vec3(0, 0, 0)
+        var posM2 = Vec3(0, 0, 0)
+        var markerId: String?
+
+        static let maxSightings = 16
+
+        /// Standard deviation of the positional sightings per axis (zero with fewer than two).
+        var spread: Vec3 {
+            guard posN >= 2 else { return Vec3(0, 0, 0) }
+            let k = 1 / Double(posN - 1)
+            return Vec3((posM2.x * k).squareRoot(), (posM2.y * k).squareRoot(), (posM2.z * k).squareRoot())
+        }
+
+        /// Horizontal radius the device is within, metres. A single sighting gets twice the base.
+        var positionUncertaintyM: Double {
+            let base = sources.contains(.lidarShape) || sources.contains(.manual) ? 0.08 : 0.15
+            guard posN >= 2 else { return base * 2 }
+            let s = spread
+            let planSigma = ((s.x * s.x + s.z * s.z) / 2).squareRoot()
+            return min(1.5, base + 2 * planSigma / Double(posN).squareRoot())
+        }
+
+        var heightUncertaintyM: Double {
+            let base = sources.contains(.lidarShape) ? 0.05 : 0.12
+            guard posN >= 2 else { return base * 2 }
+            return min(1.5, base + 2 * spread.y / Double(posN).squareRoot())
+        }
 
         var category: DeviceCategory {
             scores.max { a, b in a.value == b.value ? a.key.rawValue > b.key.rawValue : a.value < b.value }?.key ?? .other
@@ -519,17 +579,12 @@ struct DeviceFusion {
     @discardableResult
     mutating func add(_ o: DeviceObservation) -> (index: Int, isNew: Bool)? {
         let radius = (o.source == .labelText || o.source == .barcode) ? textRadiusM : mergeRadiusM
-        let near = tracks.indices
-            .map { ($0, Self.distance(tracks[$0].world, o.world)) }
-            .filter { $0.1 <= radius }
-            .filter { pair in
-                // Different categories at the same spot stay separate, unless one is still unidentified.
-                guard let c = o.category else { return true }
-                let t = tracks[pair.0].category
-                return t == c || t == .ceilingDevice || t == .other || c == .ceilingDevice || c == .other
-                    || tracks[pair.0].scores[c] != nil
-            }
-            .min { $0.1 < $1.1 }
+        var near: (Int, Double)?
+        for i in tracks.indices {
+            let d = Self.distance(tracks[i].world, o.world)
+            guard d <= radius, Self.compatible(tracks[i], o.category) else { continue }
+            if near == nil || d < near!.1 { near = (i, d) }
+        }
 
         if let hit = near {
             Self.update(&tracks[hit.0], with: o)
@@ -550,6 +605,20 @@ struct DeviceFusion {
         return (tracks.count - 1, true)
     }
 
+    /// Moves every track (a scan lined up with the floor's plan after it finished, see WallFit).
+    mutating func move(by t: PlanTransform) {
+        for i in tracks.indices { tracks[i].world = t.apply(tracks[i].world) }
+    }
+
+    /// Different categories at the same spot stay separate, unless one is still unidentified.
+    private static func compatible(_ t: Track, _ c: DeviceCategory?) -> Bool {
+        guard let c else { return true }
+        let tc = t.category
+        if tc == c || tc == .ceilingDevice || tc == .other { return true }
+        if c == .ceilingDevice || c == .other { return true }
+        return t.scores[c] != nil
+    }
+
     mutating func markPhotoTaken(_ index: Int) {
         guard tracks.indices.contains(index) else { return }
         tracks[index].photoTaken = true
@@ -559,12 +628,24 @@ struct DeviceFusion {
         t.hits += 1
         t.lastAt = max(t.lastAt, o.at)
         t.sources.insert(o.source)
+        let sighting = DeviceSighting(world: o.world, source: o.source, confidence: o.confidence.rounded(toPlaces: 2), at: o.at,
+                                      rangeM: o.camera.map { (o.world - $0).length.rounded(toPlaces: 2) })
+        if t.sightings.count >= Track.maxSightings { t.sightings.remove(at: 1) }
+        t.sightings.append(sighting)
         // Position: running mean, but text sightings don't move a device found by shape or a model.
         let positional = o.source != .labelText && o.source != .barcode
         if positional || t.hits == 1 {
             let k = 1 / Double(max(1, positional ? t.hits : 1))
             t.world = Vec3(t.world.x + (o.world.x - t.world.x) * k, t.world.y + (o.world.y - t.world.y) * k,
                            t.world.z + (o.world.z - t.world.z) * k)
+        }
+        if positional {
+            t.posN += 1
+            let n = Double(t.posN)
+            let d = o.world - t.posMean
+            t.posMean = Vec3(t.posMean.x + d.x / n, t.posMean.y + d.y / n, t.posMean.z + d.z / n)
+            let d2 = o.world - t.posMean
+            t.posM2 = Vec3(t.posM2.x + d.x * d2.x, t.posM2.y + d.y * d2.y, t.posM2.z + d.z * d2.z)
         }
         if let c = o.category {
             // Noisy-OR: each independent sighting adds evidence. Repeats from the same source count
@@ -577,6 +658,7 @@ struct DeviceFusion {
             if c != .ceilingDevice, let u = t.scores[.ceilingDevice] { t.scores[.ceilingDevice] = min(u, (t.scores[c] ?? 0) * 0.9) }
         }
         if let text = o.text, !text.isEmpty {
+            if let marker = MarkerID.parse(text) { t.markerId = marker; return }
             if t.texts.count < 5, !t.texts.contains(text) { t.texts.append(text) }
             let m = DeviceKeywords.match(text)
             if t.vendor == nil, let v = m?.vendor { t.vendor = v }
@@ -615,7 +697,10 @@ struct DeviceFusion {
                                   position: t.world.plan, heightM: (t.world.y - floorY).rounded(toPlaces: 2), worldPosition: t.world,
                                   vendor: t.vendor, model: t.model, mac: t.mac, serial: t.serial,
                                   labelText: t.texts.isEmpty ? nil : t.texts.joined(separator: " · "),
-                                  alternatives: alts, detectedAt: date, observations: t.hits)
+                                  alternatives: alts, detectedAt: date, observations: t.hits,
+                                  sightings: t.sightings.isEmpty ? nil : t.sightings,
+                                  positionUncertaintyM: t.positionUncertaintyM.rounded(toPlaces: 2),
+                                  heightUncertaintyM: t.heightUncertaintyM.rounded(toPlaces: 2), markerId: t.markerId)
         }
     }
 }
@@ -788,10 +873,14 @@ enum DevicePromotion {
         let ceiling = floor.ceilingHeightM
         for i in floor.devices?.indices ?? (0..<0) {
             guard var d = floor.devices?[i], d.status == .confirmed, d.category == .accessPoint, d.linkedAPId == nil else { continue }
-            if let j = floor.accessPoints.indices
+            // A marker label read in the scan names the AP wherever it is; otherwise the nearest within 1.2 m.
+            let byMarker = d.markerId.flatMap { m in floor.accessPoints.firstIndex { $0.markerId == m } }
+            if let j = byMarker ?? floor.accessPoints.indices
                 .filter({ floor.accessPoints[$0].position.distance(to: d.position) < 1.2 })
                 .min(by: { floor.accessPoints[$0].position.distance(to: d.position) < floor.accessPoints[$1].position.distance(to: d.position) }) {
                 var ap = floor.accessPoints[j]
+                if ap.markerId == nil { ap.markerId = d.markerId }
+                ap.evidence = APEvidence(d)
                 if ap.mac.isEmpty, let m = d.mac { ap.mac = m }
                 if ap.serial.isEmpty, let s = d.serial { ap.serial = s }
                 if ap.model.isEmpty, let m = d.model { ap.model = m }
@@ -806,11 +895,16 @@ enum DevicePromotion {
                 var ap = AccessPoint(id: IDMaker.next(prefix: "ap", existing: floor.accessPoints.map { $0.id }), name: name,
                                      mac: d.mac ?? "", serial: d.serial ?? "", model: d.model ?? "",
                                      position: d.position, mountHeightM: d.heightM,
-                                     mounting: nearCeiling ? .ceiling : .wall, placement: .detected,
+                                     mounting: d.mountingGuess ?? (nearCeiling ? .ceiling : .wall), placement: .detected,
                                      worldPosition: d.worldPosition, photoFile: d.photoFile,
                                      notes: "Found by device detection (\(d.sources.map { $0.label }.joined(separator: ", ")), confidence \(Int((d.confidence * 100).rounded()))%).")
                 ap.vendor = d.vendor
                 ap.status = .existing
+                ap.azimuthDeg = d.facingDeg
+                ap.evidence = APEvidence(d)
+                ap.markerId = d.markerId
+                    ?? MarkerID.make(existing: Set(project.floors.flatMap { $0.accessPoints.compactMap { $0.markerId } }
+                                                   + floor.accessPoints.compactMap { $0.markerId }))
                 floor.accessPoints.append(ap)
                 d.linkedAPId = ap.id
                 r.addedAPs += 1
@@ -840,7 +934,8 @@ enum DevicePromotion {
         var used = Set<String>()
         for i in out.indices {
             let n = out[i]
-            guard let o = old.filter({ !used.contains($0.id) && ($0.category == n.category || n.category == .ceilingDevice)
+            let byMarker = n.markerId.flatMap { m in old.first { !used.contains($0.id) && $0.markerId == m } }
+            guard let o = byMarker ?? old.filter({ !used.contains($0.id) && ($0.category == n.category || n.category == .ceilingDevice)
                                        && $0.position.distance(to: n.position) < 0.6 })
                 .min(by: { $0.position.distance(to: n.position) < $1.position.distance(to: n.position) }) else { continue }
             used.insert(o.id)
@@ -858,6 +953,8 @@ enum DevicePromotion {
             if out[i].mac == nil { out[i].mac = o.mac }
             if out[i].serial == nil { out[i].serial = o.serial }
             if out[i].photoFile == nil { out[i].photoFile = o.photoFile }
+            if out[i].cropFile == nil { out[i].cropFile = o.cropFile }
+            if out[i].markerId == nil { out[i].markerId = o.markerId }
         }
         for o in old where !used.contains(o.id) && (o.status == .confirmed || o.status == .rejected || o.sources.contains(.manual)) {
             out.append(o)

@@ -175,7 +175,8 @@ final class ScanCoach: ObservableObject {
                    let frame = arSession?.currentFrame, let cam = camera {
                     devicePhotoCount += 1
                     fusion.markPhotoTaken(r.index)
-                    capture(frame, cam: cam, objectType: "device", objectId: t.id, detail: t.category.title, source: "auto")
+                    capture(frame, cam: cam, objectType: "device", objectId: t.id, detail: t.category.title, source: "auto",
+                            crop: Self.cropRect(for: t.world, frame: frame))
                 }
             }
         }
@@ -430,6 +431,8 @@ final class ScanCoach: ObservableObject {
         if setup.focus.contains(.obstacles), !live.objectShapes.isEmpty {
             list.append("Walk around large objects so their real outline is captured, not just a box.")
         }
+        // What this kind of space needs (Warehouse: roof deck and rack aisles; Hospital: shielded walls…).
+        list += setup.environment?.prompts ?? []
         guard !list.isEmpty else { return nil }
         // A new tip every 6 seconds.
         return list[(Int(elapsed) / 6) % list.count]
@@ -473,7 +476,30 @@ final class ScanCoach: ObservableObject {
                 detail: "Manual photo", source: "manual")
     }
 
-    private func capture(_ frame: ARFrame, cam: CameraPose, objectType: String, objectId: String?, detail: String, source: String) {
+    /// Where a device sits in the photo, as a square in the upright half-size JPEG's pixels
+    /// (origin top left), sized to about 60 cm at its distance. Nil when it is behind the camera
+    /// or off the image.
+    static func cropRect(for world: Vec3, frame: ARFrame) -> CGRect? {
+        let cam = frame.camera
+        let res = cam.imageResolution                       // landscape sensor pixels
+        let p = simd_float3(Float(world.x), Float(world.y), Float(world.z))
+        // In camera space the camera looks down -z.
+        let local = simd_mul(simd_inverse(cam.transform), simd_float4(p, 1))
+        guard local.z < -0.1 else { return nil }
+        let depth = Double(-local.z)
+        // Upright (portrait) image: width and height swap.
+        let pt = cam.projectPoint(p, orientation: .portrait, viewportSize: CGSize(width: res.height, height: res.width))
+        let side = min(900, max(160, Double(cam.intrinsics[0][0]) * 0.6 / depth))
+        var r = CGRect(x: Double(pt.x) - side / 2, y: Double(pt.y) - side / 2, width: side, height: side)
+        let bounds = CGRect(x: 0, y: 0, width: res.height, height: res.width)
+        guard bounds.contains(CGPoint(x: pt.x, y: pt.y)) else { return nil }
+        r = r.intersection(bounds)
+        // The JPEG is half size.
+        return CGRect(x: r.minX / 2, y: r.minY / 2, width: r.width / 2, height: r.height / 2)
+    }
+
+    private func capture(_ frame: ARFrame, cam: CameraPose, objectType: String, objectId: String?, detail: String, source: String,
+                         crop: CGRect? = nil) {
         let item = EvidenceItem(id: "ev\(evidence.count + 1)", kind: .photo, file: nil, objectType: objectType, objectId: objectId,
                                 at: Date(), cameraPosition: cam.position, cameraHeadingRad: cam.heading, detail: detail, source: source)
         // ARKit draws camera images from a small pool; holding one while a JPEG is encoded (or
@@ -483,16 +509,28 @@ final class ScanCoach: ObservableObject {
         guard let buffer = PixelBufferCopy.copy(frame.capturedImage) else { return }
         let index = evidence.count
         evidence.append((item, nil))
+        // A close-up of the device, cut from the same image, for identifying it remotely.
+        var cropIndex: Int?
+        if crop != nil {
+            var c = item
+            c.id = "ev\(evidence.count + 1)"
+            c.objectType = "device_crop"
+            c.detail = detail + " (close-up)"
+            cropIndex = evidence.count
+            evidence.append((c, nil))
+        }
         evidenceCount = evidence.count
         lastCaptureNote = objectType == "floor" ? "Photo saved"
             : "Photo saved for this \(objectType == "obstacle" ? "object" : (objectType == "device" ? "device" : "wall"))"
         pendingPhotos += 1
         Self.photoQueue.async { [weak self] in
             let jpeg = Self.jpeg(buffer)
+            let cropJpeg = crop.flatMap { Self.jpeg(buffer, crop: $0) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pendingPhotos -= 1
                 if index < self.evidence.count { self.evidence[index].jpeg = jpeg }
+                if let i = cropIndex, i < self.evidence.count { self.evidence[i].jpeg = cropJpeg }
             }
         }
     }
@@ -525,6 +563,19 @@ final class ScanCoach: ObservableObject {
     }
 
     static func jpeg(_ frame: ARFrame) -> Data? { jpeg(frame.capturedImage) }
+
+    /// A square cut of the upright half-size image (rect in its pixels, origin top left).
+    static func jpeg(_ pixelBuffer: CVPixelBuffer, crop rect: CGRect) -> Data? {
+        let img = CIImage(cvPixelBuffer: pixelBuffer).oriented(.right)
+        let small = img.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+        let e = small.extent
+        // Core Image's origin is bottom left.
+        let flipped = CGRect(x: e.minX + rect.minX, y: e.maxY - rect.maxY, width: rect.width, height: rect.height)
+        let cut = small.cropped(to: flipped.intersection(e))
+        guard !cut.extent.isEmpty, let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return ciContext.jpegRepresentation(of: cut, colorSpace: cs,
+                                            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.8])
+    }
 
     /// Camera image, upright for portrait, half size, as JPEG.
     static func jpeg(_ pixelBuffer: CVPixelBuffer) -> Data? {

@@ -446,7 +446,7 @@ final class PlanningTests: XCTestCase {
         p.floors[0].accessPoints[0].radios = [APRadio(band: .ghz5, enabled: true, channel: 36)]
         let data = try SiteModelExporter.jsonData(SiteModelExporter.document(project: p, mappings: [:]))
         let json = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.2")
+        XCTAssertEqual(json["schema"] as? String, "sitemodel/0.3")
         let rf = json["rf"] as? [String: Any]
         XCTAssertEqual(rf?["country"] as? String, "GB")
         let models = json["ap_models"] as? [String: Any]

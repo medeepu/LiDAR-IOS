@@ -165,11 +165,11 @@ struct MaterialLibraryView: View {
             .presentationDetents([.medium])
             .appColorScheme()
         }
-        .confirmationDialog("Reset all materials to the built-in catalog? Your edits are lost.", isPresented: $confirmReset,
-                            titleVisibility: .visible) {
-            Button("Reset", role: .destructive) {
+        .confirmSheet(isPresented: $confirmReset) {
+            ConfirmSpec(title: "Reset all materials?",
+                        message: "The library goes back to the built-in catalogue. Your custom materials and edited values are lost.",
+                        confirmLabel: "Reset materials", symbol: "arrow.counterclockwise", tone: .caution) {
                 if let projectId { store.update(projectId) { $0.materials = .defaults } } else { house.reset() }
-                Haptics.warning()
             }
         }
     }
@@ -426,9 +426,10 @@ struct MaterialEditor: View {
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .background(Theme.bg.opacity(0.95))
             }
-            .confirmationDialog("Delete \(material.name)? Walls that use it show as Unknown until you pick another material.",
-                                isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) { onDelete?(); dismiss() }
+            .confirmSheet(isPresented: $confirmDelete) {
+                ConfirmSpec(title: "Delete \(material.name)?",
+                            message: "Walls that use it show as Unknown until you pick another material.",
+                            confirmLabel: "Delete material") { onDelete?(); dismiss() }
             }
             .themedForm()
             .navigationTitle(isNewCopy ? "New custom copy" : (material.custom == true ? "Custom material" : "Material"))

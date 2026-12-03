@@ -82,7 +82,7 @@ enum APAnalysis {
                 let m = library.material(wall.materialId)
                 crossing = WallCrossing(wallId: wall.id, openingId: nil, through: .wall,
                                         materialId: wall.materialId, point: point,
-                                        attenuationDb: m.attenuation(thicknessM: wall.thicknessM))
+                                        attenuationDb: library.wallLoss(wall))
             }
             hits.append((t, crossing, wall.pairGroup))
         }

@@ -12,6 +12,40 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.14.1", date: "3 Dec 2026", items: [
+            "Deleting a site no longer asks you to type its name. The confirmation sheet still lists what will be removed.",
+        ]),
+        ReleaseNote(version: "0.14.0", date: "2 Dec 2026", items: [
+            "Patch a room: re-scan one room after a change and only that room is replaced: its walls, doors, windows, objects and devices. The rest of the floor, the APs and the room's name and use stay. The scan lines up with the floor's saved map, or with the walls around the room; if it can't, nothing changes.",
+            "Changed since last survey: the floor page shows what was added, removed, moved or changed between the latest survey and the one before, with a link to compare them on the plan. The export carries the same list.",
+            "Ceiling construction per room (suspended tile, plasterboard, exposed slab, metal panel and more) with its loss, and the plenum depth above it.",
+            "Measured slab thickness per floor. Signal through the slab uses it, and Floor settings shows the space between floors when the heights are known.",
+        ]),
+        ReleaseNote(version: "0.13.1", date: "2 Dec 2026", items: [
+            "Fixed: a scan could stop with \"World tracking failure\" and a black camera, mostly on a re-scan that went on without lining up with the earlier scan. Tracking now starts afresh in that case, lining up gives up by itself after 30 seconds, and if tracking is still lost the room restarts once on its own.",
+            "New scanning mode: Home, for houses and apartments.",
+            "Deletes and resets now ask in a themed sheet that lists what will be removed.",
+        ]),
+        ReleaseNote(version: "0.13.0", date: "2 Dec 2026", items: [
+            "AP detection evidence: an AP found in a scan keeps a close-up of the device, every sighting with how far away it was, how tightly the sightings agree (the AP is within so many centimetres), and whether it looks ceiling, wall or desk mounted and which way it faces.",
+            "Printed marker labels: every AP can have a stable ID like AP-7K3M-Q9TD with a QR code. Print a sheet of labels for a floor from the AP list. A scan that reads a label matches that AP wherever it is, and the ID goes to OpManager.",
+            "Composite walls: pick how a wall is built (insulated metal-stud partition, brick cavity, lead-lined, low-E glazing and more) or make your own from layers. The wall inspector draws the cross-section with each layer's loss, and the wall's loss comes from its layers.",
+            "Export carries the construction layers, marker IDs, detection evidence and position uncertainty. The OpManager CSV gains Marker ID, Position within and Photo columns.",
+        ]),
+        ReleaseNote(version: "0.12.0", date: "2 Dec 2026", items: [
+            "RF readiness for each floor: a map with every room marked ready, needs verification or incomplete, and the required actions, each opening the wall, room or AP to fix. Scan completeness and RF readiness are scored separately.",
+            "Every wall thickness, material, ceiling and AP height now shows where it came from (measured, entered, confirmed, estimated or assumed) and how far off it may be. The wall inspector shows the predicted loss per band with its range.",
+            "Export checks readiness first. Below 70% it warns and still lets you export; the file marks every assumed value.",
+            "Scanning modes: Office, Warehouse, Data center, Hospital and Campus. Each changes what the scan asks for and what the floor needs to be RF ready.",
+            "sitemodel 0.3 adds uncertainty ranges, readiness, the scanning mode and a place for RF measurements imported from other tools.",
+        ]),
+        ReleaseNote(version: "0.11.0", date: "2 Dec 2026", items: [
+            "Re-scans keep the floor's coordinates. Each floor saves ARKit's map of the space when a scan finishes, and a re-scan lines up with it first. If it can't, the new walls are matched onto the old plan when the scan finishes. Materials, measured thickness and device decisions carry over only when the two scans line up, and the scan summary says which happened.",
+            "AR marking works after the app restarts: it lines up with the floor's saved map instead of needing a fresh scan.",
+            "Finishing a scan no longer freezes the screen on large floors: the plan is built in the background with a progress line, the LiDAR mesh is written to disk in pieces, and the floor is saved once.",
+            "If a scan file can't be saved (a full phone, say), the scan summary says what was lost.",
+            "sitemodel 0.3 export: buildings, how each floor sits in its building, the slab under each floor, and planning zones.",
+        ]),
         ReleaseNote(version: "0.10.0", date: "2 Dec 2026", items: [
             "Library › Material library is now the app's own library: always there, even with no sites. Add your own materials there; new sites start with a copy, and new materials are added to existing sites too.",
             "New device and appliance catalogue in Library: about 40 common network, security, IoT, AV and power models, plus microwaves, fridges, vending machines and DECT phones, with size, mounting, PoE and what each does to Wi-Fi. Add your own, import and export.",

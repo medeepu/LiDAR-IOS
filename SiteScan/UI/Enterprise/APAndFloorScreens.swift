@@ -57,6 +57,7 @@ struct APListView: View {
             .themedBackground()
             .navigationTitle("Access points")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .primaryAction) { PrintMarkerLabelsButton(projectId: projectId, floorId: floorId) } }
         }
     }
 
@@ -118,6 +119,8 @@ struct APDetailView: View {
                             .buttonStyle(GhostButtonStyle())
                     }
                     APRFCard(project: project, floor: floor, ap: ap)
+                    APEvidenceCard(projectId: projectId, ap: ap)
+                    APMarkerCard(projectId: projectId, floorId: floorId, ap: ap)
                     if let x {
                         DetailCard(title: "Placement") {
                             MeasureRow(label: "Mount height", measure: x.mountHeight)
@@ -128,6 +131,16 @@ struct APDetailView: View {
                             if let d = x.nearestWallDistance {
                                 MeasureRow(label: "Nearest wall (\(x.nearestWallId ?? ""))", measure: d)
                             }
+                        }
+                        DetailCard(title: "Where the numbers come from") {
+                            let pos = Uncertainty.apPosition(ap)
+                            let h = Uncertainty.apHeight(ap)
+                            ValueRow(label: "Position", value: "\(pos.basis.label) · within \((pos.range?.high ?? 0).metres)",
+                                     valueColor: pos.basis == .measured ? Theme.text : Theme.warn)
+                            Text(pos.source).font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                            ValueRow(label: "Height", value: h.range.map { "\(h.basis.label) · \($0.low.metres) to \($0.high.metres)" } ?? h.basis.label,
+                                     valueColor: h.basis == .measured ? Theme.text : Theme.warn)
+                            Text(h.source).font(.system(size: 11)).foregroundStyle(Theme.textFaint)
                         }
                         if let id = x.nearestAPId, let other = floor.accessPoints.first(where: { $0.id == id }) {
                             DetailCard(title: "Nearest AP") {

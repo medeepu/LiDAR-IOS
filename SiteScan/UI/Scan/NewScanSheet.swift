@@ -35,6 +35,13 @@ struct NewScanSheet: View {
 
                     if setup.mode == .blueprintAssisted { blueprintSection }
 
+                    SectionTitle(title: "What kind of space?")
+                    EnvironmentPicker(selection: setup.environment ?? .office) { e in
+                        withAnimation(.spring(response: 0.3)) { setup = setup.with(environment: e) }
+                    }
+                    Text("Sets what the scan asks you to capture and what the floor needs before it is RF ready.")
+                        .font(Theme.caption).foregroundStyle(Theme.textDim)
+
                     SectionTitle(title: "Focus")
                     focusChips
                     Text(setup.mode == .blueprintAssisted
@@ -62,6 +69,8 @@ struct NewScanSheet: View {
             .themedBackground()
             .navigationTitle("New scan")
             .navigationBarTitleDisplayMode(.inline)
+            // Re-scans keep the floor's mode; a new floor starts from the last one used.
+            .onAppear { if let e = floor?.surveyEnvironment { setup.environment = e } else if setup.environment == nil { setup.environment = .office } }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf, .image]) { result in
                 switch result {
@@ -108,7 +117,7 @@ struct NewScanSheet: View {
         let on = setup.mode == m
         return Button {
             Haptics.select()
-            withAnimation(.spring(response: 0.3)) { setup = ScanSetup.defaults(for: m) }
+            withAnimation(.spring(response: 0.3)) { setup = ScanSetup.defaults(for: m).with(environment: setup.environment ?? .office) }
         } label: {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: m == .fromScratch ? "viewfinder" : "map")

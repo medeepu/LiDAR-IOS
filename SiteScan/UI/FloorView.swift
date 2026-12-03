@@ -1,4 +1,5 @@
 import SwiftUI
+import ARKit
 
 struct FloorView: View {
     @EnvironmentObject var store: ProjectStore
@@ -11,8 +12,12 @@ struct FloorView: View {
     @State private var scanSession: FloorScanSession?
     @State private var didAutoOpen = false
     @State private var showSaveVersion = false
-    @State private var annotateSession: FloorScanSession?
+    @State private var arTarget: ARMarkTarget?
+    /// The floor has a saved map of the space that still matches its plan (FloorMapStore).
+    @State private var hasFloorMap = false
+    @State private var openingAR = false
     @State private var confirmRescan = false
+    @State private var showPatchPicker = false
     @State private var placeAPOnPlan = false
     @State private var inspectWall: IdentifiedString?
     @State private var editAP: AccessPoint?
@@ -50,6 +55,7 @@ struct FloorView: View {
                     blueprintCard(floor, project)
                     statsCard(floor)
                     historyCard(floor)
+                    SurveyChangesCard(projectId: projectId, floor: floor)
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
@@ -59,8 +65,8 @@ struct FloorView: View {
                             if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
                         }
                         ActionTile(symbol: "arkit", title: "Mark in AR", subtitle: arSubtitle(floor),
-                                   enabled: live.session(for: floorId) != nil) {
-                            annotateSession = live.session(for: floorId)
+                                   enabled: (live.session(for: floorId) != nil || hasFloorMap) && !openingAR) {
+                            openAR()
                         }
                         ActionTile(symbol: placeAPOnPlan ? "checkmark.circle.fill" : "wifi.router",
                                    title: placeAPOnPlan ? "Tap the plan…" : "Place AP on plan",
@@ -71,6 +77,12 @@ struct FloorView: View {
                         ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
                                    subtitle: "Level \(floor.level) · \(DisplayUnits.length(floor.elevationM, digits: 1))") {
                             showFloorSettings = true
+                        }
+                        if floor.hasGeometry && !floor.rooms.isEmpty && ScanSupport.isSupported {
+                            ActionTile(symbol: "square.dashed.inset.filled", title: "Patch a room",
+                                       subtitle: "Re-scan one room, keep the rest") {
+                                showPatchPicker = true
+                            }
                         }
                     }
 
@@ -117,20 +129,31 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmationDialog("Re-scan replaces this floor's walls, doors and objects. APs are kept, but AR-placed APs from the old scan may not line up.",
-                                isPresented: $confirmRescan, titleVisibility: .visible) {
-                Button("Re-scan", role: .destructive) { showNewScan = true }
+            .confirmSheet(isPresented: $confirmRescan) {
+                ConfirmSpec(title: "Re-scan this floor?",
+                            message: "The new scan replaces the floor's walls, doors and objects. The current plan is kept in version history.",
+                            details: [("scope", "Lines up with the earlier scan first, or matches walls when it finishes"),
+                                      ("wifi.router", "APs, materials and device decisions stay in place"),
+                                      ("text.badge.checkmark", "If it can't line up, the summary says so")],
+                            confirmLabel: "Re-scan", symbol: "arrow.triangle.2.circlepath", tone: .caution) { showNewScan = true }
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { annotateSession = s }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { openAR() }
                 }
             }
-            .fullScreenCover(item: $annotateSession) { s in
-                ARAnnotateView(projectId: projectId, floorId: floorId, session: s)
+            .fullScreenCover(item: $arTarget) { t in
+                ARAnnotateView(projectId: projectId, floorId: floorId, arSession: t.arSession, initialMap: t.map)
             }
             .fullScreenCover(isPresented: $showFullBlueprint) {
                 BlueprintScreen(projectId: projectId, initialFloorId: floorId, initialMode: fullMode)
+            }
+            .sheet(isPresented: $showPatchPicker) {
+                PatchRoomPicker(floor: floor, hasFloorMap: hasFloorMap) { roomId in
+                    let setup = ScanSetup().with(environment: floor.surveyEnvironment ?? .office)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startScan(setup, patchRoomId: roomId) }
+                }
+                .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showNewScan) {
                 NewScanSheet(projectId: projectId, floorId: floorId) { setup in startScan(setup) }
@@ -140,9 +163,10 @@ struct FloorView: View {
             .sheet(isPresented: $showDevices) { DevicesScreen(projectId: projectId, floorId: floorId) }
             .sheet(isPresented: $showRetention) { FloorRetentionView(projectId: projectId, floorId: floorId) }
             .sheet(item: $openDevice) { d in DeviceDetailView(projectId: projectId, floorId: floorId, deviceId: d.id) }
-            .confirmationDialog("Discard the rooms saved from the interrupted scan? The floor's current plan is not changed.",
-                                isPresented: $confirmDiscardCheckpoint, titleVisibility: .visible) {
-                Button("Discard rooms", role: .destructive) {
+            .confirmSheet(isPresented: $confirmDiscardCheckpoint) {
+                ConfirmSpec(title: "Discard the interrupted scan?",
+                            message: "The rooms saved from it are removed. The floor's current plan is not changed.",
+                            confirmLabel: "Discard rooms") {
                     ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
                     refreshCheckpoint()
                 }
@@ -252,6 +276,11 @@ struct FloorView: View {
         return VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Inventory and analysis")
             VStack(spacing: 0) {
+                NavigationLink(value: ReadinessRoute(projectId: projectId, floorId: floorId)) {
+                    ReadinessSummaryRow(readiness: SurveyReadiness.evaluate(floor: floor, project: project,
+                                                                            requireMountPhoto: AppSettingsStore.shared.settings.requireMountPhoto))
+                }
+                Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.measurements)) {
                     InventoryRow(symbol: "ruler", title: "Measurements",
                                  value: DisplayUnits.area(s.grossArea.value))
@@ -433,6 +462,39 @@ struct FloorView: View {
 
     private func refreshCheckpoint() {
         checkpoint = ScanSupport.isSupported ? ScanCheckpoint.info(projectId: projectId, floorId: floorId, store: store) : nil
+        hasFloorMap = floor.map { FloorMapStore.usableRecord(for: $0, projectId: projectId, store: store) != nil } ?? false
+    }
+
+    // MARK: AR marking
+
+    /// What AR marking runs on: the scan's live session, or a new one that lines up with the
+    /// floor's saved map first.
+    struct ARMarkTarget: Identifiable {
+        let id = UUID()
+        let arSession: ARSession
+        let map: ARWorldMap?
+    }
+
+    /// Opens AR marking in the floor's coordinates: the live scan session when it has them,
+    /// otherwise a new session lined up with the floor's saved map (read off the main thread).
+    private func openAR() {
+        if let s = live.session(for: floorId) {
+            arTarget = ARMarkTarget(arSession: s.arSession, map: nil)
+            return
+        }
+        guard let floor else { return }
+        openingAR = true
+        Task {
+            let map = await FloorMapStore.load(for: floor, projectId: projectId, store: store)
+            openingAR = false
+            guard let map else {
+                hasFloorMap = false
+                checkpointMessage = "This floor has no saved map of the space that matches its plan. Scan it again to mark in AR."
+                return
+            }
+            // Only one AR session runs at a time: the kept scan sessions stay paused.
+            arTarget = ARMarkTarget(arSession: ARSession(), map: map)
+        }
     }
 
     private func resumeCard(_ info: ScanCheckpoint.Info) -> some View {
@@ -510,17 +572,29 @@ struct FloorView: View {
 
     private func arSubtitle(_ floor: Floor) -> String {
         if !ScanSupport.isSupported { return "Needs a LiDAR iPhone" }
-        if live.session(for: floorId) == nil { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
+        if openingAR { return "Loading the floor's map…" }
+        if live.session(for: floorId) == nil && !hasFloorMap { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
         return "APs, materials, thickness"
     }
 
-    private func startScan(_ setup: ScanSetup) {
+    private func startScan(_ setup: ScanSetup, patchRoomId: String? = nil) {
         if ScanSupport.isSupported {
             // A new scan replaces whatever an interrupted one left behind.
             ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
-            let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
-            s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
-            scanSession = s
+            Task {
+                // A re-scan lines up with the floor's saved map first, so it lands in the floor's
+                // coordinates. Without one, the scan is lined up by its walls when it finishes.
+                let map: ARWorldMap?
+                if let floor, floor.hasGeometry { map = await FloorMapStore.load(for: floor, projectId: projectId, store: store) } else { map = nil }
+                let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+                s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+                if let map { s.lineUp(withFloorMap: map) }
+                if let patchRoomId, let room = floor?.rooms.first(where: { $0.id == patchRoomId }) {
+                    s.patchRoomId = patchRoomId
+                    s.scanNotice = "Patching \(room.name): scan only this room, then tap Done and Finish floor. The rest of the floor stays as it is."
+                }
+                scanSession = s
+            }
         } else {
             demoRun = DemoRun(setup: setup)
         }
@@ -569,6 +643,12 @@ struct FloorSettingsView: View {
 
     private var floor: Floor? { store.project(projectId)?.floors.first { $0.id == floorId } }
 
+    /// Typed slab thickness in cm to metres; anything outside 2 to 150 cm clears it.
+    private static func slabMetres(fromCentimetres cm: Double?) -> Double? {
+        guard let cm, cm > 2, cm < 150 else { return nil }
+        return cm / 100
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -613,6 +693,22 @@ struct FloorSettingsView: View {
                         Picker("Slab under this floor", selection: binding(\.slabMaterialId, floor.slabMaterialId)) {
                             Text("Site default").tag(String?.none)
                             ForEach((store.project(projectId)?.materials ?? .defaults).materials(for: .slab)) { m in Text(m.name).tag(Optional(m.id)) }
+                        }
+                        HStack {
+                            Text("Slab thickness")
+                            Spacer()
+                            TextField("typical", value: Binding(
+                                get: { floor.slabThicknessM.map { $0 * 100 } },
+                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { f in
+                                    f.slabThicknessM = Self.slabMetres(fromCentimetres: v)
+                                } }),
+                                      format: .number.precision(.fractionLength(0)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text("cm").foregroundStyle(Theme.textDim)
+                        }
+                        if let gap = FloorStacking.storeyGap(floor, in: store.project(projectId)) {
+                            Text(String(format: "Storey height minus ceiling height leaves %.0f cm for the slab and the void above the ceiling.", gap * 100))
+                                .font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                         TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },
                                                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.notes = v.isEmpty ? nil : v } }),

@@ -1,6 +1,6 @@
 # SiteScan: iPhone LiDAR blueprints for Wi-Fi planning
 
-SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. It stitches the rooms into a floor and building outline, flags scan gaps, and derives every measurement it can (areas, perimeters, volumes, ceiling heights, wall and opening sizes, glazing, AP heights and clearances), each with a confidence. Everything exports as a survey report (PDF), a vendor-neutral JSON model (`sitemodel/0.2`), PNG/SVG/DXF plans per floor, CSV and Excel schedules, and OBJ, USDZ and IFC4 3D models, ready for an NMS such as ManageEngine OpManager, CAD and BIM tools. Each exported file is opened and checked before you share it.
+SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. It stitches the rooms into a floor and building outline, flags scan gaps, and derives every measurement it can (areas, perimeters, volumes, ceiling heights, wall and opening sizes, glazing, AP heights and clearances), each with a confidence. Everything exports as a survey report (PDF), a vendor-neutral JSON model (`sitemodel/0.3`), PNG/SVG/DXF plans per floor, CSV and Excel schedules, and OBJ, USDZ and IFC4 3D models, ready for an NMS such as ManageEngine OpManager, CAD and BIM tools. Each exported file is opened and checked before you share it.
 
 The phone does **not** measure Wi-Fi, because iOS gives apps no RSSI access. Signal measurement (the Android walk app) is later on the roadmap.
 
@@ -174,7 +174,7 @@ Honest limits: without a trained model, cameras, smoke detectors, sensors and ne
 7. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
 8. **Inventory and analysis** (on each floor): *Measurements* (gross and net area, footprint, perimeter, ceiling, volume, wall length interior/exterior, glazing ratio, wall area by material, area per AP, each with confidence and source), *Scan quality* (completeness score, gaps, unconfirmed or unmeasured walls, APs without MAC, rooms without a measured ceiling, each linking to the object), and lists of walls, rooms, doors and windows, APs and objects. The wall list has search, filters (unconfirmed, not measured, exterior, interior, low confidence, with notes, by material), sorting and multi-select bulk edit (set material, confirm, set thickness, tag). Every wall, room, opening and AP has a detail screen with all its measurements, relations, notes, photos and change history.
 9. **Audit log:** every change is recorded with who and when (the surveyor name from *Site details*), per object and for the whole site.
-10. **Export:** pick a preset or formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md) and [docs/sitemodel-0.2.md](docs/sitemodel-0.2.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+10. **Export:** pick a preset or formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md), [docs/sitemodel-0.2.md](docs/sitemodel-0.2.md) and [docs/sitemodel-0.3.md](docs/sitemodel-0.3.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
 
 | Format | Contents | Opens in |
 |---|---|---|
@@ -229,6 +229,7 @@ SiteScan/
 Tests/SiteScanCoreTests/  Unit tests for Core
 docs/sitemodel-0.1.md     Export format
 docs/sitemodel-0.2.md     What 0.2 adds (RF, AP models, closets, cables)
+docs/sitemodel-0.3.md     What 0.3 adds (buildings, floor alignment, slabs, zones)
 tools/validate_exports.py Opens every exported file with independent readers
 ```
 

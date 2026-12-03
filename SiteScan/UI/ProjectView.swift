@@ -103,14 +103,7 @@ struct ProjectView: View {
                 store.update(projectId) { p in if let i = p.floors.firstIndex(where: { $0.id == t.id }) { p.floors[i].name = name } }
             }
             .sheet(item: $duplicate) { f in DuplicateFloorSheet(projectId: projectId, floor: f).presentationDetents([.medium]) }
-            .confirmationDialog("Delete \(confirmDeleteFloor?.name ?? "floor")? Its plan, APs and version history are removed.",
-                                isPresented: Binding(get: { confirmDeleteFloor != nil }, set: { if !$0 { confirmDeleteFloor = nil } }),
-                                titleVisibility: .visible) {
-                Button("Delete floor", role: .destructive) {
-                    if let f = confirmDeleteFloor { store.deleteFloor(projectId: projectId, floorId: f.id); Haptics.warning() }
-                    confirmDeleteFloor = nil
-                }
-            }
+            .confirmSheet(item: $confirmDeleteFloor) { f in FloorDeleteSpec.make(f) { store.deleteFloor(projectId: projectId, floorId: f.id) } }
             .sheet(isPresented: $showExport) { ExportView(projectId: projectId) }
             .sheet(isPresented: $showDetails) { SiteDetailsView(projectId: projectId).presentationDetents([.medium, .large]) }
         } else {

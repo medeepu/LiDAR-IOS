@@ -389,8 +389,9 @@ struct PlanResultView: View {
             .navigationTitle(plan.name)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $room) { r in RoomCoverageSheet(room: r).presentationDetents([.medium, .large]) }
-            .confirmationDialog("Delete this plan? APs already accepted from it stay on the floor.", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Delete plan", role: .destructive) {
+            .confirmSheet(isPresented: $confirmDelete) {
+                ConfirmSpec(title: "Delete this plan?", message: "APs already accepted from it stay on the floor.",
+                            confirmLabel: "Delete plan") {
                     store.updateFloor(projectId: projectId, floorId: floorId) { $0.plans?.removeAll { $0.id == planId } }
                     dismiss()
                 }

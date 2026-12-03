@@ -44,11 +44,11 @@ struct FloorTimelineView: View {
             .navigationTitle("\(floor.name) history")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showSave) { SaveVersionSheet(projectId: projectId, floorId: floorId).presentationDetents([.medium, .large]) }
-            .confirmationDialog("Discard the unsaved changes and go back to \(latest?.title ?? "the last version")?",
-                                isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard changes", role: .destructive) {
+            .confirmSheet(isPresented: $confirmDiscard) {
+                ConfirmSpec(title: "Discard unsaved changes?",
+                            message: "The floor goes back to \(latest?.title ?? "the last saved version"). Changes since then are lost.",
+                            confirmLabel: "Discard changes", symbol: "arrow.uturn.backward", tone: .caution) {
                     store.discardDraft(projectId: projectId, floorId: floorId)
-                    Haptics.warning()
                 }
             }
         } else {

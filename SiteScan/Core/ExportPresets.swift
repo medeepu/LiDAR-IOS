@@ -128,7 +128,8 @@ enum ExportHistory {
 /// AP positions in pixels on the exported floor PNG, for placing devices on an NMS floor map.
 enum OpManagerExport {
     static let header = ["Floor", "Floor image", "AP name", "MAC address", "Serial number", "IP address", "Vendor", "Model",
-                         "Status", "X (px)", "Y (px)", "X (m)", "Y (m)", "Mount height (m)", "Closet", "Cable length (m)"]
+                         "Status", "X (px)", "Y (px)", "X (m)", "Y (m)", "Mount height (m)", "Closet", "Cable length (m)",
+                         "Marker ID", "Position within (m)", "Photo"]
 
     static func rows(project: SiteProject, mappings: [String: ImageMapping]) -> [[String]] {
         var out: [[String]] = []
@@ -144,7 +145,9 @@ enum OpManagerExport {
                 out.append([f.name, image, a.name, a.mac, a.serial, a.ipAddress ?? "", a.vendor ?? "", a.model,
                             (a.status ?? .existing).label, String(format: "%.0f", px), String(format: "%.0f", py),
                             String(format: "%.2f", a.position.x), String(format: "%.2f", a.position.y),
-                            String(format: "%.2f", a.mountHeightM), closet, length])
+                            String(format: "%.2f", a.mountHeightM), closet, length,
+                            a.markerId ?? "", String(format: "%.2f", Uncertainty.apPosition(a).range?.high ?? 0),
+                            a.evidence?.cropFile ?? a.photoFile ?? ""])
             }
         }
         return out

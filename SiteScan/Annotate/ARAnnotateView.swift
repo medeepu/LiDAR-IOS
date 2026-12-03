@@ -1,7 +1,8 @@
 import SwiftUI
 import ARKit
 
-/// AR annotation on the live scan session of a floor:
+/// AR annotation on a floor, in the floor's coordinates: on the scan's live session, or on a new
+/// session that first lines up with the floor's saved map (FloorMapStore).
 ///  - Place AP: tap the access point; LiDAR gives its 3D position and mount height.
 ///  - Material: tap a wall; the camera suggests a material, the surveyor confirms.
 ///  - Thickness: tap both faces of a door or window reveal to measure the wall.
@@ -18,7 +19,9 @@ struct ARAnnotateView: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
     let floorId: String
-    @ObservedObject var session: FloorScanSession
+    let arSession: ARSession
+    /// Set when the session must first line up with the floor's saved map.
+    let initialMap: ARWorldMap?
 
     @State private var mode: Mode = .ap
     @State private var message: String?
@@ -28,6 +31,8 @@ struct ARAnnotateView: View {
     @State private var revealPoints: [simd_float3] = []
     @State private var revealResult: RevealMeasurement.Result?
     @State private var measureStart: simd_float3?
+    @State private var linedUp = false
+    private var liningUp: Bool { initialMap != nil && !linedUp }
 
     struct APDraft: Identifiable {
         var id: String { ap.id }
@@ -41,8 +46,9 @@ struct ARAnnotateView: View {
     var body: some View {
         ZStack {
             if let floor, let project {
-                ARAnnotateContainer(session: session.arSession, floor: floor, library: project.materials,
-                                    selectedId: inspectWallId, markers: revealPoints, onTap: handleTap)
+                ARAnnotateContainer(session: arSession, initialMap: initialMap, floor: floor, library: project.materials,
+                                    selectedId: inspectWallId, markers: revealPoints, onTap: handleTap,
+                                    onRelocalized: { linedUp = true; Haptics.success() })
                     .ignoresSafeArea()
             }
             VStack {
@@ -63,13 +69,15 @@ struct ARAnnotateView: View {
                             .font(.system(size: 13, weight: .bold))
                     }
                     .buttonStyle(.bordered)
-                    .disabled(busy)
+                    .disabled(busy || liningUp)
                 }
                 .padding(.horizontal)
                 Spacer()
                 VStack(spacing: 6) {
-                    if busy { ProgressView() }
-                    Text(message ?? hint).font(.footnote).multilineTextAlignment(.center)
+                    if busy || liningUp { ProgressView() }
+                    Text(liningUp ? "Lining up with this floor's scan. Point the camera at walls that were scanned and move slowly."
+                                  : (message ?? hint))
+                        .font(.footnote).multilineTextAlignment(.center)
                 }
                 .padding()
                 .frame(maxWidth: .infinity)
@@ -118,6 +126,8 @@ struct ARAnnotateView: View {
 
     private func handleTap(_ hit: ARTapHit) {
         guard let floor, let project else { return }
+        // Until the session has lined up with the floor's map, taps would land in the wrong place.
+        guard !liningUp else { return }
         guard !hit.world.x.isNaN else {
             message = "Nothing hit there. Move closer or point at a surface."
             return
@@ -211,7 +221,7 @@ struct ARAnnotateView: View {
         busy = true
         message = "Reading the LiDAR mesh…"
         DispatchQueue.main.async {
-            let samples = MeshSampler.samples(from: session.arSession)
+            let samples = MeshSampler.samples(from: arSession)
             guard !samples.isEmpty else {
                 busy = false
                 message = "No mesh yet. Walk around slowly with the camera on the walls, doors and ceiling, then try again."
@@ -274,15 +284,19 @@ struct IdentifiedString: Identifiable { var id: String }
 
 struct ARAnnotateContainer: UIViewControllerRepresentable {
     let session: ARSession
+    let initialMap: ARWorldMap?
     let floor: Floor
     let library: MaterialLibrary
     let selectedId: String?
     let markers: [simd_float3]
     let onTap: (ARTapHit) -> Void
+    let onRelocalized: () -> Void
 
     func makeUIViewController(context: Context) -> ARAnnotateViewController {
         let vc = ARAnnotateViewController()
         vc.arSession = session
+        vc.initialWorldMap = initialMap
+        vc.onRelocalized = { DispatchQueue.main.async { onRelocalized() } }
         return vc
     }
 

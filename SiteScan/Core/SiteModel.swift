@@ -67,6 +67,8 @@ struct Wall: Codable, Hashable, Identifiable {
     var photoFiles: [String]?
     /// Free-form tags, e.g. "fire-rated", "exterior".
     var tags: [String]?
+    /// Composite construction (WallAssembly id), confirmed by the surveyor. Its layers set the loss.
+    var assemblyId: String?
 
     var segment: Segment { Segment(a: start, b: end) }
     var length: Double { start.distance(to: end) }
@@ -138,6 +140,49 @@ struct Room: Codable, Hashable, Identifiable {
     var areaTypeId: String?
     /// RequirementProfile id that overrides the area type's.
     var requirementId: String?
+
+    // R3
+    /// What the ceiling is made of. Nil: not recorded.
+    var ceilingType: CeilingType?
+    /// Space between the ceiling and the slab above, metres (where APs above the ceiling sit).
+    var plenumDepthM: Double?
+}
+
+/// Ceiling construction, for signal from APs above the ceiling and for the room's readiness.
+enum CeilingType: String, Codable, CaseIterable, Identifiable {
+    case suspendedTile = "suspended_tile"
+    case plasterboard
+    case exposedSlab = "exposed_slab"
+    case openDeck = "open_deck"
+    case metalPanel = "metal_panel"
+    case timber
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .suspendedTile: return "Suspended tile"
+        case .plasterboard: return "Plasterboard"
+        case .exposedSlab: return "Exposed slab (no ceiling)"
+        case .openDeck: return "Open deck or roof"
+        case .metalPanel: return "Metal panel"
+        case .timber: return "Timber"
+        }
+    }
+
+    /// Loss for one pass through the ceiling, dB, per band. GUESS: typical planning values.
+    var lossDb: BandValues {
+        switch self {
+        case .suspendedTile: return BandValues(0.5, 1, 1.2)
+        case .plasterboard: return BandValues(1.5, 2.5, 3)
+        case .exposedSlab, .openDeck: return .zero
+        case .metalPanel: return BandValues(15, 20, 22)
+        case .timber: return BandValues(2, 3, 3.5)
+        }
+    }
+
+    /// There is a void above it where APs or cabling can sit.
+    var hasPlenum: Bool { self == .suspendedTile || self == .plasterboard || self == .metalPanel || self == .timber }
 }
 
 /// A point-to-point measurement taken in AR (or on the plan).
@@ -239,6 +284,11 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     var radios: [APRadio]?
     // Phase 3: the planner run that suggested this AP (nil for surveyed or hand-placed APs).
     var planId: String?
+    // R3: identifying the AP remotely.
+    /// Printed marker label ID (MarkerID): a QR label on or next to the AP, matched in OpManager.
+    var markerId: String?
+    /// What device detection saw, when the AP came from (or was matched by) a detection.
+    var evidence: APEvidence?
 
     var allPhotos: [String] {
         [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])
@@ -294,6 +344,8 @@ struct Floor: Codable, Hashable, Identifiable {
     var zones: [PlanZone]?
     /// Material of the slab under this floor, for signal from the floor below. Nil uses the site default.
     var slabMaterialId: String?
+    /// Slab thickness measured on site (core, drawings, or stair-well reveal), metres. Nil: the material's typical thickness.
+    var slabThicknessM: Double?
     /// Shift of this floor's plan into the building frame, so it lines up with the floors above and below.
     var alignOffset: Vec2?
     /// Coverage plans made by the auto-planner, newest last.
@@ -309,6 +361,14 @@ struct Floor: Codable, Hashable, Identifiable {
     // Device detection (optional so older project files still load).
     /// IT and IoT equipment found by the scan or added by hand, with their review status.
     var devices: [DetectedDevice]?
+    /// Identifies the coordinate frame the plan is in: it changes when a scan replaces the plan in
+    /// a new frame, and stays when a scan lined up with the old plan. The floor's saved ARKit map
+    /// (FloorMapStore) is used only while this matches. Nil for floors scanned before it existed.
+    var scanFrameId: String?
+    /// Scanning mode the floor was last scanned in (Office, Warehouse…). Sets what RF readiness requires.
+    var surveyEnvironment: SurveyEnvironment?
+    /// RF measurements imported from another survey tool, for calibration in the NMS. Passed through to the export.
+    var rfMeasurements: [RFMeasurement]?
 
     var hasGeometry: Bool { !walls.isEmpty }
 
@@ -319,12 +379,13 @@ struct Floor: Codable, Hashable, Identifiable {
 
     /// All plan points, for fitting drawings.
     var allPoints: [Vec2] {
-        walls.flatMap { [$0.start, $0.end] }
-            + obstacles.flatMap { $0.polygon }
-            + rooms.flatMap { $0.polygon }
-            + accessPoints.map { $0.position }
-            + openings.map { $0.center }
-            + (closets ?? []).map { $0.position }
+        var out: [Vec2] = walls.flatMap { [$0.start, $0.end] }
+        out += obstacles.flatMap { $0.polygon }
+        out += rooms.flatMap { $0.polygon }
+        out += accessPoints.map { $0.position }
+        out += openings.map { $0.center }
+        out += (closets ?? []).map { $0.position }
+        return out
     }
 }
 
