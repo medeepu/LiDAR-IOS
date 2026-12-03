@@ -121,7 +121,7 @@ struct ProjectListView: View {
                                       ("square.stack.3d.up", FloorVersioning.plural(p.floors.count, "floor") + " with plans and version history"),
                                       ("wifi.router", FloorVersioning.plural(p.floors.reduce(0) { $0 + $1.accessPoints.count }, "access point")),
                                       ("photo.on.rectangle", "Scans, photos and evidence")],
-                            confirmLabel: "Delete site", typeToConfirm: p.name.count <= 40 ? p.name : nil) {
+                            confirmLabel: "Delete site") {
                     store.delete(p.id)
                 }
             }

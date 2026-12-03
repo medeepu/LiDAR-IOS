@@ -12,6 +12,9 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.14.1", date: "3 Dec 2026", items: [
+            "Deleting a site no longer asks you to type its name. The confirmation sheet still lists what will be removed.",
+        ]),
         ReleaseNote(version: "0.14.0", date: "2 Dec 2026", items: [
             "Patch a room: re-scan one room after a change and only that room is replaced: its walls, doors, windows, objects and devices. The rest of the floor, the APs and the room's name and use stay. The scan lines up with the floor's saved map, or with the walls around the room; if it can't, nothing changes.",
             "Changed since last survey: the floor page shows what was added, removed, moved or changed between the latest survey and the one before, with a link to compare them on the plan. The export carries the same list.",
@@ -21,7 +24,7 @@ enum ReleaseNotes {
         ReleaseNote(version: "0.13.1", date: "2 Dec 2026", items: [
             "Fixed: a scan could stop with \"World tracking failure\" and a black camera, mostly on a re-scan that went on without lining up with the earlier scan. Tracking now starts afresh in that case, lining up gives up by itself after 30 seconds, and if tracking is still lost the room restarts once on its own.",
             "New scanning mode: Home, for houses and apartments.",
-            "Deletes and resets now ask in a themed sheet that lists what will be removed. Deleting a whole site asks you to type its name.",
+            "Deletes and resets now ask in a themed sheet that lists what will be removed.",
         ]),
         ReleaseNote(version: "0.13.0", date: "2 Dec 2026", items: [
             "AP detection evidence: an AP found in a scan keeps a close-up of the device, every sighting with how far away it was, how tightly the sightings agree (the AP is within so many centimetres), and whether it looks ceiling, wall or desk mounted and which way it faces.",
