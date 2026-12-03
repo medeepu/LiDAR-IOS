@@ -195,6 +195,8 @@ struct AppSettings: Codable, Hashable {
     var powerMode: PowerMode = .auto
     /// When the screen is kept from auto-locking.
     var keepAwake: KeepAwake = .whileOpen
+    /// Moving background and liquid-metal logo (decorative; PowerPolicy can still stop it).
+    var ambientMotion: AmbientMotion = .brief
 
     // Access point defaults
     var apVendor: String = ""
@@ -276,6 +278,7 @@ struct AppSettings: Codable, Hashable {
         haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? d.haptics
         powerMode = (try? c.decode(PowerMode.self, forKey: .powerMode)) ?? d.powerMode
         keepAwake = (try? c.decode(KeepAwake.self, forKey: .keepAwake)) ?? d.keepAwake
+        ambientMotion = (try? c.decode(AmbientMotion.self, forKey: .ambientMotion)) ?? d.ambientMotion
         apVendor = (try? c.decode(String.self, forKey: .apVendor)) ?? d.apVendor
         apModel = (try? c.decode(String.self, forKey: .apModel)) ?? d.apModel
         apMountHeightM = (try? c.decode(Double.self, forKey: .apMountHeightM)) ?? d.apMountHeightM

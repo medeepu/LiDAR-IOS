@@ -20,6 +20,8 @@ struct MaterialConfirmView: View {
     @State private var picking: PickTarget?
     @State private var working = false
     @State private var note: String?
+    /// Floor area and perimeter for the derived-geometry card, built once off the main thread.
+    @State private var outline: (area: Double, perimeter: Double)?
 
     private struct PickTarget: Identifiable { var id: String; var wallIds: Set<String>; var position: WallPosition? }
 
@@ -52,11 +54,21 @@ struct MaterialConfirmView: View {
         let lib = project.materials
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Material review").font(Theme.display(26)).foregroundStyle(Theme.text)
+                    Text("\(project.name) · \(floor.name)").font(Theme.caption).foregroundStyle(Theme.textDim)
+                }
+                .padding(.top, 6)
+                HStack(spacing: 8) {
+                    Chip(text: "Walls \(total)", color: Theme.accent, filled: true)
+                    Chip(text: "Openings (\(floor.openings.count))", color: Theme.textDim)
+                    if unknown > 0 { Chip(text: "\(unknown) unknown", color: Theme.amber) }
+                }
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        StatTile(value: "\(total)", label: "Walls")
-                        StatTile(value: "\(confirmed)", label: "Confirmed", tint: Theme.good)
-                        StatTile(value: "\(total - confirmed)", label: "To check", tint: total == confirmed ? Theme.textDim : Theme.warn)
+                    HStack(alignment: .top) {
+                        statCell("Walls", "\(total)")
+                        statCell("Confirmed", "\(confirmed)", tint: Theme.good)
+                        statCell("To check", "\(total - confirmed)", tint: total == confirmed ? Theme.textDim : Theme.amber)
                     }
                     Text("The scan can see a wall's shape and thickness, not what it's made of. Each wall starts from the building's usual construction, adjusted by its thickness, windows and photo. Confirm a group when it's right, or pick what it really is.")
                         .font(Theme.caption).foregroundStyle(Theme.textDim)
@@ -72,11 +84,68 @@ struct MaterialConfirmView: View {
                 .softSurface()
 
                 ForEach(groups) { g in groupCard(g, floor: floor, lib: lib) }
+
+                derivedGeometry(floor)
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, 8)
             .padding(.bottom, 30)
         }
+        .task(id: floor.walls.count) {
+            let f = floor
+            let o = await Task.detached(priority: .utility) { FloorOutlineBuilder.build(floor: f) }.value
+            outline = (o.areaM2, o.perimeterM)
+        }
+    }
+
+    private func statCell(_ label: String, _ value: String, tint: Color = Theme.text) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textDim)
+            Text(value).font(Theme.number(22)).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Perimeter, area, glazing and ceiling, in mono like the mockup's derived-geometry card.
+    private func derivedGeometry(_ f: Floor) -> some View {
+        let glazing = f.openings.filter { $0.kind == .window }.reduce(0.0) { $0 + $1.widthM * $1.heightM }
+        let wallLength = f.walls.reduce(0.0) { $0 + $1.length }
+        let unit = DisplayUnits.lengthUnit
+        func area(_ m2: Double) -> String {
+            let f = DisplayUnits.fromMetres(1)
+            return String(format: "%.1f %@²", m2 * f * f, unit)
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("\(f.name) derived geometry").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                Text("from the scan").font(Theme.mono).foregroundStyle(Theme.accent)
+            }
+            Divider().overlay(Theme.hairline)
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                GridRow {
+                    geo("Perimeter", outline.map { DisplayUnits.length($0.perimeter, digits: 1) } ?? "…")
+                    geo("Floor area", outline.map { area($0.area) } ?? "…")
+                }
+                GridRow {
+                    geo("Wall length", DisplayUnits.length(wallLength, digits: 1))
+                    geo("Glazing area", area(glazing))
+                }
+                GridRow {
+                    geo("Clear ceiling", f.ceilingHeightM.map { DisplayUnits.length($0, digits: 2) } ?? "Not measured")
+                    geo("Openings", "\(f.openings.count)")
+                }
+            }
+        }
+        .softSurface()
+    }
+
+    private func geo(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textDim)
+            Text(value).font(.custom("SpaceMono-Bold", size: 16, relativeTo: .body)).foregroundStyle(Theme.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Group card
@@ -87,40 +156,43 @@ struct MaterialConfirmView: View {
         let open = expanded.contains(g.id)
         let ids = Set(g.wallIds)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                Swatch(hex: m.colorHex, size: 26)
+            HStack(alignment: .top, spacing: 12) {
+                Swatch(hex: m.colorHex, size: 22).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(unknown ? "Not identified" : m.name).font(Theme.bodyBold)
-                        .foregroundStyle(unknown ? Theme.warn : Theme.text).lineLimit(2)
-                    Text("\(g.position.title) · \(g.wallIds.count) wall(s) · \(DisplayUnits.length(g.lengthM, digits: 1))")
-                        .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    Text("\(g.position.title) · \(unknown ? "Not identified" : shortName(m.name))").font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(unknown ? Theme.amber : Theme.text).lineLimit(2)
+                    Text("\(g.wallIds.count) wall\(g.wallIds.count == 1 ? "" : "s") · \(DisplayUnits.length(g.lengthM, digits: 1)) · \(Int((g.minConfidence * 100).rounded()))% conf")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textDim)
                 }
                 Spacer(minLength: 4)
                 if g.allConfirmed {
-                    Chip(text: "Confirmed", color: Theme.good)
+                    Image(systemName: "checkmark.circle").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.good)
                 } else if !unknown {
-                    Chip(text: g.minConfidence >= 0.7 ? "Likely" : "Unsure", color: g.minConfidence >= 0.7 ? Theme.accent : Theme.warn)
+                    Text(String(format: "-%.1f dB", m.attenuationDb.ghz5)).font(Theme.mono).foregroundStyle(Theme.amber)
                 }
-            }
-            if !unknown {
-                Text(String(format: "Loses about %.0f dB at 5 GHz per wall", m.attenuationDb.ghz5))
-                    .font(Theme.caption).foregroundStyle(Theme.textFaint)
             }
 
             if !g.allConfirmed {
-                // One tap: confirm, or switch the whole group to a likely alternative.
+                if !unknown {
+                    Divider().overlay(Theme.hairline)
+                    HStack(spacing: 10) {
+                        Text("Suggested: \(shortName(m.name))").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textDim)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Button { apply(g.materialId, to: ids, position: g.position) } label: {
+                            Text("Confirm \(shortName(m.name))")
+                                .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                .foregroundStyle(Theme.onAccent)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.accent))
+                        }
+                        .buttonStyle(TactileStyle(scale: 0.95))
+                        .accessibilityLabel("Confirm \(g.wallIds.count - g.confirmed) walls as \(m.name)")
+                    }
+                }
+                // Or switch the whole group to a likely alternative in one tap.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        if !unknown {
-                            Button { apply(g.materialId, to: ids, position: g.position) } label: {
-                                Label("Confirm \(g.wallIds.count - g.confirmed)", systemImage: "checkmark")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.onAccent)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent))
-                            }
-                            .buttonStyle(TactileStyle(scale: 0.94))
-                        }
                         ForEach(alternatives(g, lib: lib), id: \.self) { alt in
                             FilterChip(text: shortName(lib.material(alt).name), selected: false) { apply(alt, to: ids, position: g.position) }
                         }

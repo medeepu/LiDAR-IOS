@@ -75,7 +75,7 @@ struct SplitScanLayout<Camera: View, Plan: View>: View {
                         Image(systemName: focus == which ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(.ultraThinMaterial))
+                            .background(Circle().fill(Theme.hud))
                     }
                     .accessibilityLabel(focus == which ? "Split view" : (which == .camera ? "Camera full screen" : "Blueprint full screen"))
                     .padding(10)
@@ -100,6 +100,6 @@ struct ScanPaneLabel: View {
         }
         .foregroundStyle(Theme.accent)
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Capsule().fill(.ultraThinMaterial))
+        .background(Capsule().fill(Theme.hud))
     }
 }

@@ -7,9 +7,39 @@ import ModelIO
 // 3D views of a floor: the model built from the plan (walls with their materials, doors,
 // windows, objects, APs and devices, with layers), and the raw LiDAR mesh from the last scan.
 //
-// Heat and battery: SceneKit draws only when the picture changes (rendersContinuously off, 30 fps
-// cap while you move it). The model is rebuilt only when the plan or the layers change; the
-// mesh file is read once, off the main thread, and only when the mesh view is opened.
+// Heat and battery: SceneKit draws only when the picture changes (rendersContinuously off), so a
+// still model costs nothing. While you move it: 60 fps when the phone is cool (30 when warm or in
+// Low Power Mode, 20 when hot). Soft shadows and ambient occlusion ("studio" look, 0.18) are only
+// drawn when live effects are at full; they switch off as the phone warms. The model is rebuilt
+// only when the plan, the layers or the appearance change; the mesh file is read once, off the
+// main thread, and only when the mesh view is opened.
+
+/// A camera position the 3D view can glide to.
+enum Model3DViewpoint: String, CaseIterable, Identifiable {
+    case iso, top, front
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .iso: return "3D"
+        case .top: return "Top"
+        case .front: return "Front"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .iso: return "cube"
+        case .top: return "square.grid.3x3"
+        case .front: return "building.columns"
+        }
+    }
+}
+
+/// Asks the 3D view to glide to a viewpoint; `nonce` changes on every tap, so tapping the same
+/// viewpoint again re-centres the model.
+struct Model3DCameraRequest: Equatable {
+    var viewpoint: Model3DViewpoint = .iso
+    var nonce = 0
+}
 
 /// What a tap in the 3D model hit.
 enum Model3DPick: Equatable {
@@ -30,10 +60,13 @@ struct Model3DView: UIViewRepresentable {
     let project: SiteProject
     let floorId: String
     let prefs: ViewPrefs
+    var camera = Model3DCameraRequest()
     var onPick: (Model3DPick) -> Void = { _ in }
 
     final class Coordinator: NSObject {
         var key = ""
+        var cameraNonce = 0
+        var frame = Studio3D.Frame(center: SCNVector3Zero, span: 4)
         var onPick: (Model3DPick) -> Void = { _ in }
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard let v = g.view as? SCNView else { return }
@@ -53,34 +86,84 @@ struct Model3DView: UIViewRepresentable {
         return "\(floorId)|\(project.updatedAt.timeIntervalSince1970)|\(layers)|\(groups)|\(fams)"
     }
 
+    private func fullKey(_ context: Context) -> String {
+        "\(key)|\(context.environment.colorScheme == .dark ? "d" : "l")|\(PowerMonitor.shared.tier.rawValue)"
+    }
+
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
-        v.backgroundColor = UIColor(BlueprintRenderer.paper)
+        let tier = PowerMonitor.shared.tier
+        let dark = context.environment.colorScheme == .dark
+        v.backgroundColor = Studio3D.horizon(dark: dark)
         v.allowsCameraControl = true
-        v.autoenablesDefaultLighting = true
-        v.antialiasingMode = .multisampling2X
+        v.autoenablesDefaultLighting = false
+        v.antialiasingMode = tier == .minimal ? .none : .multisampling2X
         v.rendersContinuously = false
-        v.preferredFramesPerSecond = 30
+        v.preferredFramesPerSecond = Studio3D.fps(tier)
         v.defaultCameraController.interactionMode = .orbitTurntable
         v.defaultCameraController.inertiaEnabled = true
+        v.defaultCameraController.inertiaFriction = 0.08
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         v.addGestureRecognizer(tap)
         context.coordinator.onPick = onPick
-        context.coordinator.key = key
-        v.scene = Self.scene(project: project, floorId: floorId, prefs: prefs)
+        context.coordinator.key = fullKey(context)
+        context.coordinator.cameraNonce = camera.nonce
+        let (scene, frame) = Self.scene(project: project, floorId: floorId, prefs: prefs, dark: dark, tier: tier)
+        context.coordinator.frame = frame
+        v.scene = scene
+        if let cam = scene.rootNode.childNode(withName: "camera", recursively: false) {
+            v.pointOfView = cam
+            v.defaultCameraController.target = frame.center
+            // A short glide in from further out, like a model coming into view. Skipped with
+            // Reduce Motion or when the phone is warm.
+            if tier == .full && !UIAccessibility.isReduceMotionEnabled {
+                let end = cam.position
+                cam.position = Studio3D.flyInStart(frame)
+                cam.look(at: frame.center)
+                SCNTransaction.begin()
+                SCNTransaction.animationDuration = 1.1
+                SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
+                cam.position = end
+                cam.look(at: frame.center)
+                SCNTransaction.commit()
+            }
+        }
         return v
     }
 
     func updateUIView(_ v: SCNView, context: Context) {
         context.coordinator.onPick = onPick
-        guard context.coordinator.key != key else { return }
-        context.coordinator.key = key
-        // Keep the user's viewpoint when only layers change.
-        let pov = v.pointOfView?.transform
-        v.scene = Self.scene(project: project, floorId: floorId, prefs: prefs)
-        if let pov, let cam = v.scene?.rootNode.childNode(withName: "camera", recursively: false) {
-            cam.transform = pov
-            v.pointOfView = cam
+        let k = fullKey(context)
+        if context.coordinator.key != k {
+            context.coordinator.key = k
+            let tier = PowerMonitor.shared.tier
+            let dark = context.environment.colorScheme == .dark
+            v.backgroundColor = Studio3D.horizon(dark: dark)
+            v.antialiasingMode = tier == .minimal ? .none : .multisampling2X
+            v.preferredFramesPerSecond = Studio3D.fps(tier)
+            // Keep the user's viewpoint when only layers change.
+            let pov = v.pointOfView?.transform
+            let (scene, frame) = Self.scene(project: project, floorId: floorId, prefs: prefs, dark: dark, tier: tier)
+            context.coordinator.frame = frame
+            v.scene = scene
+            if let cam = scene.rootNode.childNode(withName: "camera", recursively: false) {
+                if let pov { cam.transform = pov }
+                v.pointOfView = cam
+                v.defaultCameraController.target = frame.center
+            }
+        }
+        if context.coordinator.cameraNonce != camera.nonce {
+            context.coordinator.cameraNonce = camera.nonce
+            guard let cam = v.pointOfView else { return }
+            let frame = context.coordinator.frame
+            v.defaultCameraController.target = frame.center
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.7
+            SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.8, 0.25, 1)
+            cam.position = Studio3D.position(camera.viewpoint, frame)
+            cam.look(at: frame.center, up: camera.viewpoint == .top ? SCNVector3(0, 0, -1) : SCNVector3(0, 1, 0),
+                     localFront: SCNNode.localFront)
+            SCNTransaction.commit()
         }
     }
 
@@ -95,18 +178,16 @@ struct Model3DView: UIViewRepresentable {
         coordinator.onPick = { _ in }
     }
 
-    static func scene(project: SiteProject, floorId: String, prefs: ViewPrefs) -> SCNScene {
+    static func scene(project: SiteProject, floorId: String, prefs: ViewPrefs, dark: Bool, tier: PowerTier) -> (SCNScene, Studio3D.Frame) {
         let mesh = Mesh3D.build(project: project, options: prefs.meshOptions(floorId: floorId))
         let scene = USDZExporter.scene(for: mesh)
+        Studio3D.refineMaterials(scene)
         addDeviceIcons(to: scene, project: project)
         let pts = mesh.groups.flatMap { $0.vertices }
         addCamera(to: scene, points: pts)
-        let ambient = SCNNode()
-        ambient.light = SCNLight()
-        ambient.light?.type = .ambient
-        ambient.light?.intensity = 350
-        scene.rootNode.addChildNode(ambient)
-        return scene
+        let frame = Studio3D.Frame(points: pts)
+        Studio3D.dress(scene, frame: frame, dark: dark, tier: tier)
+        return (scene, frame)
     }
 
     /// Puts each device's network icon on a small plate above its marker, always facing the
@@ -165,12 +246,15 @@ struct ScanMeshView: View {
     let url: URL?
     @State private var scene: SCNScene?
     @State private var failed = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
-            BlueprintRenderer.paper
+            Color(uiColor: Studio3D.horizon(dark: scheme == .dark))
             if let scene {
-                SceneView(scene: scene, options: [.allowsCameraControl, .autoenablesDefaultLighting])
+                SceneView(scene: scene, options: [.allowsCameraControl],
+                          preferredFramesPerSecond: Studio3D.fps(PowerMonitor.shared.tier),
+                          antialiasingMode: PowerMonitor.shared.tier == .minimal ? .none : .multisampling2X)
             } else if url == nil {
                 message("No LiDAR mesh on this floor. It is saved by scans on a LiDAR iPhone, unless the review chose not to keep it.")
             } else if failed {
@@ -206,6 +290,7 @@ struct ScanMeshView: View {
             if let loaded {
                 let pts = Self.bounds(loaded)
                 Model3DView.addCamera(to: loaded, points: pts)
+                Studio3D.dress(loaded, frame: Studio3D.Frame(points: pts), dark: scheme == .dark, tier: PowerMonitor.shared.tier)
                 scene = loaded
             } else {
                 failed = true
@@ -237,21 +322,21 @@ struct Model3DLayersSheet: View {
                                                       set: { on in if on { prefs.model.insert(l) } else { prefs.model.remove(l) } }))
                     }
                 } header: { Text("Show in 3D") }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     ForEach(ObjectGroup.allCases) { g in
                         Toggle(g.title, isOn: Binding(get: { !prefs.hiddenGroups.contains(g) },
                                                       set: { on in if on { prefs.hiddenGroups.remove(g) } else { prefs.hiddenGroups.insert(g) } }))
                     }
                 } header: { Text("Object types") }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     ForEach(DeviceFamily.allCases) { f in
                         Toggle(f.title, isOn: Binding(get: { !prefs.hiddenDeviceFamilies.contains(f) },
                                                       set: { on in if on { prefs.hiddenDeviceFamilies.remove(f) } else { prefs.hiddenDeviceFamilies.insert(f) } }))
                     }
                 } header: { Text("Device types") }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     Button("Save as the 3D default") {
                         var s = AppSettingsStore.shared.settings.views
@@ -265,7 +350,7 @@ struct Model3DLayersSheet: View {
                 } footer: {
                     Text("Object and device types are shared with the 2D plan's defaults.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .scrollContentBackground(.hidden)
             .themedBackground()

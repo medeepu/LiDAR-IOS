@@ -132,7 +132,7 @@ struct NewScanSheet: View {
                 Spacer(minLength: 0)
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.accent : Theme.textFaint)
             }
-            .softSurface(fill: on ? Theme.surfaceHigh : Theme.surface)
+            .softSurface(fill: on ? Theme.accent.opacity(0.14) : Theme.glassFill)
             .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
                 .strokeBorder(on ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1.2))
         }

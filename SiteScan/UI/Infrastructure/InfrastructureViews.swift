@@ -369,7 +369,7 @@ struct ClosetEditorSheet: View {
                         ValueRow(label: "Patch panel height", value: DisplayUnits.length(closet.rackHeightM))
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     ForEach($closet.switches.withDefault([])) { $sw in
                         VStack(alignment: .leading, spacing: 6) {
@@ -389,11 +389,11 @@ struct ClosetEditorSheet: View {
                 } footer: {
                     Text("Ports and PoE budget are checked against the APs cabled to each switch.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Notes") {
                     TextField("Location, access, labels", text: Binding(get: { closet.notes ?? "" }, set: { closet.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     PhotosCard(projectId: projectId, files: closet.photoFiles ?? [], prefix: "closet_\(closet.id)",
                                onAdd: { f in closet.photoFiles = (closet.photoFiles ?? []) + [f] },
@@ -408,7 +408,7 @@ struct ClosetEditorSheet: View {
                         Button("Move on the plan") { onSave(closet); dismiss(); onMove() }
                         Button("Delete closet", role: .destructive) { onDelete(); dismiss() }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()
@@ -468,7 +468,7 @@ struct CableRunSheet: View {
                             }
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     if let e = estimate(project, floor) {
                         Section {
@@ -484,7 +484,7 @@ struct CableRunSheet: View {
                         } header: {
                             Text("Length")
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                     }
 
                     Section("Allowances") {
@@ -496,7 +496,7 @@ struct CableRunSheet: View {
                         Stepper(value: $run.patchAllowanceM, in: 0...10, step: 0.5) { ValueRow(label: "Patch cords", value: String(format: "%.1f m", run.patchAllowanceM)) }
                         TextField("Cable type", text: $run.cableType)
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     let switches = candidates.first { $0.0.id == run.closetId }?.0.switches ?? []
                     Section("Switch port") {
@@ -513,7 +513,7 @@ struct CableRunSheet: View {
                             Text("802.3bt type 4, 90 W").tag(90.0)
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
 
                     Section {
                         Button("Delete cable run", role: .destructive) {
@@ -521,7 +521,7 @@ struct CableRunSheet: View {
                             dismiss()
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()

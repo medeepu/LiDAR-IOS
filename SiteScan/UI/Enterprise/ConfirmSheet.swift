@@ -106,7 +106,7 @@ struct ConfirmSheetView: View {
                     TextField(need, text: $typed)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .padding(.horizontal, 12).frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surface)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.glassFill)
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(unlocked ? tint.opacity(0.6) : Theme.hairline, lineWidth: 1)))
                 }

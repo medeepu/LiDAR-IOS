@@ -12,6 +12,16 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.0", date: "3 Dec 2026", items: [
+            "A new look: deep teal with amber for attention, Syne headings and Space Mono numbers. A slow liquid gradient sits behind every screen (teal and a warm haze; pale mint-grey in light mode). Buttons, the search bar and the floating controls on plans are Liquid Glass on iOS 26, and frosted glass on earlier iOS. Cards are see-through glass with a lit edge.",
+            "Settings is organised into sections (Survey, Planning, Data, App), each page into sub-sections. Every row has a one-line description and its value in a pill, a switch or a stepper on the right. Your profile card is at the top and Reset settings at the bottom; search finds any setting and shows where it lives.",
+            "Scan screen: the pills and panels over the camera are solid instead of a live blur, which redrew with every camera frame. Same look, less heat.",
+            "AP pairs is now AP-to-AP paths: the selected pair drawn as a ray over the floor plan, with an amber dot on each wall it crosses, its loss, the AP height and the walls in between; every pair below as a card with what it crosses and its distance; and Verify & export at the bottom.",
+            "Confirm materials is laid out as a material review: walls, openings and unknown counts at the top, each wall group with its loss and confidence and a Confirm button for the suggested material, and a derived geometry card (perimeter, floor area, wall length, glazing, clear ceiling).",
+            "The SiteScan mark is now liquid metal: it flows like poured chrome on Home, the welcome screens, About and What's new. The app icon matches.",
+            "3D view: a studio look with a soft sky backdrop that also lights the model, sun shadows, shading where walls meet the floor, and a short glide in when it opens. New 3D, Top and Front buttons glide the camera to that view; tap again to re-centre.",
+            "Settings › Power and heat › Background motion: Off, Briefly when a screen opens (default) or While the phone is cool. Motion never runs during a scan or AR screen, in Low Power Mode, once the phone is warm, or with Reduce Motion. Only Home, About and the welcome screens ever move, at up to 30 frames a second; everywhere else the gradient is drawn once and holds still.",
+        ]),
         ReleaseNote(version: "0.17.0", date: "3 Dec 2026", items: [
             "Add rooms: scan a big floor over several sessions. Scan a few rooms, finish, and come back later (an hour or days) to add more. The new rooms are added to the plan; rooms already there are never replaced. A wall seen from both sessions is kept once, with its material and thickness.",
             "The floor page shows the doorways that lead to unscanned space. Pick one to start from. While you scan, the earlier rooms show faintly on the live plan once the app has lined up.",

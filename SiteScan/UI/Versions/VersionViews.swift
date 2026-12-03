@@ -262,7 +262,7 @@ struct VersionDetailView: View {
         Label(text, systemImage: "square.split.2x1")
             .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity).padding(.vertical, 13)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.glassFill).glassRim(RoundedRectangle(cornerRadius: 12, style: .continuous)))
     }
 
     private func previousNumber(_ f: Floor, _ v: ScanVersion) -> Int? {
@@ -292,14 +292,14 @@ struct SaveVersionSheet: View {
                     } header: {
                         Text("Saves as v\(FloorVersioning.nextNumber(floor))")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section("What changed") {
                         let prev = FloorVersioning.latest(floor).flatMap { store.snapshot(projectId: projectId, floorId: floorId, number: $0.number) }
                         ForEach(prev.map { FloorVersioning.changes(from: $0, to: floor) } ?? ["First version of this floor"], id: \.self) { c in
                             Text(c).font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()

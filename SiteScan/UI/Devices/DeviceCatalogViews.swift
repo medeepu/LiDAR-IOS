@@ -142,21 +142,21 @@ struct DeviceModelDetailView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Physical") {
                     LabeledContent("Mounting", value: m.mounting.label)
                     if let s = m.sizeText { LabeledContent("Size (W × D × H)", value: s) }
                     if let p = m.poeW { LabeledContent("PoE", value: String(format: "%.1f W", p)) }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     LabeledContent("Radios", value: m.radios.isEmpty ? "None" : m.radios.joined(separator: ", "))
                     if let b = m.blockingDb { LabeledContent("Blocking at 5 GHz", value: String(format: "%.0f dB", b)) }
                     if let rf = m.rfNote { Text(rf).font(Theme.body).foregroundStyle(Theme.text) }
                 } header: { Text("Wi-Fi") }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if let n = m.notes, !n.isEmpty {
-                    Section("Notes") { Text(n) }.listRowBackground(Theme.surface)
+                    Section("Notes") { Text(n) }.listRowBackground(Theme.glassFill)
                 }
                 Section {
                     LabeledContent("Source", value: m.source == "starter" ? "Built in" : (m.source == "custom" ? "Added on this phone" : m.source))
@@ -167,7 +167,7 @@ struct DeviceModelDetailView: View {
                         Button("Put back the built-in values", role: .destructive) { confirmRevert = true }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle(m.title)
@@ -219,14 +219,14 @@ struct DeviceModelEditorSheet: View {
                         ForEach(DeviceMounting.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     number("Width", $width, "m")
                     number("Depth", $depth, "m")
                     number("Height", $height, "m")
                     number("PoE draw", $poe, "W")
                 } header: { Text("Size and power") } footer: { Text("Leave blank when not known.") }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section {
                     TextField("Radios (comma separated)", text: $radios)
                     number("Blocking at 5 GHz", $blocking, "dB")
@@ -234,11 +234,11 @@ struct DeviceModelEditorSheet: View {
                 } header: { Text("Wi-Fi") } footer: {
                     Text("Blocking: extra loss for signal passing through or just behind it (a fridge or steel cabinet is 15 to 20 dB). Describe interference, such as a microwave on 2.4 GHz channels 6 to 11.")
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Notes") {
                     TextField("Notes", text: Binding(get: { model.notes ?? "" }, set: { model.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             .themedForm()
             .navigationTitle(isNew ? "New model" : "Edit model")
@@ -301,7 +301,7 @@ struct DeviceModelPicker: View {
                     HStack { Text("No catalogue model").foregroundStyle(Theme.text); Spacer(); if selectedId == nil { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } }
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
             Section {
                 ForEach(list) { m in
                     Button {
@@ -317,7 +317,7 @@ struct DeviceModelPicker: View {
                         .font(Theme.caption)
                 }
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("Catalogue model")

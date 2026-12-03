@@ -439,7 +439,7 @@ struct PlaceRoomsView: View {
             }
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity).frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surface)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.glassFill)
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline)))
         }
         .buttonStyle(TactileStyle())

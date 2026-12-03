@@ -27,7 +27,7 @@ struct SiteRFSettingsView: View {
             } footer: {
                 Text(Regulatory.caveat)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             ForEach(WiFiBand.allCases) { band in bandSection(band) }
 
@@ -46,7 +46,7 @@ struct SiteRFSettingsView: View {
             } footer: {
                 Text("Each room is planned against its area type's profile, or its own override on the room screen. Rooms with no area type use the default.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             Section {
                 Stepper(String(format: "Client height %.1f m", prop.clientHeightM), value: propBinding(\.clientHeightM), in: 0.5...2.5, step: 0.1)
@@ -67,7 +67,7 @@ struct SiteRFSettingsView: View {
             } footer: {
                 Text("The planner predicts signal from the plan: free-space loss to 1 m, this exponent beyond it, plus every wall, door, window, rack row and floor slab on the way, with the AP's antenna pattern. The fade margin covers people and furniture. Walls are counted one by one, so the exponent stays close to 2.5.")
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
 
             let warnings = rf.warnings()
             if !warnings.isEmpty {
@@ -76,13 +76,13 @@ struct SiteRFSettingsView: View {
                         Label(w, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
             }
             Section("Notes") {
                 TextField("Controller, SSIDs, change window…", text: Binding(get: { rf.notes ?? "" }, set: { rf.notes = $0.isEmpty ? nil : $0 }),
                           axis: .vertical)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Theme.glassFill)
         }
         .themedForm()
         .navigationTitle("RF settings")
@@ -152,7 +152,7 @@ struct SiteRFSettingsView: View {
         } footer: {
             if !allowed { Text("Not allowed in \(rf.domain.name).") }
         }
-        .listRowBackground(Theme.surface)
+        .listRowBackground(Theme.glassFill)
     }
 
     /// Tap channels to limit the plan to them. None picked means all allowed channels.
@@ -295,7 +295,7 @@ struct RequirementProfileEditor: View {
                     TextField("Name", text: $profile.name)
                     Toggle("No coverage needed", isOn: $profile.noCoverage)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if !profile.noCoverage {
                     Section("Signal") {
                         dbmStepper("Primary signal", value: $profile.minSignalDbm)
@@ -303,7 +303,7 @@ struct RequirementProfileEditor: View {
                         Stepper(value: $profile.minSNRDb, in: 5...45) { ValueRow(label: "SNR", value: "\(Int(profile.minSNRDb)) dB") }
                         optionalStepper("Data rate", value: $profile.minDataRateMbps, defaultValue: 24, range: 1...1200, unit: "Mbps", step: 6)
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section {
                         Stepper(value: Binding(get: { profile.maxUsersPerAP ?? 0 }, set: { profile.maxUsersPerAP = $0 == 0 ? nil : $0 }), in: 0...200, step: 5) {
                             ValueRow(label: "Users per AP", value: profile.maxUsersPerAP.map { "up to \($0)" } ?? "No limit")
@@ -314,7 +314,7 @@ struct RequirementProfileEditor: View {
                     } header: { Text("Capacity") } footer: {
                         Text("People per room come from its area type (m² per person, devices per person). The planner adds APs where a room has more devices than this allows. Typical values; tune them to the apps in use.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section("Location and interference") {
                         Stepper(value: Binding(get: { profile.minAudibleAPs ?? 0 }, set: { profile.minAudibleAPs = $0 == 0 ? nil : $0; if $0 > 0 && profile.audibleLevelDbm == nil { profile.audibleLevelDbm = -75 } }),
                                 in: 0...6) {
@@ -327,7 +327,7 @@ struct RequirementProfileEditor: View {
                             ValueRow(label: "Max co-channel APs", value: profile.maxCoChannelAPs.map { "\($0)" } ?? "Any")
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     Section("Bands") {
                         ForEach(WiFiBand.allCases) { b in
                             Toggle(b.label, isOn: Binding(get: { profile.bands.contains(b) }, set: { on in
@@ -335,15 +335,15 @@ struct RequirementProfileEditor: View {
                             }))
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
                 Section("Notes") {
                     TextField("Notes", text: Binding(get: { profile.notes ?? "" }, set: { profile.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if let onDelete, !isNew {
                     Section { Button("Delete profile", role: .destructive) { onDelete(); dismiss() } }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()
@@ -478,7 +478,7 @@ struct AreaTypeEditor: View {
                     Picker("Requirement", selection: $area.profileId) { ForEach(profiles) { Text($0.name).tag($0.id) } }
                     Toggle("Outdoor", isOn: $area.outdoor)
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 Section("Capacity (for the planner)") {
                     Stepper(value: Binding(get: { area.m2PerPerson ?? 0 }, set: { area.m2PerPerson = $0 == 0 ? nil : $0 }), in: 0...200, step: 1) {
                         ValueRow(label: "Area per person", value: area.m2PerPerson.map { String(format: "%.0f m²", $0) } ?? "Not set")
@@ -487,10 +487,10 @@ struct AreaTypeEditor: View {
                         ValueRow(label: "Devices per person", value: area.devicesPerPerson.map { String(format: "%.1f", $0) } ?? "Not set")
                     }
                 }
-                .listRowBackground(Theme.surface)
+                .listRowBackground(Theme.glassFill)
                 if let onDelete, !isNew {
                     Section { Button("Delete area type", role: .destructive) { onDelete(); dismiss() } }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                 }
             }
             .themedForm()

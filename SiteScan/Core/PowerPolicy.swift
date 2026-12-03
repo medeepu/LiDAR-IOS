@@ -149,3 +149,56 @@ struct Throttle {
     }
     mutating func reset() { last = -.infinity }
 }
+
+/// User setting: the slow-moving background gradient and the liquid-metal logo (the 0.18 look).
+/// Purely decorative, so it is the first thing to stop when the phone needs to save power.
+enum AmbientMotion: String, Codable, CaseIterable, Identifiable {
+    /// Everything holds still: the gradient and logo are drawn once and never redrawn.
+    case off
+    /// Moves for a few seconds after a screen opens, then eases to a stop.
+    case brief
+    /// Keeps moving while the screen is open and the phone is cool.
+    case always
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .off: return "Off"
+        case .brief: return "Briefly when a screen opens"
+        case .always: return "While the phone is cool"
+        }
+    }
+
+    /// Highest frame rate the ambient effects ever ask for.
+    static let maxFPS: Double = 30
+    /// How long Brief runs at full speed, and how long it then takes to ease to a stop.
+    static let briefRunS: Double = 12
+    static let briefEaseS: Double = 3
+
+    /// Whether ambient motion may run now. It never runs during a scan or AR screen, in Low Power
+    /// Mode, once the phone is past Cool, when live effects are not at full, or with Reduce Motion.
+    static func allowed(setting: AmbientMotion, tier: PowerTier, thermal: ThermalLevel,
+                        lowPowerMode: Bool, activeScans: Int, reduceMotion: Bool) -> Bool {
+        setting != .off && tier == .full && thermal == .nominal && !lowPowerMode && activeScans == 0 && !reduceMotion
+    }
+
+    /// Seconds of animation time after `elapsed` real seconds. Brief runs at full speed, then
+    /// slows smoothly to a stop (speed falls linearly to zero), so it never jumps or snaps.
+    func animationTime(elapsed: Double) -> Double {
+        let e = max(0, elapsed)
+        switch self {
+        case .off: return 0
+        case .always: return e
+        case .brief:
+            let run = Self.briefRunS, ease = Self.briefEaseS
+            if e <= run { return e }
+            let s = min(e - run, ease)
+            return run + s - s * s / (2 * ease)
+        }
+    }
+
+    /// True once Brief has eased to a stop (the clock can be paused).
+    func finished(elapsed: Double) -> Bool {
+        self == .brief && elapsed >= Self.briefRunS + Self.briefEaseS
+    }
+}

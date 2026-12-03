@@ -277,7 +277,7 @@ struct SearchField: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.glassFill))
     }
 }
 

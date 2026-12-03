@@ -31,8 +31,8 @@ struct HomeView: View {
                         Text("Search sites, floors, rooms, APs, MACs").font(Theme.body).foregroundStyle(Theme.textFaint)
                         Spacer()
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 13)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .liquidGlass(in: Capsule(), interactive: true)
                 }
                 .buttonStyle(TactileStyle(scale: 0.98))
 
@@ -136,7 +136,8 @@ struct HomeView: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, 40)
         }
-        .themedBackground()
+        // Home is one of the few screens whose gradient moves (briefly, within PowerPolicy).
+        .themedBackground(animated: true)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { refreshOpenScans() }
         .onChange(of: store.projects.map(\.updatedAt)) { _, _ in refreshOpenScans() }
@@ -167,18 +168,27 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "viewfinder").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.accent)
-                Eyebrow("SiteScan", color: Theme.accent)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                LiquidMark(size: 30)
+                    .padding(9)
+                    .liquidGlass(in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("SiteScan").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text("RF environment survey").font(Theme.caption).foregroundStyle(Theme.textDim)
+                }
                 Spacer()
                 if !settings.settings.surveyorName.isEmpty {
-                    Text(settings.settings.surveyorName).font(Theme.caption).foregroundStyle(Theme.textDim)
+                    Text(settings.settings.surveyorName).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .liquidGlass(in: Capsule())
                 }
             }
-            Text("Every wall,\nmeasured.").font(Theme.serif(34)).foregroundStyle(Theme.text).lineSpacing(2)
+            Text("Every wall,\nmeasured.")
+                .font(Theme.serif(38)).lineSpacing(1)
+                .foregroundStyle(LinearGradient(colors: [Theme.text, Theme.text, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        .padding(.top, 24)
+        .padding(.top, 20)
     }
 
     private var quickActions: some View {
@@ -481,7 +491,7 @@ struct RecentsView: View {
                             Text("\(p.name) · \(e.openedAt.formatted(.relative(presentation: .named)))").font(Theme.caption).foregroundStyle(Theme.textDim)
                         }
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                 }
             }
         }
@@ -526,7 +536,7 @@ struct SearchView: View {
                                 }
                             }
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                     }
                 }
             }

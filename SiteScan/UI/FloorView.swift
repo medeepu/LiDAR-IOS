@@ -290,7 +290,7 @@ struct FloorView: View {
                         Button { fullMode = .model3D; showFullBlueprint = true } label: {
                             Label("3D", systemImage: "cube").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
                                 .padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(Capsule().fill(Theme.surfaceHigh.opacity(0.92)))
+                                .liquidGlass(in: Capsule(), interactive: true)
                         }
                         .buttonStyle(TactileStyle(scale: 0.92))
                         .padding(12)
@@ -450,7 +450,7 @@ struct FloorView: View {
                     Label("Timeline", systemImage: "clock.arrow.circlepath")
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                         .frame(maxWidth: .infinity).padding(.vertical, 15)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.glassFill).glassRim(RoundedRectangle(cornerRadius: 12, style: .continuous)))
                 }
                 .buttonStyle(TactileStyle())
             }
@@ -808,7 +808,7 @@ struct FloorSettingsView: View {
                     } footer: {
                         Text("Elevation stacks floors for cross-floor AP distances and signal through the slab. A scan can't measure it, so enter it from drawings or by level. The scan sets the ceiling height from the tallest wall; correct it here.")
                     }
-                    .listRowBackground(Theme.surface)
+                    .listRowBackground(Theme.glassFill)
                     if let buildings = store.project(projectId)?.buildings, buildings.count > 1 {
                         Section {
                             Picker("Building", selection: binding(\.buildingId, floor.buildingId)) {
@@ -817,7 +817,7 @@ struct FloorSettingsView: View {
                         } footer: {
                             Text("Moves this floor, with its history, to another building of the site.")
                         }
-                        .listRowBackground(Theme.surface)
+                        .listRowBackground(Theme.glassFill)
                     }
                 }
             }
@@ -850,6 +850,7 @@ struct BlueprintScreen: View {
     @State private var layers = BlueprintLayers(prefs: AppSettingsStore.shared.settings.views)
     @State private var prefs3D = AppSettingsStore.shared.settings.views
     @State private var show3DLayers = false
+    @State private var camera3D = Model3DCameraRequest()
     @State private var selectedId: String?
     @State private var inspectWall: IdentifiedString?
     @State private var editAP: AccessPoint?
@@ -871,7 +872,7 @@ struct BlueprintScreen: View {
                                         beamwidths: APDefaults.beamwidths(floor),
                                         onTapDevice: { id in selectedId = id; openDevice = IdentifiedString(id: id) })
                     case .model3D:
-                        Model3DView(project: project, floorId: floor.id, prefs: prefs3D) { pick in
+                        Model3DView(project: project, floorId: floor.id, prefs: prefs3D, camera: camera3D) { pick in
                             switch pick {
                             case .wall(let id): inspectWall = IdentifiedString(id: id)
                             case .ap(let id): editAP = floor.accessPoints.first { $0.id == id }
@@ -882,11 +883,13 @@ struct BlueprintScreen: View {
                         .overlay(alignment: .topTrailing) {
                             Button { show3DLayers = true } label: {
                                 Image(systemName: "square.3.layers.3d").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                                    .frame(width: 38, height: 38).background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
+                                    .frame(width: 40, height: 40).liquidGlass(in: Circle(), interactive: true)
                             }
+                            .buttonStyle(TactileStyle(scale: 0.92))
                             .padding(12)
                             .accessibilityLabel("3D layers")
                         }
+                        .overlay(alignment: .bottom) { viewpointBar }
                     case .scanMesh:
                         ScanMeshView(url: meshURL(floor))
                     }
@@ -913,6 +916,28 @@ struct BlueprintScreen: View {
         }
     }
 
+    /// 3D, Top and Front: the camera glides to that view (tap again to re-centre).
+    private var viewpointBar: some View {
+        HStack(spacing: 4) {
+            ForEach(Model3DViewpoint.allCases) { v in
+                Button {
+                    Haptics.select()
+                    camera3D = Model3DCameraRequest(viewpoint: v, nonce: camera3D.nonce + 1)
+                } label: {
+                    Label(v.title, systemImage: v.symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(camera3D.viewpoint == v ? Theme.onAccent : Theme.text)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background { if camera3D.viewpoint == v { Capsule().fill(Theme.accentGradient) } }
+                }
+                .buttonStyle(TactileStyle(scale: 0.94))
+            }
+        }
+        .padding(5)
+        .liquidGlass(in: Capsule())
+        .padding(.bottom, 24)
+    }
+
     /// The newest LiDAR mesh file of the floor's scans.
     private func meshURL(_ f: Floor) -> URL? {
         guard let name = f.scanFiles.filter({ $0.hasSuffix("_mesh.obj") }).sorted().last else { return nil }
@@ -925,7 +950,7 @@ struct BlueprintScreen: View {
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
-                        .frame(width: 38, height: 38).background(Circle().fill(Theme.surfaceHigh.opacity(0.92)))
+                        .frame(width: 40, height: 40).liquidGlass(in: Circle(), interactive: true)
                 }
                 .buttonStyle(TactileStyle(scale: 0.9))
                 VStack(alignment: .leading, spacing: 2) {
