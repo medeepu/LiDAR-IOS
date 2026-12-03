@@ -33,6 +33,7 @@ struct FloorView: View {
     @State private var showRetention = false
     @State private var openDevice: IdentifiedString?
     @State private var showAllWalls = false
+    @State private var showConfirmMaterials = false
     @State private var layers = BlueprintLayers(prefs: AppSettingsStore.shared.settings.views)
     @State private var checkpoint: ScanCheckpoint.Info?
     @State private var loadingPause = false
@@ -56,6 +57,8 @@ struct FloorView: View {
                     statsCard(floor)
                     historyCard(floor)
                     SurveyChangesCard(projectId: projectId, floor: floor)
+
+                    materialsBanner(floor)
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
@@ -160,6 +163,7 @@ struct FloorView: View {
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            .sheet(isPresented: $showConfirmMaterials) { MaterialConfirmView(projectId: projectId, floorId: floorId) }
             .sheet(isPresented: $showDevices) { DevicesScreen(projectId: projectId, floorId: floorId) }
             .sheet(isPresented: $showRetention) { FloorRetentionView(projectId: projectId, floorId: floorId) }
             .sheet(item: $openDevice) { d in DeviceDetailView(projectId: projectId, floorId: floorId, deviceId: d.id) }
@@ -212,6 +216,34 @@ struct FloorView: View {
     }
 
     // MARK: Sections
+
+    /// Walls whose material isn't confirmed yet, with one button to the grouped Confirm materials screen.
+    @ViewBuilder
+    private func materialsBanner(_ floor: Floor) -> some View {
+        let open = floor.walls.filter { $0.materialSource != .confirmed }
+        if floor.hasGeometry && !open.isEmpty {
+            let unknown = open.filter { $0.materialSource == .none }.count
+            Button { showConfirmMaterials = true } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.warn.opacity(0.15)).frame(width: 36, height: 36)
+                        Image(systemName: "checklist").font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Theme.warn)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Confirm wall materials").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Text(unknown > 0 ? "\(open.count) of \(floor.walls.count) walls to check, \(unknown) not identified"
+                                         : "\(open.count) of \(floor.walls.count) walls suggested, not yet confirmed")
+                            .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                }
+                .softSurface(padding: 14)
+            }
+            .buttonStyle(TactileStyle(scale: 0.98))
+        }
+    }
 
     private func blueprintCard(_ floor: Floor, _ project: SiteProject) -> some View {
         VStack(alignment: .leading, spacing: 0) {

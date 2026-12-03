@@ -14,7 +14,7 @@ enum DXFExporter {
         var layers: [String: Int] = [
             "WALLFACE": 8, "DOOR": 30, "WINDOW": 4, "OPENING": 9, "OBSTACLE": 6,
             "ROOM": 254, "AP": 3, "AP_LABEL": 3, "TEXT": 7,
-            "DOOR_SWING": 30, "ROOM_LABEL": 7, "OUTLINE": 1, "WALL_TAG": 8, "DIMENSION": 2, "DEVICE": 5, "DEVICE_LABEL": 5,
+            "DOOR_SWING": 30, "ROOM_LABEL": 7, "OUTLINE": 1, "WALL_TAG": 8, "DIMENSION": 2, "DEVICE": 5, "DEVICE_LABEL": 5, "FURNITURE_DETAIL": 6,
         ]
         for w in floor.walls {
             let name = wallLayer(w.materialId)
@@ -82,7 +82,13 @@ enum DXFExporter {
             e.text("\(dim.label.isEmpty ? "" : dim.label + " ")\(String(format: "%.2f", dim.distance3dM)) m", at: mid, height: 0.15, layer: "DIMENSION")
         }
         for o in floor.obstacles where o.outline.count >= 3 {
-            e.polyline(o.outline, layer: "OBSTACLE", closed: true)
+            let shape = floor.furnitureShape(o)
+            e.polyline(shape.map(FurnitureShapes.outline) ?? o.outline, layer: "OBSTACLE", closed: true)
+            if let shape {
+                for line in FurnitureShapes.detailLines(shape) where line.count >= 2 {
+                    e.polyline(line, layer: "FURNITURE_DETAIL", closed: false)
+                }
+            }
         }
         for ap in floor.accessPoints {
             e.circle(ap.position, radius: 0.2, layer: "AP")

@@ -176,7 +176,14 @@ struct Mesh3D {
                 for o in f.obstacles where o.outline.count >= 3 && !options.hiddenGroups.contains(o.group) {
                     let m = lib.material(o.materialId)
                     var g = Group(name: "\(L)_object_\(o.id)", material: m.id, colorHex: m.colorHex, opacity: 1)
-                    prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
+                    if let shape = f.furnitureShape(o) {
+                        // Seat, back and arms; mattress, headboard and pillows; top and legs.
+                        for b in FurnitureShapes.blocks(shape, height: o.measuredHeightM ?? o.heightM) {
+                            prism(&g, polygon: b.polygon, y0: e + o.baseM + b.y0, y1: e + o.baseM + b.y1)
+                        }
+                    } else {
+                        prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
+                    }
                     mesh.groups.append(g)
                 }
             }

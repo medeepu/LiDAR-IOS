@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.15.0", date: "3 Dec 2026", items: [
+            "Walls no longer come out of a scan as Unknown. Each wall gets a likely material straight away: the building's usual construction for outer and inner walls (from the scanning mode), adjusted by its measured thickness, windows covering it, bathrooms and kitchens, and the camera's read of the wall's own scan photo. These are suggestions until you confirm them.",
+            "Confirm materials: a new screen on the floor page groups the walls (for example \"14 inner walls · Drywall\") so you confirm a whole group in one tap, or switch it to another likely material. Open a group to see each wall with its photo. The main outer and inner materials you confirm are saved for the site, so the next scan starts from them. Floors scanned earlier can fill in their unknown walls from the same screen.",
+            "Sofas, beds, tables and chairs look like furniture: sofas show their back, arms and cushions (L-shaped sofas as an L), beds their headboard and pillows, round tables are round. In 3D they're built as seat, back and arms; mattress and headboard; top and legs. The back of a sofa and the head of a bed go against the nearest wall.",
+            "Object outlines traced from the LiDAR mesh no longer pick up the wall behind a sofa or bed, which made them lumpy.",
+        ]),
         ReleaseNote(version: "0.14.1", date: "3 Dec 2026", items: [
             "Deleting a site no longer asks you to type its name. The confirmation sheet still lists what will be removed.",
         ]),

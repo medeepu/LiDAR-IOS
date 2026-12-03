@@ -235,10 +235,11 @@ struct ARAnnotateView: View {
                 applied = MeshAnalysis.apply(thickness: thickness, ceilings: ceilings, to: &f)
                 // Objects not yet traced get their real outline from the mesh too.
                 var untraced = f.obstacles.filter { $0.shapeSource != "lidar_mesh" }
-                traced = ObjectShape.refine(&untraced, samples: samples, floorY: f.floorWorldY ?? 0)
+                traced = ObjectShape.refine(&untraced, samples: samples, floorY: f.floorWorldY ?? 0, walls: f.walls)
                 for o in untraced where o.shapeSource == "lidar_mesh" {
                     if let i = f.obstacles.firstIndex(where: { $0.id == o.id }) { f.obstacles[i] = o }
                 }
+                FurnitureShapes.apply(to: &f.obstacles, walls: f.walls, rooms: f.rooms)
             }
             busy = false
             let openings = floor.openings.filter { $0.wallId != nil }.count

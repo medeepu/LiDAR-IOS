@@ -399,6 +399,9 @@ final class FloorScanSession: ObservableObject {
             oldFloor: oldFloor, inFloorFrame: inFloorFrame,
             detectionOn: settings.detectionMode != .off, detectionMinConfidence: settings.detectionMinConfidence,
             environment: setup.environment,
+            construction: project.siteDefaults?.construction
+                ?? ConstructionProfile.suggested(environment: setup.environment ?? oldFloor.surveyEnvironment,
+                                                 region: Locale.current.region?.identifier),
             assetsFolder: store.assetsFolder(for: projectId), stamp: stamp,
             checkpointFolder: checkpointFolder, priorMeshFiles: priorMeshFiles, pausedAt: pauseRecord?.pausedAt,
             relocalizedToPause: relocalized)
@@ -447,6 +450,11 @@ final class FloorScanSession: ObservableObject {
         } ?? ""
         let kept = result.kept
         let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
+        let mats = result.materials
+        let materialText = mats.suggested > 0
+            ? " Suggested a material for \(mats.suggested) wall(s)" + (mats.withPhoto > 0 ? " (\(mats.withPhoto) from their photo)" : "")
+                + ". Confirm them under Confirm materials."
+            : ""
         let photos = (built.evidence ?? []).filter { $0.kind == .photo && $0.file != nil }.count
         let coveragePct = Int((coach.coverageFraction * 100).rounded())
         var deviceText = ""
@@ -475,7 +483,7 @@ final class FloorScanSession: ObservableObject {
         } else {
             resumedText = ""
         }
-        lastSummary = counts + result.outlineText + thickness + meshText + keptText + result.alignment.summary
+        lastSummary = counts + result.outlineText + thickness + meshText + keptText + materialText + result.alignment.summary
             + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + deviceText + failText + versionText + resumedText
         ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         // The photos are on disk now; drop the in-memory copies (tens of MB on a long scan).

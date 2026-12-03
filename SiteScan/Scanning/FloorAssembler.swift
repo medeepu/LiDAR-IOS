@@ -56,6 +56,8 @@ enum FloorAssembler {
         var detectionMinConfidence: Double
         /// Scanning mode, stored on the floor for readiness.
         var environment: SurveyEnvironment?
+        /// What the walls are usually made of: the site's confirmed profile, else a guess from the mode and country.
+        var construction: ConstructionProfile
 
         // Where files go
         var assetsFolder: URL
@@ -81,6 +83,7 @@ enum FloorAssembler {
         var outlineText: String
         var devicesSuggested: Int
         var devicesShown: Int
+        var materials: WallMaterialPriors.Result
         var counts: (walls: Int, openings: Int, objects: Int)
     }
 
@@ -115,7 +118,10 @@ enum FloorAssembler {
         }
 
         // 3. Object outlines from the mesh (RoomPlan only gives boxes).
-        let traced = ObjectShape.refine(&content.obstacles, samples: samples, floorY: content.floorWorldY)
+        let traced = ObjectShape.refine(&content.obstacles, samples: samples, floorY: content.floorWorldY, walls: content.walls)
+        // Sofas, beds, tables and chairs: back or head side, L-shaped or round (RoomPlan attributes,
+        // the traced outline, the walls), for drawing them like furniture.
+        FurnitureShapes.apply(to: &content.obstacles, walls: content.walls, rooms: content.rooms)
 
         // Raw RoomPlan output (JSON + USDZ), kept in the session's own coordinates for re-processing.
         var files: [String] = []
@@ -245,6 +251,25 @@ enum FloorAssembler {
             f.evidence = (f.evidence ?? []) + records
         }
 
+        // 6. A likely material for every wall still without one (most walls on a first scan): the
+        //    building's typical construction, moved by measured thickness, windows, wet rooms and
+        //    the camera labels of the wall's own scan photo. Suggestions only; the surveyor confirms.
+        //    Heat and battery: one Vision request per wall photo (at most 40, skipped when the phone
+        //    is hot), once, here on the background finish thread. Nothing runs during scanning.
+        var wallLabels: [String: [ClassifierLabel]] = [:]
+        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        if !hot {
+            let needs = Set(f.walls.filter { $0.materialSource == .none }.map { $0.id })
+            for (i, e) in input.evidence.enumerated() where i < evidence.count && wallLabels.count < 40 {
+                let item = evidence[i]
+                guard item.kind == .photo, item.objectType == "wall", let id = item.objectId, needs.contains(id),
+                      wallLabels[id] == nil, let jpeg = e.jpeg else { continue }
+                let l = autoreleasepool { MaterialClassifier.shared.labels(jpeg: jpeg) }
+                if !l.isEmpty { wallLabels[id] = l }
+            }
+        }
+        let materials = WallMaterialPriors.apply(to: &f, profile: input.construction, library: input.library, labels: wallLabels)
+
         // IT and IoT devices: camera sightings, RoomPlan objects and small things under the ceiling.
         var suggested = 0, shown = 0
         if input.detectionOn {
@@ -269,7 +294,7 @@ enum FloorAssembler {
 
         return Output(floor: f, alignment: alignment, files: files, failures: failures, kept: kept, pairsFound: out.pairsFound,
                       traced: traced, meshApplied: meshApplied, outlineText: outlineText, devicesSuggested: suggested,
-                      devicesShown: shown, counts: (content.walls.count, content.openings.count, content.obstacles.count))
+                      devicesShown: shown, materials: materials, counts: (content.walls.count, content.openings.count, content.obstacles.count))
     }
 
     /// Devices for the saved floor from the live sightings, RoomPlan objects and the LiDAR mesh,
