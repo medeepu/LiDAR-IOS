@@ -193,6 +193,11 @@ enum APPlacement: String, Codable {
     case arTap = "ar_tap"
     /// Tapped on the 2D plan; less precise, mount height typed in.
     case planTap = "plan_tap"
+    /// Found by device detection during a scan and confirmed by the surveyor (LiDAR position).
+    case detected = "auto_detected"
+
+    /// Position and height came from LiDAR (AR tap or a detection), not a plan tap.
+    var isLiDAR: Bool { self != .planTap }
 }
 
 struct AccessPoint: Codable, Hashable, Identifiable {
@@ -300,6 +305,10 @@ struct Floor: Codable, Hashable, Identifiable {
     /// How the ceiling height was set: nil (scan), "manual" or "ar_plane_estimate"; and a confidence note.
     var ceilingSource: String?
     var ceilingNote: String?
+
+    // Device detection (optional so older project files still load).
+    /// IT and IoT equipment found by the scan or added by hand, with their review status.
+    var devices: [DetectedDevice]?
 
     var hasGeometry: Bool { !walls.isEmpty }
 

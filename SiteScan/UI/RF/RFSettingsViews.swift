@@ -176,9 +176,9 @@ struct SiteRFSettingsView: View {
                         Haptics.select()
                     } label: {
                         Text("\(ch)")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity, minHeight: 30)
-                            .foregroundStyle(on ? Color(hex: "#141414") : (Regulatory.isDFS(ch, band: band) ? Theme.warn : Theme.text))
+                            .foregroundStyle(on ? Theme.onAccent : (Regulatory.isDFS(ch, band: band) ? Theme.warn : Theme.text))
                             .background(RoundedRectangle(cornerRadius: 8).fill(on ? Theme.accent : Theme.surfaceHigh))
                     }
                     .buttonStyle(.borderless)

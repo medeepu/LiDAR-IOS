@@ -226,6 +226,31 @@ struct SiteModelDocument: Codable {
         var cableRuns: [CableRunDTO]? = nil
         /// Version of this floor the export was made from (nil: the current plan with unsaved changes).
         var version: Int? = nil
+        /// IT and IoT devices found by the scan or added by hand (rejected ones are left out).
+        var devices: [DeviceDTO]? = nil
+    }
+
+    struct DeviceDTO: Codable {
+        var id: String
+        var category: String
+        var family: String
+        var name: String
+        var status: String
+        var confidence: Double
+        var sources: [String]
+        var positionM: Vec2
+        var heightM: Double
+        var vendor: String?
+        var model: String?
+        var mac: String?
+        var serial: String?
+        var photo: String?
+        /// The AP this device became (access points), or its closet (racks).
+        var accessPoint: String?
+        var closet: String?
+        var typicalPoeW: Double?
+        /// Drawn on the blueprint and plan exports.
+        var onPlan: Bool?
     }
 
     struct ScanDTO: Codable {
@@ -381,7 +406,8 @@ enum SiteModelExporter {
                 },
                 closets: (f.closets ?? []).isEmpty ? nil : (f.closets ?? []).map(closetDTO),
                 cableRuns: (f.cableRuns ?? []).isEmpty ? nil : (f.cableRuns ?? []).compactMap { cableDTO($0, floor: f, project: project) },
-                version: versions[f.id].flatMap { $0 > 0 ? $0 : nil })
+                version: versions[f.id].flatMap { $0 > 0 ? $0 : nil },
+                devices: f.activeDevices.isEmpty ? nil : f.activeDevices.map(deviceDTO))
         }
 
         let pairs = APAnalysis.pairs(project: project).map { p in
@@ -438,6 +464,14 @@ enum SiteModelExporter {
         return .init(id: m.id, vendor: m.vendor, model: m.model, generation: m.generation.rawValue, environment: m.environment.rawValue,
                      antenna: m.antenna.rawValue, bands: m.bands.map { $0.rawValue }, maxTxDbm: m.maxTxDbm,
                      peakGainDbi: m.peakGainDbi, verified: m.verified, patterns: patterns)
+    }
+
+    static func deviceDTO(_ d: DetectedDevice) -> SiteModelDocument.DeviceDTO {
+        SiteModelDocument.DeviceDTO(id: d.id, category: d.category.rawValue, family: d.family.rawValue, name: d.displayName,
+                                    status: d.status.rawValue, confidence: d.confidence, sources: d.sources.map { $0.rawValue },
+                                    positionM: d.position, heightM: d.heightM.rounded(toPlaces: 3), vendor: d.vendor, model: d.model,
+                                    mac: d.mac, serial: d.serial, photo: d.photoFile, accessPoint: d.linkedAPId, closet: d.linkedClosetId,
+                                    typicalPoeW: d.category.typicalPoEW > 0 ? d.category.typicalPoEW : nil, onPlan: d.isOnPlan)
     }
 
     static func closetDTO(_ c: Closet) -> SiteModelDocument.ClosetDTO {

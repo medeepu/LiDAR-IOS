@@ -21,9 +21,26 @@ final class AppSettingsStore: ObservableObject {
             // First launch of the settings-aware build: keep the surveyor name typed in Site details.
             s.surveyorName = UserDefaults.standard.string(forKey: "surveyorName") ?? ""
         }
+        // The enterprise theme has light and dark versions; the old default was always dark.
+        // Once, move "Dark" to "Match iPhone" so the new look follows the phone. It can be set
+        // back in Settings › General.
+        let themeKey = "theme.enterprise.v1"
+        var migrated = false
+        if !UserDefaults.standard.bool(forKey: themeKey) {
+            UserDefaults.standard.set(true, forKey: themeKey)
+            if s.appearance == .dark { s.appearance = .system; migrated = true }
+        }
+        // Appliances (microwaves, fridges, DECT) arrived with the device catalogue: draw them on
+        // plans like every other type unless the surveyor turns them off.
+        let appliancesKey = "devices.appliances.v1"
+        if !UserDefaults.standard.bool(forKey: appliancesKey) {
+            UserDefaults.standard.set(true, forKey: appliancesKey)
+            if !s.devicePlanFamilies.contains(.appliances) { s.devicePlanFamilies.insert(.appliances); migrated = true }
+        }
         settings = s
         s.applyGlobals()
         Haptics.enabled = s.haptics
+        if migrated { persist() }
     }
 
     private func persist() {
@@ -50,11 +67,21 @@ final class AppSettingsStore: ObservableObject {
         settings = s
     }
 
-    var appVersion: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "\(v) (\(b))"
-    }
+    var appVersion: String { "\(AppInfo.version) (\(AppInfo.build))" }
+}
+
+/// The installed app's version, build and commit. The build number and commit are stamped at
+/// build time (the "Stamp build number" build phase: build = git commit count).
+enum AppInfo {
+    private static var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+    static var version: String { info["CFBundleShortVersionString"] as? String ?? "?" }
+    static var build: String { info["CFBundleVersion"] as? String ?? "?" }
+    /// Short git commit; ends in + when built with uncommitted changes.
+    static var commit: String? { info["SiteScanCommit"] as? String }
+    /// UTC build time, e.g. 2026-12-02T12:50Z.
+    static var builtAt: String? { info["SiteScanBuildDate"] as? String }
+    /// "0.9.0 (53) · 3f513f3"
+    static var full: String { "\(version) (\(build))" + (commit.map { " · \($0)" } ?? "") }
 }
 
 /// Units follow the open site's override, or the app setting outside a site.

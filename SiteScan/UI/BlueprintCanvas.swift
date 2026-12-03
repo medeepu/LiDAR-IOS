@@ -37,6 +37,50 @@ struct BlueprintLayers: Equatable {
     var plannedAPs = true
     /// Shared cable trays and conduits.
     var trays = true
+    /// IT and IoT devices found by the scan (APs that became APs are drawn as APs).
+    var devices = true
+    /// Devices still waiting for review (dashed); rejected ones are never drawn.
+    var unconfirmedDevices = true
+    var hiddenDeviceFamilies: Set<DeviceFamily> = []
+}
+
+extension BlueprintLayers {
+    /// The 2D layers chosen in Settings › Views.
+    init(prefs: ViewPrefs) {
+        self.init()
+        let on = prefs.plan
+        walls = on.contains(.walls); openings = on.contains(.openings); rooms = on.contains(.rooms)
+        obstacles = on.contains(.objects); aps = on.contains(.aps); plannedAPs = on.contains(.plannedAPs)
+        devices = on.contains(.devices); unconfirmedDevices = on.contains(.unconfirmedDevices)
+        dimensions = on.contains(.dimensions); labels = on.contains(.labels); grid = on.contains(.grid)
+        coverage = on.contains(.coverage); rings = on.contains(.rings); orientation = on.contains(.orientation)
+        infrastructure = on.contains(.infrastructure); trays = on.contains(.trays); zones = on.contains(.zones)
+        ghostFloors = on.contains(.ghostFloors); legend = on.contains(.legend)
+        hiddenGroups = prefs.hiddenGroups
+        hiddenDeviceFamilies = prefs.hiddenDeviceFamilies
+    }
+
+    /// These layers as the 2D part of the view settings.
+    func applied(to prefs: ViewPrefs) -> ViewPrefs {
+        var p = prefs
+        let pairs: [(ViewLayer, Bool)] = [(.walls, walls), (.openings, openings), (.rooms, rooms), (.objects, obstacles), (.aps, aps),
+                                          (.plannedAPs, plannedAPs), (.devices, devices), (.unconfirmedDevices, unconfirmedDevices),
+                                          (.dimensions, dimensions), (.labels, labels), (.grid, grid), (.coverage, coverage),
+                                          (.rings, rings), (.orientation, orientation), (.infrastructure, infrastructure),
+                                          (.trays, trays), (.zones, zones), (.ghostFloors, ghostFloors), (.legend, legend)]
+        p.plan = Set(pairs.filter { $0.1 }.map { $0.0 })
+        p.hiddenGroups = hiddenGroups
+        p.hiddenDeviceFamilies = hiddenDeviceFamilies
+        return p
+    }
+
+    /// Devices this layer set draws.
+    func shownDevices(_ floor: Floor) -> [DetectedDevice] {
+        guard devices else { return [] }
+        return floor.activeDevices.filter { d in
+            !hiddenDeviceFamilies.contains(d.family) && d.isShown(includeUnconfirmed: unconfirmedDevices)
+        }
+    }
 }
 
 /// Extra drawing on top of the plan (version diff, route being drawn). Plan -> view through `vp`.
@@ -169,8 +213,31 @@ enum BlueprintRenderer {
                            objects: objectBoxes)
         }
         if layers.aps && layers.orientation && !compact { drawOrientation(&ctx, floor: floor, vp: vp, beamwidths: beamwidths) }
+        if layers.devices { drawDevices(&ctx, devices: layers.shownDevices(floor), vp: vp, selectedId: selectedId, compact: compact) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
         overlay?(&ctx, vp)
+    }
+
+    /// IT and IoT devices: the type's network icon (Core/DeviceIcons.swift); faded with a dashed
+    /// ring while a suggestion isn't kept on the plan.
+    static func drawDevices(_ ctx: inout GraphicsContext, devices: [DetectedDevice], vp: BlueprintViewport, selectedId: String?, compact: Bool) {
+        let side: CGFloat = compact ? 9 : 18
+        for d in devices {
+            let c = vp.toView(d.position)
+            let rect = CGRect(x: c.x - side / 2, y: c.y - side / 2, width: side, height: side)
+            let kept = d.isOnPlan   // kept on the plan: solid, as in the exports
+            // The network icon (cached bitmap). Suggestions not kept are faded with a dashed ring.
+            var layer = ctx
+            if !kept { layer.opacity = 0.55 }
+            layer.draw(Image(uiImage: DeviceIconImages.image(d.category, pt: compact ? 12 : 22)), in: rect.insetBy(dx: compact ? -1.5 : -2, dy: compact ? -1.5 : -2))
+            if !kept {
+                ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(Color(hex: d.family.colorHex)),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+            }
+            if d.id == selectedId {
+                ctx.stroke(Path(roundedRect: rect.insetBy(dx: -4, dy: -4), cornerRadius: side * 0.4), with: .color(Theme.accent), lineWidth: 1.5)
+            }
+        }
     }
 
     /// Walls of other floors (already moved into this floor's frame), faint and dashed.
@@ -263,7 +330,7 @@ enum BlueprintRenderer {
             ctx.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
             ctx.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 5),
                        with: .color(selected ? Theme.accent : color.opacity(0.6)), lineWidth: selected ? 2 : 1)
-            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .heavy)).foregroundColor(Color(hex: "#0C0D10")))
+            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .bold)).foregroundColor(Color(hex: "#0C0D10")))
             ctx.draw(k, at: p, anchor: .center)
             if labels {
                 let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)).foregroundColor(color))
@@ -454,7 +521,7 @@ enum BlueprintRenderer {
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
             let mid = CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2)
             let label = Text(DisplayUnits.length(w.length))
-                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundColor(Theme.accent)
             var layer = ctx
             layer.translateBy(x: mid.x, y: mid.y)
@@ -539,7 +606,7 @@ enum BlueprintRenderer {
             fonts.append((upper, 8))
             if let t = twoLines { fonts.append((t, 8)) }
             let area = ctx.resolve(Text(DisplayUnits.area(abs(polygonArea(r.polygon))))
-                .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
+                .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.textFaint))
             let areaSz = area.measure(in: CGSize(width: 300, height: 40))
 
             func blockSize(_ sz: CGSize, _ withArea: Bool) -> CGSize {
@@ -690,6 +757,8 @@ struct BlueprintCanvas: View {
     var tapsGoToPlan = false
     /// Floors above and below, moved into this floor's frame (shown when the ghost layer is on).
     var ghosts: [Floor] = []
+    /// Tap on an IT or IoT device marker.
+    var onTapDevice: ((String) -> Void)? = nil
 
     @State private var vp = BlueprintViewport()
     @State private var size: CGSize = .zero
@@ -808,6 +877,11 @@ struct BlueprintCanvas: View {
            c.position.distance(to: p) < 24 * metresPerPoint {
             Haptics.select(); onTapCloset(c.id); return
         }
+        if let onTapDevice,
+           let d = layers.shownDevices(floor).min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
+           d.position.distance(to: p) < 20 * metresPerPoint {
+            Haptics.select(); onTapDevice(d.id); return
+        }
         if let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
         if let w = floor.walls.min(by: { $0.segment.distance(to: p) < $1.segment.distance(to: p) }),
            w.segment.distance(to: p) < max(0.12, 18 * metresPerPoint) {
@@ -869,6 +943,22 @@ struct BlueprintCanvas: View {
                     if !(floor.trays ?? []).isEmpty { Toggle("Cable trays", isOn: $layers.trays) }
                 }
                 if !(floor.zones ?? []).isEmpty { Toggle("No-AP and mounting zones", isOn: $layers.zones) }
+                if !floor.activeDevices.isEmpty {
+                    Toggle("IT & IoT devices", isOn: $layers.devices)
+                    Toggle("Devices not yet reviewed", isOn: $layers.unconfirmedDevices)
+                    Menu("Device types") {
+                        ForEach(DeviceFamily.allCases) { g in
+                            Toggle(g.title, isOn: Binding(get: { !layers.hiddenDeviceFamilies.contains(g) },
+                                                          set: { on in if on { layers.hiddenDeviceFamilies.remove(g) } else { layers.hiddenDeviceFamilies.insert(g) } }))
+                        }
+                    }
+                }
+                Button {
+                    AppSettingsStore.shared.settings.views = layers.applied(to: AppSettingsStore.shared.settings.views)
+                    Haptics.success()
+                } label: {
+                    Label("Save these layers as the 2D default", systemImage: "square.and.arrow.down")
+                }
                 if !ghosts.isEmpty { Toggle("Floors above and below", isOn: $layers.ghostFloors) }
                 Toggle("Material legend", isOn: $layers.legend)
             } label: {
@@ -907,8 +997,8 @@ struct BlueprintCanvas: View {
         let zoomPct = Int((vp.scale / max(fitViewport.scale, 0.001)) * 100)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(scaleLabel).font(.system(size: 11, weight: .bold, design: .rounded))
-                Text("\(zoomPct)%").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textFaint)
+                Text(scaleLabel).font(.system(size: 11, weight: .bold))
+                Text("\(zoomPct)%").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textFaint)
             }
             .foregroundStyle(Theme.text)
             ZStack(alignment: .leading) {

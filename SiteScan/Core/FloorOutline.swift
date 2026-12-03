@@ -129,22 +129,38 @@ enum FloorOutlineBuilder {
     // MARK: Raster helpers
 
     static func dilate(_ g: [UInt8], w: Int, h: Int, r: Int) -> [UInt8] {
-        // Separable square structuring element: rows then columns.
+        // Separable square structuring element: rows then columns. Each pass keeps a running
+        // count of set cells in the window, so the cost is one add and one subtract per cell
+        // whatever the radius (the old loop rescanned 2r+1 cells for every cell).
         var tmp = [UInt8](repeating: 0, count: g.count)
-        for j in 0..<h {
-            if !(0..<w).contains(where: { g[j * w + $0] != 0 }) { continue }
-            for i in 0..<w {
-                var hit = false
-                for k in max(0, i - r)...min(w - 1, i + r) where g[j * w + k] != 0 { hit = true; break }
-                if hit { tmp[j * w + i] = 1 }
+        g.withUnsafeBufferPointer { src in
+            tmp.withUnsafeMutableBufferPointer { dst in
+                for j in 0..<h {
+                    let row = j * w
+                    var count = 0
+                    for k in 0..<min(w, r + 1) where src[row + k] != 0 { count += 1 }
+                    for i in 0..<w {
+                        if count > 0 { dst[row + i] = 1 }
+                        let add = i + r + 1, drop = i - r
+                        if add < w, src[row + add] != 0 { count += 1 }
+                        if drop >= 0, src[row + drop] != 0 { count -= 1 }
+                    }
+                }
             }
         }
         var out = [UInt8](repeating: 0, count: g.count)
-        for i in 0..<w {
-            for j in 0..<h {
-                var hit = false
-                for k in max(0, j - r)...min(h - 1, j + r) where tmp[k * w + i] != 0 { hit = true; break }
-                if hit { out[j * w + i] = 1 }
+        tmp.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBufferPointer { dst in
+                for i in 0..<w {
+                    var count = 0
+                    for k in 0..<min(h, r + 1) where src[k * w + i] != 0 { count += 1 }
+                    for j in 0..<h {
+                        if count > 0 { dst[j * w + i] = 1 }
+                        let add = j + r + 1, drop = j - r
+                        if add < h, src[add * w + i] != 0 { count += 1 }
+                        if drop >= 0, src[drop * w + i] != 0 { count -= 1 }
+                    }
+                }
             }
         }
         return out

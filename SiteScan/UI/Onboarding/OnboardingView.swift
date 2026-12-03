@@ -33,8 +33,11 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             Spacer()
-            Image(systemName: "viewfinder").font(.system(size: 56, weight: .ultraLight)).foregroundStyle(Theme.accent)
-            Text("Survey a site with your phone").font(Theme.serif(34)).foregroundStyle(Theme.text)
+            Image(systemName: "viewfinder")
+                .font(.system(size: 30, weight: .medium)).foregroundStyle(Theme.onAccent)
+                .frame(width: 64, height: 64)
+                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Theme.accent))
+            Text("Survey a site with your phone").font(Theme.display(32)).foregroundStyle(Theme.text)
             VStack(alignment: .leading, spacing: 12) {
                 point("cube.transparent", "Scan floors with LiDAR", "Walls, doors, windows and rooms, with material and thickness.")
                 point("wifi.router", "Place and describe APs", "Catalogue model, facing, radios, mount photo and cabling.")
@@ -42,7 +45,7 @@ struct OnboardingView: View {
                 point("shippingbox", "Export to your NMS", "Floor plans and AP positions for OpManager, plus CAD and JSON.")
             }
             Spacer()
-            Button("Set up") { withAnimation { page = 1 } }.buttonStyle(PrimaryButtonStyle())
+            Button("Get started") { withAnimation { page = 1 } }.buttonStyle(PrimaryButtonStyle())
         }
         .padding(.horizontal, Theme.gutter).padding(.bottom, 48)
     }
@@ -67,19 +70,23 @@ struct OnboardingView: View {
                 Text("The country sets the Wi-Fi channels and power limits new sites plan for. Exports always use metres.")
             }
             .listRowBackground(Theme.surface)
-            Section {
-                Button("Next") { hideKeyboard(); withAnimation { page = 2 } }
-            }
-            .listRowBackground(Theme.surface)
         }
         .themedForm()
         .scrollDismissesKeyboard(.interactively)
+        // A proper button pinned under the form, like the other pages (it used to be a plain
+        // row inside the form).
+        .safeAreaInset(edge: .bottom) {
+            Button("Continue") { hideKeyboard(); withAnimation { page = 2 } }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, Theme.gutter).padding(.top, 8).padding(.bottom, 44)
+                .background(Theme.bg)
+        }
     }
 
     private var start: some View {
         VStack(alignment: .leading, spacing: 16) {
             Spacer()
-            Text("Where to start").font(Theme.serif(30)).foregroundStyle(Theme.text)
+            Text("Where to start").font(Theme.display(30)).foregroundStyle(Theme.text)
             Text("Try the sample office to see a finished survey, or create your own site and scan its first floor.")
                 .font(Theme.body).foregroundStyle(Theme.textDim)
             Spacer()
@@ -100,7 +107,9 @@ struct OnboardingView: View {
 
     private func point(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(Theme.accent).frame(width: 28)
+            Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accent.opacity(0.12)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Theme.bodyBold).foregroundStyle(Theme.text)
                 Text(text).font(Theme.caption).foregroundStyle(Theme.textDim)

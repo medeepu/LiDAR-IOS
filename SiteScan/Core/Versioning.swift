@@ -95,6 +95,7 @@ enum FloorVersioning {
         var alignOffset: Vec2?
         var alignRotationDeg: Double?
         var trays: [CableTray]?
+        var devices: [DetectedDevice]?
 
         init(_ f: Floor) {
             walls = f.walls; openings = f.openings; obstacles = f.obstacles; rooms = f.rooms
@@ -108,6 +109,9 @@ enum FloorVersioning {
             alignOffset = f.alignOffset
             alignRotationDeg = (f.alignRotationDeg ?? 0) == 0 ? nil : f.alignRotationDeg
             trays = (f.trays ?? []).isEmpty ? nil : f.trays
+            // Only reviewed devices are part of the plan; new suggestions don't make a draft.
+            let reviewed = (f.devices ?? []).filter { $0.status != .suggested || $0.onPlan != nil }
+            devices = reviewed.isEmpty ? nil : reviewed
         }
     }
 

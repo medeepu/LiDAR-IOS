@@ -9,7 +9,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(old.surveyorName, "A")
         XCTAssertEqual(old.units, .imperial)
         XCTAssertEqual(old.dateFormat, .system)
-        XCTAssertEqual(old.appearance, .dark)
+        XCTAssertEqual(old.appearance, .system)   // the enterprise theme follows the phone by default
         XCTAssertEqual(old.photoSize, .medium)
         XCTAssertEqual(old.cableLinkLimitM, 90)
 

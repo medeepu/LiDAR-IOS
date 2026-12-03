@@ -15,6 +15,8 @@ struct ProjectView: View {
     @State private var showBackup = false
     @State private var duplicate: Floor?
     @State private var confirmDeleteFloor: Floor?
+    @State private var renaming: RenameTarget?
+    @State private var renameText = ""
 
     private var project: SiteProject? { store.project(projectId) }
 
@@ -45,8 +47,12 @@ struct ProjectView: View {
 
                     SectionTitle(title: "Model & export")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
+                        NavigationLink(value: ScannedMaterialsRoute(projectId: projectId, buildingId: nil)) {
+                            tileLabel("square.split.bottomrightquarter", "Materials scanned",
+                                      "\(ScannedMaterials.summary(floors: project.floors, library: project.materials).filter { !$0.isUnknown }.count) found on this site")
+                        }.buttonStyle(TactileStyle())
                         NavigationLink(value: MaterialsRoute(projectId: projectId)) {
-                            tileLabel("square.stack.3d.up.fill", "Materials", "\(project.materials.materials.count) with dB per band")
+                            tileLabel("square.stack.3d.up.fill", "Material library", "\(project.materials.materials.count) with dB per band")
                         }.buttonStyle(TactileStyle())
                         NavigationLink(value: PairsRoute(projectId: projectId)) {
                             tileLabel("point.3.connected.trianglepath.dotted", "AP pairs", "Distances & walls between")
@@ -93,6 +99,9 @@ struct ProjectView: View {
             .sheet(item: $addFloorTo) { b in AddFloorView(projectId: projectId, buildingId: b.id).presentationDetents([.medium]) }
             .sheet(isPresented: $showAddBuilding) { BuildingEditorSheet(projectId: projectId, buildingId: nil).presentationDetents([.medium]) }
             .sheet(isPresented: $showBackup) { BackupSiteSheet(projectId: projectId).presentationDetents([.medium, .large]) }
+            .renameAlert($renaming, text: $renameText) { t, name in
+                store.update(projectId) { p in if let i = p.floors.firstIndex(where: { $0.id == t.id }) { p.floors[i].name = name } }
+            }
             .sheet(item: $duplicate) { f in DuplicateFloorSheet(projectId: projectId, floor: f).presentationDetents([.medium]) }
             .confirmationDialog("Delete \(confirmDeleteFloor?.name ?? "floor")? Its plan, APs and version history are removed.",
                                 isPresented: Binding(get: { confirmDeleteFloor != nil }, set: { if !$0 { confirmDeleteFloor = nil } }),
@@ -135,7 +144,17 @@ struct ProjectView: View {
                     FloorCard(floor: f, library: project.materials, isDraft: store.hasDraft(f))
                 }
                 .buttonStyle(TactileStyle())
+                .swipeToReveal([
+                    SwipeAction(title: "Rename", symbol: "pencil", tint: Theme.accentDeep) {
+                        renameText = f.name; renaming = RenameTarget(id: f.id, kind: "floor", current: f.name)
+                    },
+                    SwipeAction(title: "Duplicate", symbol: "plus.square.on.square", tint: Color(white: 0.38)) { duplicate = f },
+                    SwipeAction(title: "Delete", symbol: "trash", tint: Theme.bad) { confirmDeleteFloor = f },
+                ])
                 .contextMenu {
+                    Button {
+                        renameText = f.name; renaming = RenameTarget(id: f.id, kind: "floor", current: f.name)
+                    } label: { Label("Rename floor", systemImage: "pencil") }
                     Button { duplicate = f } label: { Label("Duplicate floor", systemImage: "plus.square.on.square") }
                     Button(role: .destructive) { confirmDeleteFloor = f } label: { Label("Delete floor", systemImage: "trash") }
                 }

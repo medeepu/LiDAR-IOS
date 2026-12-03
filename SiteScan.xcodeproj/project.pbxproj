@@ -55,6 +55,7 @@
 				5A1C00000000000000000007 /* Sources */,
 				5A1C00000000000000000003 /* Frameworks */,
 				5A1C00000000000000000008 /* Resources */,
+				5A1C00000000000000000020 /* Stamp build number */,
 			);
 			buildRules = (
 			);
@@ -114,6 +115,29 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		5A1C00000000000000000020 /* Stamp build number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Stamp build number";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Build number = commit count, so every install from a new commit shows a new number.\n# Also stamps the commit (with + when there are uncommitted changes) and the build time.\ncd \"$SRCROOT\"\nPLIST=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nif command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; then\n  BUILD=$(git rev-list --count HEAD)\n  SHA=$(git rev-parse --short HEAD)\n  if [ -n \"$(git status --porcelain --untracked-files=no 2>/dev/null | head -1)\" ]; then SHA=\"$SHA+\"; fi\nelse\n  BUILD=\"$CURRENT_PROJECT_VERSION\"\n  SHA=\"unknown\"\nfi\nSTAMP=$(date -u +%Y-%m-%dT%H:%MZ)\n/usr/libexec/PlistBuddy -c \"Set :CFBundleVersion $BUILD\" \"$PLIST\"\n/usr/libexec/PlistBuddy -c \"Delete :SiteScanCommit\" \"$PLIST\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :SiteScanCommit string $SHA\" \"$PLIST\"\n/usr/libexec/PlistBuddy -c \"Delete :SiteScanBuildDate\" \"$PLIST\" >/dev/null 2>&1 || true\n/usr/libexec/PlistBuddy -c \"Add :SiteScanBuildDate string $STAMP\" \"$PLIST\"\necho \"SiteScan build $BUILD ($SHA) $STAMP\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		5A1C00000000000000000007 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -155,7 +179,7 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
 			name = Debug;
 		};
@@ -210,7 +234,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.10.0;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.sitescan;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -243,7 +268,8 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.1.0;
+				MARKETING_VERSION = 0.10.0;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.sitescan;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

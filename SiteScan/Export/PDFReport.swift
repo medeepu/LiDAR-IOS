@@ -65,7 +65,7 @@ enum PDFReport {
             ("Wall thickness measured", walls.isEmpty ? "–" : "\(measured) of \(walls.count) (\(measured * 100 / max(1, walls.count))%)"),
             ("Wall material confirmed", walls.isEmpty ? "–" : "\(confirmed) of \(walls.count) (\(confirmed * 100 / max(1, walls.count))%)"),
             ("APs with MAC or serial", aps.isEmpty ? "–" : "\(aps.filter { !$0.mac.isEmpty || !$0.serial.isEmpty }.count) of \(aps.count)"),
-            ("APs placed with LiDAR", aps.isEmpty ? "–" : "\(aps.filter { $0.placement == .arTap }.count) of \(aps.count)"),
+            ("APs placed with LiDAR", aps.isEmpty ? "–" : "\(aps.filter { $0.placement.isLiDAR }.count) of \(aps.count)"),
             ("Floors with a closed outline", "\(ms.filter { $0.outline.isClosed }.count) of \(p.floors.count)"),
             ("Scan gaps (open wall ends)", "\(ms.reduce(0) { $0 + $1.outline.openEnds.count })"),
         ])
@@ -164,7 +164,7 @@ enum PDFReport {
                         let nearest = x?.nearestAPId.flatMap { id in f.accessPoints.first { $0.id == id }?.name }
                         let nearestText = nearest.map { "\($0) \(x?.nearestAPDistance?.formatted ?? "")" } ?? "–"
                         return [a.name, a.mac.isEmpty ? (a.serial.isEmpty ? "–" : a.serial) : a.mac, a.model.isEmpty ? "–" : a.model,
-                                a.mountHeightM.twoDecimals + " m", a.placement == .arTap ? "LiDAR" : "plan", room, nearestText]
+                                a.mountHeightM.twoDecimals + " m", a.placement.isLiDAR ? "LiDAR" : "plan", room, nearestText]
                     })
         }
     }

@@ -29,6 +29,11 @@ struct DemoScanView: View {
     @State private var focus: ScanPaneFocus = .split
     @State private var look: MeshLook = .glow
     @State private var paused = false
+    @State private var needsReview = false
+    @State private var showReview = false
+    /// Version saved when the simulated scan finished (amended after the review).
+    @State private var savedVersion: Int?
+    @State private var reviewText = ""
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
@@ -59,6 +64,13 @@ struct DemoScanView: View {
                 layers.underlayOverScan = setup.mode == .blueprintAssisted
             }
             .task { await run() }
+            .onDisappear {
+                if needsReview { finishReview(AppSettingsStore.shared.settings.retention) }
+            }
+            .sheet(isPresented: $showReview) {
+                // The simulated scan writes no files, so nothing on disk is removed.
+                ScanReviewView(projectId: projectId, floorId: floorId, deletable: []) { keep in finishReview(keep) }
+            }
         }
     }
 
@@ -174,13 +186,28 @@ struct DemoScanView: View {
                     .onChange(of: filter) { _, f in layers.hiddenGroups = f.hidden }
                 if case .done(let summary) = phase {
                     Label("Floor saved", systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.green)
-                    Text(summary).font(.footnote).multilineTextAlignment(.center)
+                    Text(summary + reviewText).font(.footnote).multilineTextAlignment(.center)
+                    if needsReview {
+                        let n = (floor?.devices ?? []).filter { $0.status == .suggested }.count
+                        Button(n > 0 ? "Review \(n) device(s) and what to keep" : "Review what to keep") { showReview = true }
+                            .buttonStyle(PrimaryButtonStyle())
+                    }
                     Text("Next: open Scan evidence on the floor, tap walls to confirm materials, place APs, then Export.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
             .padding()
         }
+    }
+
+    private var versionLabel: String { setup.mode == .blueprintAssisted ? "Simulated scan over blueprint" : "Simulated scan" }
+
+    private func finishReview(_ keep: ScanRetention) {
+        guard needsReview else { return }
+        needsReview = false
+        let text = ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: [],
+                                       retention: keep, versionLabel: versionLabel, amending: savedVersion)
+        reviewText = text.isEmpty ? "" : " " + text
     }
 
     private var isRunning: Bool { phase == .scanning || phase == .merging || phase == .aligning }
@@ -274,6 +301,9 @@ struct DemoScanView: View {
             // Keep materials and measured thickness the floor already had.
             kept = ScanMerge.carryOver(from: oldWalls, into: &f.walls, library: library)
             f.coverage = finalCoverage
+            if AppSettingsStore.shared.settings.detectionMode != .off {
+                f.devices = DemoSite.simulatedDetections(level: f.level, previous: f.devices)
+            }
             let ev = DemoSite.simulatedEvidence(for: f)
             f.evidence = ev
             f.scanStats = ScanStats(rooms: roomsCount, durationS: Double(roomsCount) * 40, instructions: ["slowDown": 2],
@@ -287,10 +317,14 @@ struct DemoScanView: View {
         let keptText = kept.matched > 0
             ? "Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan. " : ""
         var versionText = ""
-        if AppSettingsStore.shared.settings.autoVersionOnScan,
-           let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan,
-                                     label: mode == .blueprintAssisted ? "Simulated scan over blueprint" : "Simulated scan") {
-            versionText = " Saved as \(v.title)."
+        let deviceCount = saved?.activeDevices.count ?? 0
+        if deviceCount > 0 { versionText += " \(deviceCount) IT/IoT device(s) found (simulated)." }
+        if AppSettingsStore.shared.settings.reviewAfterScan {
+            needsReview = true
+            savedVersion = ScanReview.saveScanVersion(store: store, projectId: projectId, floorId: floorId, label: versionLabel)?.number
+        } else {
+            versionText += " " + ScanReview.complete(store: store, projectId: projectId, floorId: floorId, deletable: [],
+                                                      retention: AppSettingsStore.shared.settings.retention, versionLabel: versionLabel)
         }
         phase = .done("\(faces.count) faces became \(wallCount) walls. Thickness measured on \(pairs) wall(s) from both faces. " + keptText
                       + "\(traced) object outline(s) traced from the mesh. \(Int((pct * 100).rounded()))% covered. "

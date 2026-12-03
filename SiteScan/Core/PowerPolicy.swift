@@ -92,15 +92,18 @@ enum PowerTier: Int, Comparable {
         case .full:
             return PowerBudget(meshFPS: 30, meshRebuildS: 0.4, meshAnchorsPerRebuild: 6, meshAntialias: true,
                                coverageS: 1.0, coverageSamples: 40_000, overlayPoints: 4_000, overlayFPS: 12,
-                               coachTickS: 0.25, liveUpdateS: 0.25, animations: true, glowAllowed: true)
+                               coachTickS: 0.25, liveUpdateS: 0.25, animations: true, glowAllowed: true,
+                               detectionS: 1.0, detectionAllowed: true)
         case .reduced:
             return PowerBudget(meshFPS: 20, meshRebuildS: 0.8, meshAnchorsPerRebuild: 4, meshAntialias: false,
                                coverageS: 1.6, coverageSamples: 25_000, overlayPoints: 2_500, overlayFPS: 8,
-                               coachTickS: 0.33, liveUpdateS: 0.5, animations: false, glowAllowed: true)
+                               coachTickS: 0.33, liveUpdateS: 0.5, animations: false, glowAllowed: true,
+                               detectionS: 2.5, detectionAllowed: true)
         case .minimal:
             return PowerBudget(meshFPS: 12, meshRebuildS: 1.5, meshAnchorsPerRebuild: 3, meshAntialias: false,
                                coverageS: 2.5, coverageSamples: 15_000, overlayPoints: 1_500, overlayFPS: 5,
-                               coachTickS: 0.5, liveUpdateS: 1.0, animations: false, glowAllowed: false)
+                               coachTickS: 0.5, liveUpdateS: 1.0, animations: false, glowAllowed: false,
+                               detectionS: 0, detectionAllowed: false)
         }
     }
 }
@@ -129,6 +132,11 @@ struct PowerBudget: Equatable {
     var animations: Bool
     /// False when the phone is hot: the camera pane switches from Mesh to Camera only.
     var glowAllowed: Bool
+    /// Seconds between live device-detection passes on a camera frame (labels, QR, model).
+    var detectionS: Double
+    /// False when the phone is hot: live detection pauses (the after-scan LiDAR and RoomPlan
+    /// detection still runs once, at the end).
+    var detectionAllowed: Bool
 }
 
 /// Small helper: lets work through at most once per interval.

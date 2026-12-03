@@ -63,11 +63,12 @@ enum ScanCompleteness {
     }
 
     /// Checklist for the floor: rooms stitched so far plus the live room.
-    static func floor(_ floor: Floor, roomsScanned: Int) -> [ScanCheckItem] {
+    static func floor(_ floor: Floor, roomsScanned: Int, outline: FloorOutline? = nil) -> [ScanCheckItem] {
         guard !floor.walls.isEmpty else {
             return [ScanCheckItem(id: "rooms", title: "Rooms", detail: "No room finished yet", state: .todo)]
         }
-        let o = FloorOutlineBuilder.build(floor: floor)
+        // The live scan passes the outline it already built, so it isn't rasterised twice.
+        let o = outline ?? FloorOutlineBuilder.build(floor: floor)
         var items = [
             ScanCheckItem(id: "rooms", title: "Rooms", detail: "\(roomsScanned) scanned, \(String(format: "%.0f", o.areaM2)) m² so far", state: .done),
             ScanCheckItem(id: "joined", title: "Rooms joined up",

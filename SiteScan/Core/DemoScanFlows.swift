@@ -147,3 +147,69 @@ extension DemoSite {
         return out
     }
 }
+
+// MARK: Devices (sample data)
+
+extension DemoSite {
+    /// IT and IoT devices on the demo floors: a mix of confirmed, to-review and rejected, found by
+    /// RoomPlan, the LiDAR mesh, label text and QR codes.
+    static func demoDevices(level: Int) -> [DetectedDevice] {
+        func dev(_ id: String, _ c: DeviceCategory, _ x: Double, _ y: Double, _ h: Double, _ conf: Double, _ src: [DetectionSource],
+                 _ status: DeviceStatus, vendor: String? = nil, model: String? = nil, text: String? = nil) -> DetectedDevice {
+            var d = DetectedDevice(id: id, category: c, confidence: conf, sources: src, status: status, position: Vec2(x, y), heightM: h)
+            d.vendor = vendor; d.model = model; d.labelText = text
+            d.detectedAt = Date(timeIntervalSince1970: 1_796_000_000)
+            d.observations = src.contains(.labelText) ? 4 : 2
+            if c == .ceilingDevice { d.alternatives = [.accessPoint, .smokeDetector, .camera, .speaker, .motionSensor] }
+            return d
+        }
+        if level == 0 {
+            var rack1 = dev("dev1", .rack, 0.9, 11.1, 1.0, 0.86, [.roomPlan, .labelText], .confirmed, vendor: "APC", model: "AR3100", text: "APC NetShelter SX AR3100")
+            rack1.linkedObstacleId = "o1"
+            var rack2 = dev("dev2", .rack, 1.7, 11.1, 1.0, 0.8, [.roomPlan], .confirmed)
+            rack2.linkedObstacleId = "o2"
+            var apSeen = dev("dev3", .accessPoint, 16, 2.5, 2.66, 0.91, [.lidarShape, .barcode], .confirmed, vendor: "Example Networks", model: "DEMO-AP")
+            apSeen.linkedAPId = "ap2"
+            apSeen.mac = "02:00:00:00:00:02"
+            return [
+                rack1, rack2, apSeen,
+                dev("dev4", .networkSwitch, 1.7, 11.1, 1.4, 0.82, [.labelText], .confirmed, vendor: "Cisco", model: "C9300-48P", text: "Cisco Catalyst C9300-48P"),
+                dev("dev5", .ups, 0.9, 11.1, 0.3, 0.74, [.labelText], .suggested, vendor: "APC", model: "SMT3000", text: "APC Smart-UPS 3000"),
+                dev("dev6", .accessPoint, 3, 2.5, 2.65, 0.72, [.lidarShape, .labelText], .suggested, vendor: "Aruba", model: "AP-515", text: "Aruba AP-515"),
+                dev("dev7", .ceilingDevice, 9, 2.6, 2.66, 0.35, [.lidarShape], .suggested),
+                dev("dev8", .smokeDetector, 15, 6, 2.67, 0.62, [.lidarShape, .labelText], .suggested, vendor: "System Sensor", text: "System Sensor 2W-B"),
+                dev("dev9", .camera, 19.4, 6.6, 2.5, 0.58, [.labelText], .suggested, vendor: "Axis", model: "P3245-V", text: "AXIS P3245-V"),
+                dev("dev10", .accessReader, 3.3, 6.9, 1.1, 0.8, [.labelText], .suggested, vendor: "HID", text: "HID Signo 20"),
+                dev("dev11", .television, 8, 11.85, 1.5, 0.9, [.roomPlan], .confirmed),
+                dev("dev12", .printer, 13.5, 0.6, 1.0, 0.84, [.labelText], .suggested, vendor: "HP", model: "M507", text: "HP LaserJet M507"),
+                dev("dev13", .thermostat, 11.85, 3, 1.5, 0.71, [.labelText], .suggested, vendor: "ecobee", text: "ecobee"),
+                dev("dev14", .ceilingDevice, 5.5, 9.5, 2.68, 0.33, [.lidarShape], .rejected),
+            ]
+        } else {
+            return [
+                dev("dev1", .ceilingDevice, 10, 2.5, 2.66, 0.36, [.lidarShape], .suggested),
+                dev("dev2", .smokeDetector, 6, 9.5, 2.67, 0.55, [.lidarShape, .labelText], .suggested, vendor: "Kidde", text: "Kidde"),
+                dev("dev3", .videoConference, 8, 11.8, 1.1, 0.85, [.labelText], .suggested, vendor: "Logitech", model: "RALLY", text: "Logitech Rally Bar"),
+                dev("dev4", .television, 8, 11.9, 1.5, 0.88, [.roomPlan], .confirmed),
+                dev("dev5", .voipPhone, 3.5, 2.0, 0.8, 0.7, [.labelText], .suggested, vendor: "Yealink", model: "T54W", text: "Yealink T54W"),
+                dev("dev6", .printer, 18.5, 4.4, 1.0, 0.8, [.labelText], .suggested, vendor: "Ricoh", text: "RICOH IM C3000"),
+            ]
+        }
+    }
+
+    /// What a simulated scan "finds": the demo devices, all waiting for review, with the
+    /// decisions of an earlier scan carried over.
+    static func simulatedDetections(level: Int, previous: [DetectedDevice]?) -> [DetectedDevice] {
+        let fresh = demoDevices(level: level >= 1 ? 1 : 0).map { d -> DetectedDevice in
+            var d = d
+            d.id = "dev_t" + String(d.id.dropFirst(3))
+            d.status = .suggested
+            d.linkedAPId = nil
+            if d.sources.contains(.roomPlan) == false { d.sources.append(.demo) }
+            return d
+        }
+        var out = DevicePromotion.carryOver(old: previous ?? [], new: fresh)
+        DevicePromotion.renumber(&out, existing: out.map { $0.id })
+        return out
+    }
+}

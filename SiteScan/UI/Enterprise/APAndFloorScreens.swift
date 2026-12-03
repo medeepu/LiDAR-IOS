@@ -78,7 +78,7 @@ struct APListView: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
                 Text(a.mountHeightM.metres).font(Theme.mono).foregroundStyle(Theme.text)
-                Text(a.placement == .arTap ? "LiDAR" : "plan").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textFaint)
+                Text(a.placement.isLiDAR ? "LiDAR" : "plan").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.textFaint)
             }
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
         }

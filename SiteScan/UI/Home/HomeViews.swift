@@ -10,6 +10,9 @@ struct HomeView: View {
     @State private var showNew = false
     @State private var newName = ""
     @State private var storageBytes: Int?
+    /// Paused or interrupted scans. Found by listing folders on disk, so it is refreshed when
+    /// Home appears or the sites change, not on every redraw.
+    @State private var toContinue: [(project: SiteProject, floor: Floor, info: ScanCheckpoint.Info)] = []
 
     private var issues: [SiteIssue] {
         store.activeProjects.flatMap { store.issues($0, requireMountPhoto: settings.settings.requireMountPhoto) }
@@ -29,7 +32,7 @@ struct HomeView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 16).padding(.vertical, 13)
-                    .background(Capsule().fill(Theme.surface).overlay(Capsule().strokeBorder(Theme.hairline)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.surface).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline)))
                 }
                 .buttonStyle(TactileStyle(scale: 0.98))
 
@@ -48,6 +51,33 @@ struct HomeView: View {
                                     .buttonStyle(TactileStyle(scale: 0.98))
                             }
                             if drafts.count > 3 { seeAll(.drafts, "See all \(drafts.count) drafts") }
+                        }
+                        .softSurface(padding: 6)
+                    }
+
+                    if !toContinue.isEmpty {
+                        SectionTitle(title: "Scans to continue", trailing: "\(toContinue.count)")
+                        VStack(spacing: 0) {
+                            ForEach(Array(toContinue.prefix(4).enumerated()), id: \.offset) { i, o in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                NavigationLink(value: FloorRoute(projectId: o.project.id, floorId: o.floor.id)) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: o.info.pause != nil ? "pause.circle.fill" : "exclamationmark.arrow.circlepath")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(o.info.pause != nil ? Theme.accent : Theme.warn).frame(width: 28)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(SiteHierarchy.floorLabel(o.floor, in: o.project)).font(Theme.bodyBold).foregroundStyle(Theme.text).lineLimit(1)
+                                            Text("\(o.project.name) · \(o.info.rooms) room(s) · \(o.info.pause != nil ? "paused" : "interrupted") \(o.info.savedAt.formatted(.relative(presentation: .named)))")
+                                                .font(Theme.caption).foregroundStyle(Theme.textDim).lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
+                                    }
+                                    .padding(.horizontal, 12).padding(.vertical, 11)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(TactileStyle(scale: 0.98))
+                            }
                         }
                         .softSurface(padding: 6)
                     }
@@ -108,6 +138,8 @@ struct HomeView: View {
         }
         .themedBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear { refreshOpenScans() }
+        .onChange(of: store.projects.map(\.updatedAt)) { _, _ in refreshOpenScans() }
         .alert("New site", isPresented: $showNew) {
             TextField("Site name", text: $newName)
             Button("Create") {
@@ -196,12 +228,24 @@ struct HomeView: View {
         return used + free
     }
 
+    private func refreshOpenScans() {
+        toContinue = ScanSupport.isSupported ? ScanCheckpoint.openScans(store: store) : []
+    }
+
+    /// Last row of a list card: a plain link row with a chevron, like the rows above it.
     private func seeAll(_ route: AppRoute, _ text: String) -> some View {
         VStack(spacing: 0) {
             Divider().overlay(Theme.hairline)
             NavigationLink(value: route) {
-                Text(text).font(Theme.bodyBold).foregroundStyle(Theme.accent).frame(maxWidth: .infinity).padding(.vertical, 13)
+                HStack(spacing: 6) {
+                    Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 12)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TactileStyle(scale: 0.99))
         }
     }
 }

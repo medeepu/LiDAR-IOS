@@ -122,6 +122,35 @@ The live scan used to run the glow, the coverage refresh, the plan sketch and th
 - **Less work per frame**: the coverage mesh is read and binned on a background queue with fewer samples; photo JPEGs are encoded off the main thread; RoomPlan's live updates are coalesced (4 a second at most); checklists, outline and open ends are rebuilt only when walls change, not on every redraw; the timer redraws the HUD once a second; the glow is skipped while the camera is the small corner window; the pulsing gap markers stop when warm.
 - **Scan accuracy is unchanged**: RoomPlan, ARKit tracking, scene reconstruction and everything computed when a floor is saved (mesh sampling, thickness, ceilings, object outlines) run exactly as before on every tier.
 
+### IT and IoT devices, what a scan keeps, 2D and 3D
+
+**Device detection** (`Core/Devices.swift`, `Scanning/DeviceDetector.swift`). The scan finds IT and IoT equipment and puts each device on the plan with a height, a category, a confidence and what found it. 31 types in 7 families: network (APs, switches, routers, firewalls, racks, patch panels, jacks, bridges), security (cameras, readers, intercoms, alarm panels, motion sensors), building and IoT (smoke detectors, thermostats, environment sensors, smart locks, gateways), displays and AV, endpoints (printers, computers, VoIP phones, kiosks) and power (UPS, PDU). Sources, all on the phone:
+
+| Source | When | Finds | How reliable |
+|---|---|---|---|
+| RoomPlan objects | after the scan | TVs; storage boxes of rack size become possible racks | TVs high, racks good |
+| LiDAR mesh | after the scan | small things 2.5 to 30 cm below the ceiling; 15 to 35 cm ones are suggested as APs | fair: finds that something is there, can't name it |
+| Label text (Vision, fast mode) | during the scan, 1 to 2 m away | vendor and model words (Aruba, Meraki MR, Catalyst, FortiGate, Axis, HID, LaserJet, Smart-UPS, ...), plus MAC and serial | good when legible |
+| QR codes and barcodes | during the scan | the same, from the payload | good |
+| Your own Core ML model | during the scan, if imported | anything it was trained on (cameras, detectors, jacks, ...) | as good as the model |
+
+Honest limits: without a trained model, cameras, smoke detectors, sensors and network jacks are mostly found only as "ceiling device (not identified)" or not at all; jacks are too small for LiDAR. Settings › Device detection › What can be detected lists every type with how it is found. Sightings of the same thing are merged (`DeviceFusion`); one detector seeing something many times can't reach high confidence on its own, and the shape alone tops out at 55%.
+
+**Review after a scan.** When a floor is saved, a review opens (Settings can turn it off): confirm, change the type of, or reject each device, in bulk or one by one. Confirmed APs become APs on the plan (placement "auto_detected", with vendor, model, MAC, serial and photo) or are matched to an AP already within 1.2 m. A rack can become an IDF/MDF closet. Rejected spots are remembered, so the next scan of the floor doesn't suggest them again; confirmed devices carry over to the next scan. The floor page lists devices and can add them by hand. Devices export in `sitemodel.json` (`floors[].devices`) and `schedules/devices.csv` with typical PoE draw.
+
+**What a scan keeps** (`Core/ScanRetention.swift`). The same review chooses what stays: raw RoomPlan files, the LiDAR mesh, wall and object photos, device photos, measurement records, the coverage map, object groups (furniture, storage, ...) and device families, with sizes shown. Only files this scan wrote can be removed by the review. Settings › Scan data and views holds the defaults (used when the review is skipped). The floor page's *Scan data to keep* trims a floor later.
+
+**Views** (`Core/ViewPrefs.swift`, `UI/Views3D/Model3DView.swift`). The full-screen plan switches between the 2D plan, a 3D model built from the plan (walls in material colours, doors, windows, objects, APs and devices; tap to open; layers; this floor or all floors stacked; cut walls at 1.2 m) and the raw LiDAR mesh. The floor card has a 3D button. Settings sets which view opens and the default layers for 2D and 3D; each viewer can save its layers as the new default.
+
+**Heat and battery.** Live detection runs on one camera frame every 1 s while cool and every 2.5 s when warm (`PowerBudget.detectionS`), and stops when hot or in Battery saver while warm. Each pass is a low-priority background job (fast text mode, the model on the Neural Engine every other pass), skipped while the last one is still running and when tracking is poor; only the pixel buffer is held, never the ARFrame. After-the-scan detection runs once on the mesh samples the scan already reads. The 3D view draws only when it changes; the mesh file loads only when its view is opened. Setting detection to *After the scan* adds no camera work at all.
+
+### Pause a scan, materials scanned, devices on the blueprint
+
+- **Pause and continue later.** During a scan, "Finish this room and pause" (or "Pause and continue later" after a room) saves the rooms, ARKit's map of the space (ARWorldMap), the LiDAR mesh points and the photos so far in `<site>/inprogress/<floorId>/`, then stops the camera and LiDAR. The floor page and Home ("Scans to continue") offer "Continue scan" any day after. Continuing first lines the new AR session up with the saved map (point the camera at walls you already scanned), so new rooms join the saved ones in the same coordinates and StructureBuilder merges them. If the place changed or it takes too long, "Start without lining up" goes on in new coordinates, as an interrupted scan always did. "Finish with N" finishes from the saved rooms and mesh without scanning more. A scan can be paused any number of times; each part's mesh is kept as evidence.
+- **Materials scanned.** Each site (Model & export › Materials scanned) and each building has a list of only the materials found there: walls, length, area, thickness range, doors, windows and objects per material, how many walls are confirmed, and the floors they're on. Filter to confirmed only; share as CSV. The full library is still under Material library.
+- **Devices on the blueprint.** Each detected device has a pin: kept on the blueprint or left off. Kept devices are drawn on the 2D plan, the 3D model and the PNG, SVG, DXF (layers DEVICE and DEVICE_LABEL) and PDF exports. Left-off devices stay in the device list, the devices schedule (`on_plan` column) and the JSON (`on_plan`). In bulk: the "Blueprint" menu in the device review keeps or leaves off what the list shows, all confirmed, or one type. Settings › IT and IoT device detection › On the blueprint when confirmed picks which types go on automatically when you confirm them (all by default).
+- **Heat and battery.** Pausing stops the camera and LiDAR at once. Saving the map, mesh and photos runs once, off the main thread (a few MB to a few tens of MB). Lining up checks tracking twice a second and nothing else runs until it's done. The materials list is one pass over the walls when the screen opens. Device markings are a few shapes per device. None of these add work while scanning.
+
 ### Scanning and editing
 
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
@@ -223,6 +252,8 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Verify]** Whether RoomPlan's ARSession exposes `ARMeshAnchor`s while capturing. If it doesn't, coverage falls back to where the camera has been plus RoomPlan's walls by confidence, the camera dots stay empty, and object outlines, mesh thickness and ceilings are taken later by *LiDAR auto-measure* in *Mark in AR* (which runs the mesh).
 - **[Verify]** `ARFrame.raycastQuery(from:allowing:alignment:)` with the image centre (0.5, 0.5) for the alignment crosshair.
 - **[Verify]** `CIContext.jpegRepresentation` with `.oriented(.right)` for upright portrait photos.
+- **[Verify]** Device detection maps Vision boxes (image passed with orientation `.right`) back to sensor coordinates with `VisionGeometry.sensorPoint` and raycasts from the camera through them. If devices land beside where they are, check that mapping on a device with a QR code at a known spot.
+- **[Guess]** Ceiling-device sizes (15 to 35 cm suggested as an AP) and the confidence caps per source in `DeviceFusion.cap`. Tune with real scans.
 
 **Thickness**
 - **[Limit]** RoomPlan reports zero-thickness walls. Thickness is measured by face pairing (both rooms scanned in one session), by AR reveal taps, or by LiDAR auto-measure at door and window frames. Otherwise it's the material's typical value, marked `material_default` with low confidence.
@@ -256,6 +287,8 @@ Labels: **[Limit]** a known limitation, **[Guess]** a value or behaviour chosen 
 - **[Verify]** `RoomCaptureView(frame:arSession:)` and `captureSession.stop(pauseARSession: false)` (iOS 17 multi-room APIs).
 - **[Verify]** `StructureBuilder(options: [.beautifyObjects]).capturedStructure(from:)` and the `CapturedStructure` properties (`walls`, `doors`, `windows`, `openings`, `floors`, `objects`, `rooms`). There's a fallback if merging fails at runtime.
 - **[Verify]** `CapturedRoom.Section.Label` cases used for room names.
+- **[Verify]** Continuing a paused scan: running the shared ARSession with `ARWorldTrackingConfiguration.initialWorldMap`, waiting for `.normal` tracking, then starting `RoomCaptureSession` on that ARSession keeps the relocalised coordinates (WWDC23 "Explore enhancements to RoomPlan" describes this). If the new rooms land offset from the saved ones, this is where to look.
+- **[Guess]** An ARWorldMap of a large floor can be 10 to 50 MB. It is deleted when the floor scan finishes or is discarded.
 - **[Verify]** Re-running the shared ARSession with an `ARWorldTrackingConfiguration` (mesh + depth) *without* reset options keeps the scan's world origin. If AP spheres don't sit where you tapped relative to the wall overlay, this is the place to look.
 
 ## 7. Roadmap

@@ -24,12 +24,15 @@ extension View {
             .navigationDestination(for: TimelineRoute.self) { r in FloorTimelineView(projectId: r.projectId, floorId: r.floorId) }
             .navigationDestination(for: VersionRoute.self) { r in VersionDetailView(projectId: r.projectId, floorId: r.floorId, number: r.number) }
             .navigationDestination(for: MaterialsRoute.self) { r in MaterialLibraryView(projectId: r.projectId) }
+            .navigationDestination(for: ScannedMaterialsRoute.self) { r in ScannedMaterialsView(projectId: r.projectId, buildingId: r.buildingId) }
             .navigationDestination(for: PairsRoute.self) { r in APPairsView(projectId: r.projectId) }
             .navigationDestination(for: AuditRoute.self) { r in AuditLogView(projectId: r.projectId) }
             .navigationDestination(for: APModelRoute.self) { r in APModelDetailView(modelId: r.id) }
             .navigationDestination(for: LibraryRoute.self) { r in
                 switch r {
                 case .catalog: APCatalogView()
+                case .materials: MaterialLibraryView(projectId: nil)
+                case .devices: DeviceCatalogView()
                 case .profiles: RequirementProfilesView(projectId: nil)
                 case .areaTypes: AreaTypesView(projectId: nil)
                 }
@@ -88,6 +91,8 @@ struct RootView: View {
     @StateObject private var router = AppRouter()
     @ObservedObject private var app = AppSettingsStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showWhatsNew = false
+    private static let seenBuildKey = "whatsNew.seenBuild"
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -119,6 +124,7 @@ struct RootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(AppTab.settings)
         }
+        .tint(Theme.accent)
         .environmentObject(router)
         .onOpenURL { url in
             if url.pathExtension.lowercased() == BackupManifest.fileExtension { router.restoreURL = url }
@@ -136,7 +142,20 @@ struct RootView: View {
                 .environmentObject(store)
                 .environmentObject(router)
         }
-        .onAppear { _ = PowerMonitor.shared }   // starts heat watching and the keep-awake setting
+        .sheet(isPresented: $showWhatsNew, onDismiss: { UserDefaults.standard.set(AppInfo.build, forKey: Self.seenBuildKey) }) {
+            NavigationStack { WhatsNewView(onlyLatest: true) }
+                .appColorScheme()
+        }
+        .onAppear {
+            _ = PowerMonitor.shared   // starts heat watching and the keep-awake setting
+            // Once per new build: what changed (not on a first launch, which shows onboarding).
+            let seen = UserDefaults.standard.string(forKey: Self.seenBuildKey)
+            if !app.settings.onboardingDone {
+                UserDefaults.standard.set(AppInfo.build, forKey: Self.seenBuildKey)
+            } else if seen != AppInfo.build, ReleaseNotes.note(for: AppInfo.version) != nil {
+                showWhatsNew = true
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { BackupService.runDailyBackups(store: store) }
         }

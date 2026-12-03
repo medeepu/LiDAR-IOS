@@ -325,7 +325,7 @@ struct ExportView: View {
             }
         } label: {
             HStack {
-                if working { ProgressView().tint(Color(hex: "#141414")) }
+                if working { ProgressView().tint(Theme.onAccent) }
                 Text(working ? "Building and checking files…" : "Build export (\(options.formats.count) formats)")
             }
         }

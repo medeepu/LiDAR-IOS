@@ -10,11 +10,16 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     var arSession: ARSession!
     var onProcessed: ((CapturedRoom) -> Void)?
     var onError: ((Error) -> Void)?
-    var onLiveUpdate: ((LiveRoomSnapshot) -> Void)?
+    var onLiveUpdate: ((CapturedRoom) -> Void)?
     var onInstruction: ((String) -> Void)?
+    /// A paused scan's map: the session first relocalises with it, then the room starts.
+    var initialWorldMap: ARWorldMap?
+    /// true when ARKit relocalised, false when the surveyor went on without it.
+    var onRelocalized: ((Bool) -> Void)?
 
     private var captureView: RoomCaptureView!
     private var isRunning = false
+    private var relocTimer: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -29,9 +34,60 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !isRunning, relocTimer == nil else { return }
+        if let map = initialWorldMap { relocalize(with: map) } else { startCapture() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        relocTimer?.invalidate()
+        relocTimer = nil
+    }
+
+    private func startCapture() {
         guard !isRunning else { return }
         isRunning = true
         captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    }
+
+    // MARK: Continuing a paused scan
+
+    /// Runs world tracking with the saved map until ARKit recognises the place, then starts the
+    /// room on the same session, so new rooms land in the paused scan's coordinates.
+    /// [Verify] WWDC23 "Explore enhancements to RoomPlan": relocalise the ARSession with the saved
+    /// ARWorldMap first, then run RoomCaptureSession on that ARSession.
+    private func relocalize(with map: ARWorldMap) {
+        let cfg = ARWorldTrackingConfiguration()
+        cfg.initialWorldMap = map
+        cfg.planeDetection = [.horizontal, .vertical]
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            cfg.sceneReconstruction = .meshWithClassification
+        }
+        arSession.run(cfg, options: [.resetTracking, .removeExistingAnchors])
+        // Twice a second is plenty to notice tracking change; nothing else runs meanwhile.
+        relocTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkRelocalization() }
+        }
+    }
+
+    private func checkRelocalization() {
+        // With an initial map, tracking stays limited (relocalizing) until ARKit matches the place.
+        guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
+        endRelocalization(ok: true)
+    }
+
+    /// Goes on without lining up (the place changed, or it's taking too long).
+    func skipRelocalization() {
+        guard initialWorldMap != nil else { return }
+        endRelocalization(ok: false)
+    }
+
+    private func endRelocalization(ok: Bool) {
+        relocTimer?.invalidate()
+        relocTimer = nil
+        initialWorldMap = nil
+        onRelocalized?(ok)
+        startCapture()
     }
 
     /// Ends this room but keeps the ARSession running for the next room / AR annotation.
@@ -56,8 +112,8 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     // MARK: RoomCaptureSessionDelegate (live coverage and coaching)
 
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
-        let snapshot = LiveRoomSnapshot(room: room)
-        Task { @MainActor in self.onLiveUpdate?(snapshot) }
+        // Hand over the room as is: ScanCoach converts only the updates it actually shows.
+        Task { @MainActor in self.onLiveUpdate?(room) }
     }
 
     func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
@@ -71,6 +127,7 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 final class RoomCaptureHandle: ObservableObject {
     weak var controller: RoomCaptureViewController?
     func stopRoom() { controller?.stopRoom() }
+    func skipRelocalization() { controller?.skipRelocalization() }
 }
 
 struct RoomCaptureContainer: UIViewControllerRepresentable {
@@ -82,8 +139,10 @@ struct RoomCaptureContainer: UIViewControllerRepresentable {
         vc.arSession = session.arSession
         vc.onProcessed = { room in Task { @MainActor in session.roomProcessed(room) } }
         vc.onError = { error in Task { @MainActor in session.roomFailed(error) } }
-        vc.onLiveUpdate = { snap in Task { @MainActor in session.coach.update(snap) } }
+        vc.onLiveUpdate = { room in Task { @MainActor in session.coach.update(room) } }
         vc.onInstruction = { id in Task { @MainActor in session.coach.instruction(id) } }
+        vc.initialWorldMap = session.relocalizing ? session.relocalizeMap : nil
+        vc.onRelocalized = { ok in Task { @MainActor in session.relocalizationEnded(ok: ok) } }
         handle.controller = vc
         return vc
     }
@@ -107,6 +166,7 @@ struct ScanFloorView: View {
     @State private var showChecklist = false
     @State private var focus: ScanPaneFocus = .split
     @State private var look: MeshLook = .glow
+    @State private var showReview = false
     @ObservedObject private var power = PowerMonitor.shared
     var onFinished: () -> Void
 
@@ -143,7 +203,7 @@ struct ScanFloorView: View {
                         topBar
                         if let id = coach.instruction, let t = ScanCompleteness.instructionText(id), session.state == .scanning {
                             Label(t.text, systemImage: t.symbol)
-                                .font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: "#141414"))
+                                .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
                                 .background(Capsule().fill(Theme.accent))
                                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -175,12 +235,19 @@ struct ScanFloorView: View {
         .onDisappear {
             power.scanEnded()
             coach.stop()
+            // Closed without the review: keep what Settings says, so the version is still saved.
+            if session.needsReview { session.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention) }
             // Nothing shows the camera now: stop the camera and LiDAR. AR marking runs the same
             // session again (same world frame) when it opens.
             session.arSession.pause()
         }
         .onChange(of: power.tier) { _, _ in coach.apply(power.budget) }
         .onChange(of: shownLook) { _, l in coach.wantsOverlayPoints = l == .coverage }
+        .sheet(isPresented: $showReview) {
+            ScanReviewView(projectId: session.projectId, floorId: session.floorId, deletable: session.writtenFiles) { keep in
+                session.completeReview(store: store, retention: keep)
+            }
+        }
         .sheet(isPresented: $showPointPicker) {
             if let img = blueprintImage {
                 BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
@@ -239,16 +306,18 @@ struct ScanFloorView: View {
     private func planPane(top: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Theme.bg
+            TickerReader(ticker: coach.ticker) { t in
             LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
                         openEnds: coach.openEnds,
                         outline: coach.outlineSoFar,
-                        camera: coach.camera, coverage: coach.coverage,
+                        camera: t.camera, coverage: coach.coverage,
                         objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
                         underlay: isBlueprintMode ? coach.underlay : nil,
                         underlayImage: isBlueprintMode ? blueprintImage : nil,
                         sketch: focus != .camera && power.budget.animations,
                         animated: power.budget.animations,
                         framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [])
+            }
                 .padding(.top, focus == .camera ? 0 : 34)
             if focus != .camera {
                 VStack(alignment: .leading, spacing: 8) {
@@ -289,6 +358,15 @@ struct ScanFloorView: View {
             HStack(spacing: 8) {
                 ObjectFilterBar(filter: $coach.filter,
                                 counts: Dictionary(grouping: coach.live.objectShapes, by: { $0.group }).mapValues { $0.count })
+                if coach.detectionMode == .live {
+                    // Devices found so far; grey while detection is paused because the phone is hot.
+                    Label("\(coach.deviceCount)", systemImage: power.budget.detectionAllowed ? "network" : "thermometer.medium")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(power.budget.detectionAllowed ? Theme.text : Theme.textFaint)
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .background(Capsule().fill(Theme.surfaceHigh.opacity(0.8)))
+                        .accessibilityLabel(power.budget.detectionAllowed ? "\(coach.deviceCount) devices found" : "Device detection paused while the phone is hot")
+                }
                 Button {
                     Haptics.select()
                     withAnimation(.easeInOut(duration: 0.2)) { showChecklist.toggle() }
@@ -328,7 +406,7 @@ struct ScanFloorView: View {
             Spacer()
             HStack(spacing: 8) {
                 Image(systemName: "timer").font(.system(size: 11, weight: .bold))
-                Text(timeString(coach.elapsed)).monospacedDigit()
+                TickerReader(ticker: coach.ticker) { t in Text(timeString(t.elapsed)).monospacedDigit() }
                 Text("·")
                 Text("Room \(session.rooms.count + (session.state == .roomDone ? 0 : 1))")
                 Text("·")
@@ -348,7 +426,7 @@ struct ScanFloorView: View {
                     Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
                         .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial))
                     if coach.evidenceCount > 0 {
-                        Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color(hex: "#141414"))
+                        Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 4).padding(.vertical, 1).background(Capsule().fill(Theme.accent))
                             .offset(x: 6, y: -4)
                     }
@@ -396,6 +474,19 @@ struct ScanFloorView: View {
     @ViewBuilder
     private var controls: some View {
         switch session.state {
+        case .ready where session.relocalizing, .scanning where session.relocalizing:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Lining up with the paused scan…").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                }
+                Text(session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+                Button("Start without lining up") { handle.skipRelocalization() }
+                    .buttonStyle(GhostButtonStyle())
+                Text("Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+            }
         case .ready, .scanning:
             let checklist = ScanCompleteness.progress(coach.roomChecklist)
             let progress = ScanProgress.overall(coverage: coach.coverageFraction, checklist: checklist, mode: session.setup.mode)
@@ -411,6 +502,16 @@ struct ScanFloorView: View {
                     handle.stopRoom()
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                if session.checkpointFolder != nil {
+                    Button {
+                        session.pauseAfterRoom = true
+                        session.state = .processing
+                        handle.stopRoom()
+                    } label: {
+                        Label("Finish this room and pause", systemImage: "pause.circle").font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.textDim)
+                }
             }
         case .processing:
             HStack { ProgressView(); Text("Processing room…").font(Theme.bodyBold).foregroundStyle(Theme.text) }
@@ -418,9 +519,34 @@ struct ScanFloorView: View {
             VStack(spacing: 8) {
                 Text("Room \(session.rooms.count) captured. Walk through the door to the next room with the camera up, so the rooms line up. Scanning both sides of a wall measures its thickness.")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
+                if session.pausing {
+                    HStack { ProgressView(); Text("Saving the scan to continue later…").font(Theme.caption).foregroundStyle(Theme.text) }
+                } else {
+                    HStack {
+                        Button("Scan next room") { session.scanNextRoom() }.buttonStyle(GhostButtonStyle())
+                        Button("Finish floor") { Task { await session.finish(store: store) } }.buttonStyle(PrimaryButtonStyle())
+                    }
+                    if session.checkpointFolder != nil {
+                        Button {
+                            Task { await session.pause() }
+                        } label: {
+                            Label("Pause and continue later", systemImage: "pause.circle").font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.textDim)
+                    }
+                }
+            }
+        case .paused:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Scan paused", systemImage: "pause.circle.fill").font(Theme.bodyBold).foregroundStyle(Theme.accent)
+                if let s = session.lastSummary { Text(s).font(Theme.caption).foregroundStyle(Theme.textDim) }
                 HStack {
-                    Button("Scan next room") { session.scanNextRoom() }.buttonStyle(GhostButtonStyle())
-                    Button("Finish floor") { Task { await session.finish(store: store) } }.buttonStyle(PrimaryButtonStyle())
+                    Button("Keep scanning now") { session.continueAfterPause() }.buttonStyle(GhostButtonStyle())
+                    Button("Close") {
+                        coach.stop()
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
             }
         case .merging:
@@ -429,11 +555,24 @@ struct ScanFloorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Floor saved", systemImage: "checkmark.seal.fill").font(Theme.bodyBold).foregroundStyle(Theme.good)
                 if let s = session.lastSummary { Text(s).font(Theme.caption).foregroundStyle(Theme.textDim) }
-                Button("Continue to AR marking") {
-                    onFinished()
-                    dismiss()
+                if session.needsReview {
+                    Button(session.devicesFound > 0 ? "Review \(session.devicesFound) device(s) and what to keep" : "Review what to keep") {
+                        showReview = true
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    Button("Keep my defaults and continue") {
+                        session.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention)
+                        onFinished()
+                        dismiss()
+                    }
+                    .buttonStyle(GhostButtonStyle())
+                } else {
+                    Button("Continue to AR marking") {
+                        onFinished()
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
                 }
-                .buttonStyle(PrimaryButtonStyle())
             }
         case .failed(let message):
             VStack(alignment: .leading, spacing: 8) {

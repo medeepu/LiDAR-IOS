@@ -98,12 +98,24 @@ struct Mesh3D {
         var includeObjects = true
         var includeAPs = true
         var includeSlabs = true
+        // Viewer choices (the exports use the defaults: everything except devices).
+        var includeWalls = true
+        var includeOpenings = true
+        var includePlannedAPs = true
+        var includeDevices = false
+        var includeUnconfirmedDevices = true
+        var hiddenGroups: Set<ObjectGroup> = []
+        var hiddenDeviceFamilies: Set<DeviceFamily> = []
+        /// Only these floors (nil: all).
+        var floorIds: Set<String>? = nil
+        /// Walls cut off at this height above each floor, like a dollhouse (nil: full height).
+        var wallCutM: Double? = nil
     }
 
     static func build(project: SiteProject, options: Options = .init()) -> Mesh3D {
         var mesh = Mesh3D()
         let lib = project.materials
-        for f in project.floors.sorted(by: { $0.level < $1.level }) {
+        for f in project.floors.sorted(by: { $0.level < $1.level }) where options.floorIds?.contains(f.id) ?? true {
             let e = f.elevationM
             let L = "L\(f.level)"
 
@@ -116,13 +128,15 @@ struct Mesh3D {
                 }
             }
 
-            for w in f.walls {
+            for w in f.walls where options.includeWalls {
                 let m = lib.material(w.materialId)
                 var g = Group(name: "\(L)_wall_\(w.id)", material: m.id, colorHex: m.colorHex,
                               opacity: m.categoryValue == .glass ? 0.35 : 1)
                 let d = w.segment.direction
                 let len = w.length
-                let base = e + w.baseM, top = e + w.baseM + w.heightM
+                let base = e + w.baseM
+                let top = options.wallCutM.map { min(e + w.baseM + w.heightM, e + $0) } ?? (e + w.baseM + w.heightM)
+                guard top > base else { continue }
                 // Cut openings: solid between openings, and below/above each opening.
                 let ops = f.openings.filter { $0.wallId == w.id }
                     .map { (lo: max(0, $0.offsetM - $0.widthM / 2), hi: min(len, $0.offsetM + $0.widthM / 2),
@@ -145,20 +159,21 @@ struct Mesh3D {
             }
 
             // Door leaves and window panes, thin and centred in the opening.
-            for o in f.openings where o.kind != .opening {
+            for o in f.openings where o.kind != .opening && options.includeOpenings {
                 guard let w = f.wall(o.wallId) else { continue }
                 let m = lib.material(o.materialId)
                 var g = Group(name: "\(L)_\(o.kind.rawValue)_\(o.id)", material: m.id, colorHex: m.colorHex,
                               opacity: o.kind == .window ? 0.3 : 1)
                 let d = w.segment.direction
                 let c = w.start + d * o.offsetM
+                let head = options.wallCutM.map { min(e + o.sillM + o.heightM, e + $0) } ?? (e + o.sillM + o.heightM)
                 box(&g, a: c - d * (o.widthM / 2), b: c + d * (o.widthM / 2), thickness: o.kind == .window ? 0.02 : 0.045,
-                    y0: e + o.sillM, y1: e + o.sillM + o.heightM)
+                    y0: e + o.sillM, y1: head)
                 mesh.groups.append(g)
             }
 
             if options.includeObjects {
-                for o in f.obstacles where o.outline.count >= 3 {
+                for o in f.obstacles where o.outline.count >= 3 && !options.hiddenGroups.contains(o.group) {
                     let m = lib.material(o.materialId)
                     var g = Group(name: "\(L)_object_\(o.id)", material: m.id, colorHex: m.colorHex, opacity: 1)
                     prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
@@ -167,12 +182,26 @@ struct Mesh3D {
             }
 
             if options.includeAPs {
-                for ap in f.accessPoints {
+                for ap in f.accessPoints where options.includePlannedAPs || ap.status != .planned {
                     var g = Group(name: "\(L)_ap_\(ap.id)", material: "access_point", colorHex: "#2EBD85", opacity: 1)
                     let s = 0.11
                     let p = ap.position
                     prism(&g, polygon: [p + Vec2(-s, -s), p + Vec2(s, -s), p + Vec2(s, s), p + Vec2(-s, s)],
                           y0: e + max(0, ap.mountHeightM - 0.05), y1: e + ap.mountHeightM)
+                    mesh.groups.append(g)
+                }
+            }
+
+            if options.includeDevices {
+                for d in f.activeDevices where !options.hiddenDeviceFamilies.contains(d.family)
+                    && d.isShown(includeUnconfirmed: options.includeUnconfirmedDevices) {
+                    var g = Group(name: "\(L)_device_\(d.id)", material: "device_\(d.family.rawValue)", colorHex: d.family.colorHex,
+                                  opacity: d.isOnPlan ? 1 : 0.55)
+                    let s = d.category == .rack ? 0.3 : 0.08
+                    let p = d.position
+                    let h = max(0.02, d.heightM)
+                    let y0 = d.category == .rack ? e : e + max(0, h - s), y1 = d.category == .rack ? e + max(h * 2, 1.8) : e + h + s * 0.5
+                    prism(&g, polygon: [p + Vec2(-s, -s), p + Vec2(s, -s), p + Vec2(s, s), p + Vec2(-s, s)], y0: y0, y1: y1)
                     mesh.groups.append(g)
                 }
             }
