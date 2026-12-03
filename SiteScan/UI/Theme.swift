@@ -225,13 +225,15 @@ struct TactileStyle: ButtonStyle {
 /// Before iOS 26: an accent gradient with a lit rim and a darker bottom lip, like the glossy
 /// buttons on deepu.live.
 struct PrimaryButtonStyle: ButtonStyle {
+    /// Compact: sized to its label, 40 pt tall (header actions such as "New site").
+    var compact = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: compact ? 15 : 16, weight: .semibold))
             .foregroundStyle(Theme.onAccent)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .padding(.horizontal, 18)
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 40 : 48)
+            .padding(.horizontal, compact ? 16 : 18)
             .background { PrimaryFill(pressed: configuration.isPressed) }
             .glossSheen(in: Capsule())
             .contentShape(Capsule())

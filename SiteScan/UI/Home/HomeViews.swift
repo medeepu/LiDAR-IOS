@@ -84,12 +84,16 @@ struct HomeView: View {
 
                     let recent = recentFloors
                     if !recent.isEmpty {
-                        HStack {
-                            SectionTitle(title: "Recent floors")
+                        HStack(alignment: .firstTextBaseline) {
+                            Eyebrow("Recent floors")
+                            Spacer()
                             if recents.entries.count > 4 {
-                                NavigationLink(value: AppRoute.recents) { Text("All").font(Theme.caption).foregroundStyle(Theme.accent) }
+                                NavigationLink(value: AppRoute.recents) {
+                                    Text("See all").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                                }
                             }
                         }
+                        .padding(.horizontal, 4).padding(.top, 8)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
                                 ForEach(recent.prefix(6), id: \.floor.id) { r in
@@ -120,21 +124,40 @@ struct HomeView: View {
                         .softSurface(padding: 6)
                     }
 
-                    SectionTitle(title: "Sites", trailing: "\(store.activeProjects.count)")
-                    ForEach(store.activeProjects.prefix(3)) { p in
-                        Button { router.openSite(p.id) } label: { SiteRow(project: p) }
-                            .buttonStyle(TactileStyle(scale: 0.98))
-                    }
-                    if store.activeProjects.count > 3 {
-                        Button { router.tab = .sites } label: { Text("All sites").font(Theme.bodyBold).foregroundStyle(Theme.accent) }
-                            .frame(maxWidth: .infinity)
+                    if !store.activeProjects.isEmpty {
+                        // One card with dividers, like every other list on Home.
+                        SectionTitle(title: "Sites", trailing: "\(store.activeProjects.count)")
+                        VStack(spacing: 0) {
+                            ForEach(Array(store.activeProjects.prefix(3).enumerated()), id: \.element.id) { i, p in
+                                if i > 0 { Divider().overlay(Theme.hairline) }
+                                Button { router.openSite(p.id) } label: { SiteRow(project: p) }
+                                    .buttonStyle(TactileStyle(scale: 0.98))
+                            }
+                            if store.activeProjects.count > 3 {
+                                VStack(spacing: 0) {
+                                    Divider().overlay(Theme.hairline)
+                                    Button { router.tab = .sites } label: {
+                                        HStack(spacing: 6) {
+                                            Text("See all \(store.activeProjects.count) sites").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accent)
+                                            Spacer(minLength: 0)
+                                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textFaint)
+                                        }
+                                        .padding(.horizontal, 12).padding(.vertical, 12)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(TactileStyle(scale: 0.99))
+                                }
+                            }
+                        }
+                        .softSurface(padding: 6)
                     }
                 }
 
                 storageCard
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, 40)
+            // Clears the floating tab bar.
+            .padding(.bottom, 110)
         }
         // Home is one of the few screens whose gradient moves (briefly, within PowerPolicy).
         .themedBackground(animated: true)
@@ -191,25 +214,22 @@ struct HomeView: View {
         .padding(.top, 20)
     }
 
+    /// Two equal tiles in one row. Restore lives in the Sites tab's menu and Settings › Backups;
+    /// the demo site lives in Settings › App › Demo site (0.18.3).
     private var quickActions: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+        HStack(spacing: 12) {
             ActionTile(symbol: "plus", title: "New site", subtitle: "Site, building, floors", highlighted: true) { showNew = true }
             ActionTile(symbol: ScanSupport.isSupported ? "camera.metering.matrix" : "play.circle.fill", title: "Scan",
                        subtitle: "Pick a floor and start") { router.tab = .scan }
-            ActionTile(symbol: "tray.and.arrow.down", title: "Restore backup", subtitle: "Open a .sitescan file") {
-                router.showRestorePicker = true
-            }
-            ActionTile(symbol: "building.2", title: "Demo site", subtitle: "Sample two-floor office") {
-                router.openSite(store.openDemoSite())
-            }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "square.dashed").font(.system(size: 36, weight: .thin)).foregroundStyle(Theme.textFaint)
             Text("No sites yet").font(Theme.title()).foregroundStyle(Theme.text)
-            Text("Create a site, then scan each floor. Or open the demo site to look around.")
+            Text("Create a site, then scan each floor. The sample office is in Settings › App › Demo site.")
                 .font(Theme.body).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -276,7 +296,8 @@ struct SiteRow: View {
             Text("\(Int((c * 100).rounded()))%").font(Theme.mono).foregroundStyle(Theme.accent)
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textFaint)
         }
-        .softSurface(padding: 14)
+        .padding(.horizontal, 12).padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 }
 

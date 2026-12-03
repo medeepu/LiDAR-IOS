@@ -137,14 +137,14 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
         case .survey: return [.scanning, .power, .detection]
         case .planning: return [.accessPoints, .rf, .cabling]
         case .data: return [.scanData, .export, .storage]
-        case .app: return [.general, .about]
+        case .app: return [.general, .demo, .about]
         }
     }
 }
 
 /// One page of Settings.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case profile, general, scanning, power, detection, scanData, accessPoints, export, storage, rf, cabling, about
+    case profile, general, scanning, power, detection, scanData, accessPoints, export, storage, rf, cabling, demo, about
     var id: String { rawValue }
 
     var title: String {
@@ -160,6 +160,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .storage: return "Storage and backup"
         case .rf: return "RF planning"
         case .cabling: return "Cabling"
+        case .demo: return "Demo site"
         case .about: return "About"
         }
     }
@@ -183,6 +184,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .storage: return "Backups, photos and space"
         case .rf: return "Country, catalogue and targets"
         case .cabling: return "Cable, loops and length limits"
+        case .demo: return "Sample two-floor office"
         case .about: return "Version, build and formats"
         }
     }
@@ -200,6 +202,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .storage: return "externaldrive"
         case .rf: return "antenna.radiowaves.left.and.right"
         case .cabling: return "cable.connector"
+        case .demo: return "building.2"
         case .about: return "info.circle"
         }
     }
@@ -225,6 +228,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                           "Area types", "Channels", "EIRP"]
         case .cabling: return ["Cable type", "Service loop", "Patch cords", "Tray height", "Warn from", "Permanent link limit",
                                "Channel limit", "90 m", "100 m"]
+        case .demo: return ["Demo site", "Sample office", "Sample data", "Open demo site", "Reset demo site", "Remove demo site", "Training"]
         case .about: return ["Version", "Build number", "Commit", "What's new", "Changelog", "Release notes", "Site model format", "Backup format", "Reset settings to defaults"]
         }
     }
@@ -269,7 +273,7 @@ struct SettingsIcon: View {
         case .profile, .scanning, .rf, .about: return Theme.accent
         case .power: return Theme.warn
         case .detection, .cabling: return Theme.sea
-        case .scanData, .export: return Theme.clay
+        case .scanData, .export, .demo: return Theme.clay
         case .accessPoints: return Theme.violet
         case .general, .storage: return Color(hex: "#64748B")
         }
@@ -298,9 +302,18 @@ private struct SettingsRow: View {
     }
 }
 
+/// What the Demo site page is asking to confirm.
+enum DemoAction: String, Identifiable {
+    case reset, remove
+    var id: String { rawValue }
+}
+
 /// One Settings page: a header with where it sits, then sub-sections of described rows.
 struct SettingsPageView: View {
     let page: SettingsPage
+    @EnvironmentObject private var store: ProjectStore
+    @EnvironmentObject private var router: AppRouter
+    @State private var confirmDemo: DemoAction?
     @ObservedObject private var app = AppSettingsStore.shared
     @ObservedObject private var power = PowerMonitor.shared
     @State private var confirmReset = false
@@ -316,6 +329,21 @@ struct SettingsPageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { Text("") } }
         .onAppear { heightText = String(format: "%.2f", DisplayUnits.fromMetres(app.settings.apMountHeightM)) }
+        .confirmSheet(item: $confirmDemo) { action in
+            switch action {
+            case .reset:
+                return ConfirmSpec(title: "Reset the demo site?", message: "Your changes to the sample office are lost and it goes back to the original. Other sites are not changed.",
+                            confirmLabel: "Reset demo site", symbol: "arrow.counterclockwise", tone: .caution) {
+                    store.resetDemoSite()
+                    Haptics.success()
+                }
+            case .remove:
+                return ConfirmSpec(title: "Remove the demo site?", message: "The sample office is deleted from this phone. You can add it again here at any time.",
+                            confirmLabel: "Remove demo site") {
+                    if let d = store.demoSite { store.delete(d.id) }
+                }
+            }
+        }
         .confirmSheet(isPresented: $confirmReset) {
             ConfirmSpec(title: "Reset all settings?", message: "Every setting goes back to its default, except your name and company. Sites are not changed.",
                         confirmLabel: "Reset settings", symbol: "arrow.counterclockwise", tone: .caution) {
@@ -530,6 +558,37 @@ struct SettingsPageView: View {
                     } label: {
                         SettingRow("Use the standard limits", detail: "80, 90 and 100 m") {
                             Image(systemName: "arrow.uturn.backward").foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .buttonStyle(TactileStyle(scale: 0.99))
+                }
+            }
+
+        case .demo:
+            let demo = store.demoSite
+            SettingsSection("Sample office", note: "A two-floor office with walls, materials, access points and devices, for training and for trying features without scanning. It is an ordinary site: changes stay until you reset it.") {
+                SettingRow("Demo site", detail: demo.map { "\(FloorVersioning.plural($0.floors.count, "floor")) · updated \($0.updatedAt.formatted(.relative(presentation: .named)))" } ?? "Not on this phone") {
+                    ValuePill(text: demo == nil ? "Not added" : "Added")
+                }
+                Button {
+                    Haptics.tap()
+                    router.openSite(store.openDemoSite())
+                } label: {
+                    SettingRow(demo == nil ? "Add and open" : "Open demo site", detail: "Shows it on the Sites tab") {
+                        Image(systemName: "arrow.up.forward").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    }
+                }
+                .buttonStyle(TactileStyle(scale: 0.99))
+                if demo != nil {
+                    Button { confirmDemo = .reset } label: {
+                        SettingRow("Reset demo site", detail: "Back to the original sample") {
+                            Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warn)
+                        }
+                    }
+                    .buttonStyle(TactileStyle(scale: 0.99))
+                    Button { confirmDemo = .remove } label: {
+                        SettingRow("Remove demo site", detail: "Deletes it from this phone") {
+                            Image(systemName: "trash").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.bad)
                         }
                     }
                     .buttonStyle(TactileStyle(scale: 0.99))

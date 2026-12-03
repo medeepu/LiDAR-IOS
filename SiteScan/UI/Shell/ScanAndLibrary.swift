@@ -20,9 +20,9 @@ struct ScanLauncherView: View {
                 .padding(.top, 24)
 
                 if let last = continueFloor {
-                    SectionTitle(title: "Continue where you left off")
+                    SectionTitle(title: "Continue")
                     NavigationLink(value: ScanFloorRoute(projectId: last.0.id, floorId: last.1.id)) {
-                        floorRow(last.0, last.1, symbol: "arrow.clockwise")
+                        ContinueScanCard(project: last.0, floor: last.1)
                     }
                     .buttonStyle(TactileStyle(scale: 0.98))
                 }
@@ -61,7 +61,8 @@ struct ScanLauncherView: View {
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, 40)
+            // Clears the floating tab bar.
+            .padding(.bottom, 110)
         }
         .themedBackground(animated: true)
         .toolbar(.hidden, for: .navigationBar)
@@ -96,6 +97,44 @@ struct ScanLauncherView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 11)
         .contentShape(Rectangle())
+    }
+}
+
+/// The last floor you worked on, as one card (0.18.3): a plan thumbnail, the floor and site, and
+/// a lime resume button. It used to be a bare row floating on the background.
+private struct ContinueScanCard: View {
+    let project: SiteProject
+    let floor: Floor
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                if floor.hasGeometry { BlueprintThumbnail(floor: floor, library: project.materials) }
+                else {
+                    BlueprintRenderer.paper
+                    Image(systemName: "viewfinder").font(.system(size: 20, weight: .light)).foregroundStyle(Theme.textFaint)
+                }
+            }
+            .frame(width: 88, height: 66)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(floor.name).font(Theme.title(18)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(project.name).font(Theme.caption).foregroundStyle(Theme.textDim).lineLimit(1)
+                Text(floor.hasGeometry ? "\(floor.walls.count) walls · \((floor.scannedAt ?? Date()).formatted(.relative(presentation: .named)))"
+                                       : "Not scanned yet")
+                    .font(Theme.mono).foregroundStyle(floor.hasGeometry ? Theme.textFaint : Theme.warn).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Theme.accentGradient))
+                .glassRim(Circle())
+        }
+        .softSurface(padding: 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the scan for this floor")
     }
 }
 
@@ -174,7 +213,8 @@ struct LibraryView: View {
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.bottom, 40)
+            // Clears the floating tab bar.
+            .padding(.bottom, 110)
         }
         .themedBackground(animated: true)
         .toolbar(.hidden, for: .navigationBar)

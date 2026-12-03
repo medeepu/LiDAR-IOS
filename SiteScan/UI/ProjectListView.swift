@@ -83,26 +83,10 @@ struct ProjectListView: View {
                     }
                 }
                 .padding(.horizontal, Theme.gutter)
-                .padding(.bottom, 120)
+                .padding(.bottom, 110)
             }
             .themedBackground(animated: true)
             .onAppear { SiteUnits.apply(nil) }
-            .safeAreaInset(edge: .bottom) {
-                // Two equal-height buttons: New site takes two thirds, Restore one third.
-                HStack(spacing: 10) {
-                    Button { showNew = true } label: { Label("New site", systemImage: "plus") }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .layoutPriority(1)
-                    Button { router.showRestorePicker = true } label: {
-                        Label("Restore", systemImage: "tray.and.arrow.down").labelStyle(.titleAndIcon).lineLimit(1)
-                    }
-                    .buttonStyle(GhostButtonStyle())
-                    .frame(width: 128)
-                }
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.bottom, 8)
-                    // The glass buttons float over the list (no solid strip behind them).
-            }
             .toolbar(.hidden, for: .navigationBar)
             // Every destination lives on the stack root. Registered inside pushed screens, they weren't
             // visible on the first tap right after the demo loaded, so a floor card needed a second tap.
@@ -132,18 +116,40 @@ struct ProjectListView: View {
         }
     }
 
+    /// Title with the page's actions beside it (0.18.3): one lime "New site" button and a glass
+    /// menu for the rest, instead of two mismatched buttons floating over the list.
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
                 Image(systemName: "viewfinder")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.accent)
                 Eyebrow("SiteScan", color: Theme.accent)
             }
-            Text("Sites")
-                .font(Theme.serif(38))
-                .foregroundStyle(Theme.text)
-                .lineSpacing(2)
+            HStack(alignment: .center, spacing: 10) {
+                Text("Sites")
+                    .font(Theme.serif(38))
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 8)
+                Menu {
+                    Button { router.showRestorePicker = true } label: { Label("Restore a backup", systemImage: "tray.and.arrow.down") }
+                    if archivedCount > 0 {
+                        Button { showArchived.toggle() } label: {
+                            Label(showArchived ? "Show active sites" : "Show archived (\(archivedCount))", systemImage: "archivebox")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(in: Circle(), interactive: true)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel("More")
+                Button { showNew = true } label: { Label("New site", systemImage: "plus") }
+                    .buttonStyle(PrimaryButtonStyle(compact: true))
+            }
             Text("LiDAR blueprints with materials, thickness and access points, ready for your NMS.")
                 .font(Theme.body)
                 .foregroundStyle(Theme.textDim)
@@ -178,9 +184,11 @@ struct ProjectListView: View {
         VStack(spacing: 16) {
             Image(systemName: "square.dashed").font(.system(size: 40, weight: .thin)).foregroundStyle(Theme.textFaint)
             Text("No sites yet").font(Theme.title()).foregroundStyle(Theme.text)
-            Text("Create a site, then scan each floor. Or open the sample office to look around.")
+            Text("Create a site, then scan each floor, or restore a backup.")
                 .font(Theme.body).foregroundStyle(Theme.textDim).multilineTextAlignment(.center)
-            Button("Open sample office") { loadDemo() }.buttonStyle(GhostButtonStyle())
+            Button { showNew = true } label: { Label("New site", systemImage: "plus") }.buttonStyle(PrimaryButtonStyle())
+            Button { router.showRestorePicker = true } label: { Label("Restore a backup", systemImage: "tray.and.arrow.down") }
+                .buttonStyle(GhostButtonStyle())
         }
         .frame(maxWidth: .infinity)
         .softSurface(padding: 28)

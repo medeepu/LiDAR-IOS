@@ -130,8 +130,7 @@ extension ProjectStore {
     /// Returns the demo site's id, creating it only if this phone doesn't have one yet
     /// (it used to make a new copy on every tap).
     func openDemoSite() -> String {
-        let name = DemoSite.project().name
-        if let existing = projects.first(where: { $0.name == name }) {
+        if let existing = projects.first(where: { $0.name == DemoSite.siteName }) {
             // A demo made before device detection existed gets the sample devices once.
             for f in existing.floors where f.devices == nil && (f.level == 0 || f.level == 1) {
                 updateFloor(projectId: existing.id, floorId: f.id) { $0.devices = DemoSite.demoDevices(level: f.level) }
@@ -143,6 +142,16 @@ extension ProjectStore {
         createBaselineVersions(projectId: p.id)
         Haptics.success()
         return p.id
+    }
+
+    /// The demo site on this phone, if one has been added (Settings › App › Demo site).
+    var demoSite: SiteProject? { projects.first { $0.name == DemoSite.siteName } }
+
+    /// Removes the demo site and adds a fresh copy (undoes any changes made to it).
+    @discardableResult
+    func resetDemoSite() -> String {
+        if let d = demoSite { delete(d.id) }
+        return openDemoSite()
     }
 
     /// Deletes a floor with its version history and recents entry.
