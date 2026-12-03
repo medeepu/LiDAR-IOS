@@ -32,22 +32,59 @@ struct LiveScanMap: View {
     /// Extra points the view keeps in frame (the building or blueprint outline), so the map
     /// doesn't jump around while the first walls come in.
     var framePoints: [Vec2] = []
+    /// Add rooms: rooms scanned in earlier sessions, drawn faintly (already in this session's
+    /// coordinates), and the doorway the session starts from.
+    var ghostWalls: [Wall] = []
+    var ghostRooms: [[Vec2]] = []
+    var ghostTarget: Vec2? = nil
 
     @State private var pulse = false
     @State private var firstSeen: [String: Date] = [:]
+
+    private func nearGhostPoints(around c: Vec2) -> [Vec2] {
+        var out: [Vec2] = []
+        for w in ghostWalls {
+            if w.start.distance(to: c) < 8 { out.append(w.start) }
+            if w.end.distance(to: c) < 8 { out.append(w.end) }
+        }
+        return out
+    }
 
     private var aligned: Bool { underlay?.isAligned == true && underlayImage != nil }
 
     var body: some View {
         GeometryReader { geo in
+            // Earlier rooms near the camera stay in view (not the whole floor, which would shrink the map).
+            let here = camera?.position ?? ghostTarget
+            let nearGhost = here.map { nearGhostPoints(around: $0) } ?? []
             let pts = (finished + live).flatMap { [$0.start, $0.end] } + (camera.map { [$0.position] } ?? []) + outline
-                + (aligned ? (underlay?.targetPolygon ?? []) : []) + framePoints
+                + (aligned ? (underlay?.targetPolygon ?? []) : []) + framePoints + nearGhost + (ghostTarget.map { [$0] } ?? [])
             let fit = Fit(points: pts, size: geo.size)
             ZStack {
                 TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !sketching)) { tl in
                 Canvas { ctx, _ in
                     if aligned, let img = underlayImage, let u = underlay {
                         drawUnderlay(&ctx, image: Image(uiImage: img), underlay: u, scale: fit.scale, offset: fit.offset, opacity: 0.5)
+                    }
+                    if !ghostWalls.isEmpty {
+                        // One path each, limited to what is within 25 m of the camera.
+                        let c = here
+                        var rooms = Path()
+                        for r in ghostRooms where r.count >= 3 && (c.map { r[0].distance(to: $0) < 30 } ?? true) {
+                            rooms.move(to: fit.pt(r[0]))
+                            for q in r.dropFirst() { rooms.addLine(to: fit.pt(q)) }
+                            rooms.closeSubpath()
+                        }
+                        ctx.fill(rooms, with: .color(Color.white.opacity(0.05)))
+                        var walls = Path()
+                        for w in ghostWalls where c.map({ w.start.distance(to: $0) < 25 || w.end.distance(to: $0) < 25 }) ?? true {
+                            walls.move(to: fit.pt(w.start)); walls.addLine(to: fit.pt(w.end))
+                        }
+                        ctx.stroke(walls, with: .color(Theme.textDim.opacity(0.4)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [5, 4]))
+                        if let g = ghostTarget {
+                            let p = fit.pt(g)
+                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20)), with: .color(Theme.accent), lineWidth: 2)
+                        }
                     }
                     if let cov = coverage {
                         let side = max(1, CGFloat(cov.cellM) * fit.scale)
