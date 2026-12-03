@@ -11,14 +11,14 @@ enum PlanViewMode: String, Codable, CaseIterable, Identifiable, Hashable {
         switch self {
         case .plan2D: return "2D plan"
         case .model3D: return "3D model"
-        case .scanMesh: return "LiDAR mesh"
+        case .scanMesh: return "Real scan (LiDAR mesh)"
         }
     }
     var short: String {
         switch self {
         case .plan2D: return "2D"
         case .model3D: return "3D"
-        case .scanMesh: return "Mesh"
+        case .scanMesh: return "Real scan"
         }
     }
     var symbol: String {

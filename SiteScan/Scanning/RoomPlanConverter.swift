@@ -97,7 +97,8 @@ enum RoomPlanConverter {
                 materialSource: .suggested, polygon: poly,
                 heightM: Double(o.dimensions.y), baseM: max(0, c.y - Double(o.dimensions.y) / 2 - floorY),
                 detectionConfidence: confidenceString(o.confidence),
-                shapeSource: "roomplan_box"))
+                shapeSource: "roomplan_box",
+                attributes: attributeStrings(o)))
         }
 
         // Rooms: each captured room's floor polygon, else the bounding box of its walls.
@@ -136,6 +137,17 @@ enum RoomPlanConverter {
         let hx = Double(o.dimensions.x) / 2, hz = Double(o.dimensions.z) / 2
         return [p - xAxis * hx - zAxis * hz, p + xAxis * hx - zAxis * hz,
                 p + xAxis * hx + zAxis * hz, p - xAxis * hx + zAxis * hz]
+    }
+
+    /// RoomPlan's object attributes (iOS 17) as "sofa:lshaped", "table:circularelliptic",
+    /// "table:dining", "chair:swivel". RoomPlan often leaves them empty; nil then.
+    static func attributeStrings(_ o: CapturedRoom.Object) -> [String]? {
+        let out: [String] = o.attributes.map { a in
+            let typeName = String(describing: Swift.type(of: a)).split(separator: ".").last.map(String.init) ?? ""
+            let kind = typeName.replacingOccurrences(of: "ShapeType", with: "").replacingOccurrences(of: "Type", with: "")
+            return (kind + ":" + String(describing: a)).lowercased()
+        }
+        return out.isEmpty ? nil : out
     }
 
     static func vec3(_ c: SIMD4<Float>) -> Vec3 { Vec3(Double(c.x), Double(c.y), Double(c.z)) }

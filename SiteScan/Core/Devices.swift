@@ -797,6 +797,82 @@ enum CeilingDevices {
         [.accessPoint, .smokeDetector, .camera, .speaker, .motionSensor, .environmentSensor]
     }
 
+    /// Devices hanging below something other than the ceiling: an AP clipped under a cable tray,
+    /// on a beam or on a drop rod in a room with an exposed slab. `find` only looks 3 to 30 cm
+    /// below the ceiling, and a tray with an AP on it is one long shape, so these were missed.
+    /// Here every 5 cm cell above `minHeightM` keeps its lowest mesh point; a small patch that
+    /// hangs 4 to 35 cm below a surface around it (looked up 35 cm away in 16 directions, on at
+    /// least two sides), with nothing around as low, is a candidate.
+    /// Cost: one pass over the mesh samples plus 16 lookups per occupied cell, once per scan.
+    static func findHanging(samples: [MeshSample], floorY: Double, walls: [Wall], minHeightM: Double = 2.3,
+                            exclude: [Vec2] = []) -> [Candidate] {
+        let cell = 0.05
+        func key(_ i: Int, _ j: Int) -> Int64 { Int64(i) << 32 | Int64(UInt32(bitPattern: Int32(j))) }
+        var low: [Int64: Double] = [:]
+        for s in samples where s.cls != .wall && s.cls != .floor && s.cls != .window && s.cls != .door {
+            let h = s.p.y - floorY
+            guard h >= minHeightM else { continue }
+            let p = s.p.plan
+            let k = key(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)))
+            if let l = low[k] { if h < l { low[k] = h } } else { low[k] = h }
+        }
+        let ring = (0..<16).map { a -> (Int, Int) in
+            let t = Double(a) / 16 * 2 * Double.pi
+            return (Int((cos(t) * 7).rounded()), Int((sin(t) * 7).rounded()))
+        }
+        var hits: [Int64: (h: Double, ref: Double)] = [:]
+        for (k, h) in low {
+            let i = Int(k >> 32), j = Int(Int32(truncatingIfNeeded: k))
+            // The surface it hangs from: ring points 4 to 35 cm above it, on at least two sides
+            // (a tray runs past on both ends). Nothing around may be as low (a local low point).
+            var near: [Double] = []
+            var sides = Set<Int>()
+            var lowest = Double.infinity
+            for (n, (di, dj)) in ring.enumerated() {
+                guard let l = low[key(i + di, j + dj)] else { continue }
+                lowest = min(lowest, l)
+                if l - h >= 0.04 && l - h <= 0.35 { near.append(l); sides.insert(n / 4) }
+            }
+            guard near.count >= 3, sides.count >= 2, lowest >= h + 0.03 else { continue }
+            near.sort()
+            hits[k] = (h, near[near.count / 2])
+        }
+        var seen = Set<Int64>()
+        var out: [Candidate] = []
+        for k0 in hits.keys where !seen.contains(k0) {
+            var stack = [k0]; seen.insert(k0)
+            var members: [Int64] = []
+            while let k = stack.popLast() {
+                members.append(k)
+                let i = Int(k >> 32), j = Int(Int32(truncatingIfNeeded: k))
+                for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)] {
+                    let nk = key(i + di, j + dj)
+                    if hits[nk] != nil, !seen.contains(nk) { seen.insert(nk); stack.append(nk) }
+                }
+            }
+            var minI = Int.max, maxI = Int.min, minJ = Int.max, maxJ = Int.min
+            var sx = 0.0, sy = 0.0, lo = Double.infinity, ref = 0.0
+            for k in members {
+                let i = Int(k >> 32), j = Int(Int32(truncatingIfNeeded: k))
+                minI = min(minI, i); maxI = max(maxI, i); minJ = min(minJ, j); maxJ = max(maxJ, j)
+                sx += (Double(i) + 0.5) * cell; sy += (Double(j) + 0.5) * cell
+                lo = min(lo, hits[k]!.h); ref += hits[k]!.ref
+            }
+            let extent = Double(max(maxI - minI, maxJ - minJ) + 1) * cell
+            let minor = Double(min(maxI - minI, maxJ - minJ) + 1) * cell
+            // AP-sized and roughly round or square: 12 to 45 cm across, not a long light or pipe.
+            guard members.count >= 3, extent >= 0.12, extent <= 0.45, minor >= extent * 0.5 else { continue }
+            let center = Vec2(sx / Double(members.count), sy / Double(members.count))
+            if walls.contains(where: { $0.segment.distance(to: center) < 0.25 }) { continue }
+            if exclude.contains(where: { $0.distance(to: center) < 0.5 }) { continue }
+            let drop = ref / Double(members.count) - lo
+            out.append(Candidate(center: center, heightM: (lo + 0.03).rounded(toPlaces: 2), extentM: extent.rounded(toPlaces: 2),
+                                 dropM: drop.rounded(toPlaces: 3), points: members.count,
+                                 category: extent >= 0.15 && extent <= 0.36 ? .accessPoint : .ceilingDevice, confidence: 0.35))
+        }
+        return out.sorted { $0.center.x == $1.center.x ? $0.center.y < $1.center.y : $0.center.x < $1.center.x }
+    }
+
     static func observation(_ c: Candidate, floorY: Double) -> DeviceObservation {
         DeviceObservation(category: c.category, confidence: c.confidence, source: .lidarShape,
                           world: Vec3(c.center.x, floorY + c.heightM, -c.center.y))

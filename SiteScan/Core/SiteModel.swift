@@ -120,6 +120,12 @@ struct Obstacle: Codable, Hashable, Identifiable {
     // Phase 3 (optional so older project files still load).
     /// For racking and shelving: how full it is, which sets its RF loss in the planner. Nil: not modelled.
     var rackFill: RackFill?
+
+    // 0.15 (optional so older project files still load).
+    /// RoomPlan's iOS 17 object attributes, as "sofa:lshaped", "table:circularelliptic", "table:dining".
+    var attributes: [String]?
+    /// How a sofa, bed, table or chair is drawn: back or head side, L-shaped or round. See FurnitureShapes.swift.
+    var furniture: FurnitureShape?
 }
 
 struct Room: Codable, Hashable, Identifiable {
@@ -483,6 +489,8 @@ struct SiteDefaults: Codable, Hashable {
     var apMounting: Mounting?
     var apNamePattern: String?
     var cableType: String?
+    /// What the walls are usually made of, confirmed on the Confirm materials screen. Later scans start from it.
+    var construction: ConstructionProfile?
 
     var isEmpty: Bool { self == SiteDefaults() }
 }

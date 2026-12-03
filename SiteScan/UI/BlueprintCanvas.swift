@@ -171,9 +171,19 @@ enum BlueprintRenderer {
         if layers.obstacles {
             for o in floor.obstacles where o.outline.count >= 3 && !layers.hiddenGroups.contains(o.group) {
                 let m = library.material(o.materialId)
-                let path = polygonPath(o.outline, vp)
+                let shape = floor.furnitureShape(o)
+                let path = polygonPath(shape.map(FurnitureShapes.outline) ?? o.outline, vp)
                 ctx.fill(path, with: .color(Color(hex: m.colorHex).opacity(0.22)))
                 ctx.stroke(path, with: .color(Color(hex: m.colorHex).opacity(0.7)), lineWidth: 1)
+                // Back, arms, cushions, pillows: drawn once the object is big enough on screen to read.
+                if let shape, CGFloat(min(shape.width, shape.depth)) * vp.scale > 14 {
+                    var detail = Path()
+                    for line in FurnitureShapes.detailLines(shape) where line.count >= 2 {
+                        detail.move(to: vp.toView(line[0]))
+                        for q in line.dropFirst() { detail.addLine(to: vp.toView(q)) }
+                    }
+                    ctx.stroke(detail, with: .color(Color(hex: m.colorHex).opacity(0.75)), lineWidth: 0.8)
+                }
                 if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
             }
         }
@@ -194,7 +204,7 @@ enum BlueprintRenderer {
         // Object outlines on screen: badges and room-name tags (both opaque) keep off them when they can.
         let objectBoxes = layers.obstacles
             ? floor.obstacles.filter { $0.outline.count >= 3 && !layers.hiddenGroups.contains($0.group) }
-                .map { polygonPath($0.outline, vp).boundingRect }
+                .map { polygonPath(floor.drawOutline($0), vp).boundingRect }
             : []
         var badges: [String: CGRect] = [:]
         if layers.aps {

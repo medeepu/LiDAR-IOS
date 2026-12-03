@@ -12,6 +12,24 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.16.0", date: "3 Dec 2026", items: [
+            "Objects in 3D look like what they are, not boxes. Office chairs have a five-star base, seat, backrest and armrests and face their desk; desks are a top on legs (bench desks with a centre screen); sofas have cushions, back and arms; beds a headboard, pillows and duvet; round tables a pedestal; shelving open shelves; plus fridges, cookers, TVs, toilets, sinks, baths, stairs and fireplaces. Each model is stretched to the scanned size and turned the way the object faces.",
+            "The mesh view is now called Real scan and is shaded properly, so the actual LiDAR shape of every chair, desk and pipe is easy to read.",
+        ]),
+        ReleaseNote(version: "0.15.1", date: "3 Dec 2026", items: [
+            "Open offices are no longer called Dining. RoomPlan only knows home rooms, so outside Home mode rooms are named from the scanning mode and what is in them: Open office, Meeting room, Office, Parking.",
+            "Desks and chairs RoomPlan missed are added from the LiDAR mesh, which marks table and seat surfaces. Long bench desks show up as long desks, each at its measured height.",
+            "Office chairs face their desk, drawn as a round seat with the backrest away from the desk.",
+            "APs under cable trays, on beams or on drop rods in rooms with an exposed slab are now found from the mesh as well (as suggestions to confirm).",
+            "Outside the US and Canada, offices start from brick outer walls and block inner walls instead of concrete and drywall.",
+            "New scanning mode: Parking lot. It asks you to pass close to each column, tilt up to the slab in each bay and scan along open sides, and starts walls as concrete, with columns and core walls as reinforced concrete.",
+        ]),
+        ReleaseNote(version: "0.15.0", date: "3 Dec 2026", items: [
+            "Walls no longer come out of a scan as Unknown. Each wall gets a likely material straight away: the building's usual construction for outer and inner walls (from the scanning mode), adjusted by its measured thickness, windows covering it, bathrooms and kitchens, and the camera's read of the wall's own scan photo. These are suggestions until you confirm them.",
+            "Confirm materials: a new screen on the floor page groups the walls (for example \"14 inner walls · Drywall\") so you confirm a whole group in one tap, or switch it to another likely material. Open a group to see each wall with its photo. The main outer and inner materials you confirm are saved for the site, so the next scan starts from them. Floors scanned earlier can fill in their unknown walls from the same screen.",
+            "Sofas, beds, tables and chairs look like furniture: sofas show their back, arms and cushions (L-shaped sofas as an L), beds their headboard and pillows, round tables are round. In 3D they're built as seat, back and arms; mattress and headboard; top and legs. The back of a sofa and the head of a bed go against the nearest wall.",
+            "Object outlines traced from the LiDAR mesh no longer pick up the wall behind a sofa or bed, which made them lumpy.",
+        ]),
         ReleaseNote(version: "0.14.1", date: "3 Dec 2026", items: [
             "Deleting a site no longer asks you to type its name. The confirmation sheet still lists what will be removed.",
         ]),

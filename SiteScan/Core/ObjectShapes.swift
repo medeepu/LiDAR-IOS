@@ -114,8 +114,12 @@ enum ObjectShape {
     /// Refines each obstacle from mesh samples: true footprint and measured height.
     /// Returns how many objects got a traced shape.
     @discardableResult
-    static func refine(_ obstacles: inout [Obstacle], samples: [MeshSample], floorY: Double, options: Options = .init()) -> Int {
+    static func refine(_ obstacles: inout [Obstacle], samples: [MeshSample], floorY: Double, walls: [Wall] = [],
+                       options: Options = .init()) -> Int {
         var refined = 0
+        // Mesh vertices carry no class, so a sofa or bed pushed against a wall used to pick up the
+        // wall's own vertices inside its grown box and trace as a lumpy blob. Points within 5 cm of
+        // a nearby wall's face are dropped (only walls near the box are checked, to keep it cheap).
         for k in obstacles.indices {
             let o = obstacles[k]
             guard o.polygon.count >= 3 else { continue }
@@ -123,11 +127,13 @@ enum ObjectShape {
             let lo = o.baseM + 0.03, hi = o.baseM + o.heightM + 0.15
             var pts: [Vec2] = []
             var tops: [Double] = []
-            for s in samples where s.cls != .floor && s.cls != .ceiling && s.cls != .wall {
+            let near = walls.filter { w in box.contains { w.segment.distance(to: $0) < 0.6 } || pointInPolygon(w.segment.midpoint, box) }
+            for s in samples where s.cls != .floor && s.cls != .ceiling && s.cls != .wall && s.cls != .door && s.cls != .window {
                 let h = s.p.y - floorY
                 guard h >= lo, h <= hi else { continue }
                 let p = s.p.plan
                 guard pointInPolygon(p, box) else { continue }
+                if !near.isEmpty && near.contains(where: { $0.segment.distance(to: p) < $0.thicknessM / 2 + 0.05 }) { continue }
                 pts.append(p); tops.append(h)
             }
             guard let fp = footprint(of: pts, options: options) else { continue }

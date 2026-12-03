@@ -188,10 +188,17 @@ struct ScanMeshView: View {
             let loaded = await Task.detached(priority: .userInitiated) { () -> SCNScene? in
                 let asset = MDLAsset(url: url)
                 guard asset.count > 0 else { return nil }
+                // The OBJ has no normals, so it rendered flat and the shapes of chairs and desks
+                // were hard to read. Smooth normals (creased at sharp edges) shade every surface.
+                // Done once here, off the main thread, when this view opens.
+                for i in 0..<asset.count {
+                    (asset.object(at: i) as? MDLMesh)?.addNormals(withAttributeNamed: MDLVertexAttributeNormal, creaseThreshold: 0.5)
+                }
                 let s = SCNScene(mdlAsset: asset)
                 let material = SCNMaterial()
-                material.diffuse.contents = UIColor(red: 0.55, green: 0.5, blue: 1, alpha: 1)
-                material.lightingModel = .lambert
+                material.diffuse.contents = UIColor(red: 0.72, green: 0.74, blue: 0.8, alpha: 1)
+                material.lightingModel = .physicallyBased
+                material.roughness.contents = 0.8
                 material.isDoubleSided = true
                 s.rootNode.enumerateChildNodes { n, _ in n.geometry?.materials = [material] }
                 return s

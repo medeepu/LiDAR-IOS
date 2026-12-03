@@ -52,7 +52,9 @@ enum MaterialSuggester {
         ("fabric", "cubicle", 0.4),
     ]
 
-    static func suggest(labels: [ClassifierLabel], hints: MaterialHints, library: MaterialLibrary) -> [MaterialGuess] {
+    /// `prior` adds starting weights (material id, weight, reason), e.g. the building's typical construction.
+    static func suggest(labels: [ClassifierLabel], hints: MaterialHints, library: MaterialLibrary,
+                        prior: [(String, Double, String)] = []) -> [MaterialGuess] {
         var score: [String: Double] = [:]
         var reasons: [String: [String]] = [:]
 
@@ -61,6 +63,9 @@ enum MaterialSuggester {
             score[id, default: 0] += s
             reasons[id, default: []].append(why)
         }
+
+        // 0. Starting weights.
+        for (id, w, why) in prior { add(id, w, why) }
 
         // 1. Camera labels.
         for label in labels where label.confidence >= 0.05 {
@@ -82,7 +87,7 @@ enum MaterialSuggester {
             let tcm = Int((t * 100).rounded())
             if t >= 0.18 {
                 add("concrete", 0.35, "thick wall (\(tcm) cm)")
-                add("brick", 0.3, "thick wall (\(tcm) cm)")
+                add("brick_double", 0.3, "thick wall (\(tcm) cm)")
                 add("block", 0.25, "thick wall (\(tcm) cm)")
                 // Painted thick walls are rarely drywall.
                 if score["drywall"] != nil { score["drywall"]! *= 0.4 }

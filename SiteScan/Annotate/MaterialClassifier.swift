@@ -72,6 +72,27 @@ final class MaterialClassifier {
         }
     }
 
+    /// Camera labels for a saved scan photo (JPEG), for the after-scan material suggestions.
+    /// Synchronous: call it on a background thread. Uses the custom model when there is one.
+    /// Heat and battery: one Vision request on a ~1 MP image, a few milliseconds on the Neural Engine.
+    func labels(jpeg: Data) -> [ClassifierLabel] {
+        let handler = VNImageRequestHandler(data: jpeg, orientation: .up, options: [:])
+        do {
+            if let model = customModel {
+                let req = VNCoreMLRequest(model: model)
+                req.imageCropAndScaleOption = .centerCrop
+                try handler.perform([req])
+                return ((req.results as? [VNClassificationObservation]) ?? []).prefix(10)
+                    .map { ClassifierLabel(identifier: $0.identifier, confidence: Double($0.confidence)) }
+            }
+            let req = VNClassifyImageRequest()
+            try handler.perform([req])
+            return (req.results ?? []).prefix(25).map { ClassifierLabel(identifier: $0.identifier, confidence: Double($0.confidence)) }
+        } catch {
+            return []
+        }
+    }
+
     /// True when most LiDAR depth samples around the point are low confidence, which often
     /// happens on glass and mirrors. GUESS: threshold picked by reasoning, untested.
     static func lowDepthConfidence(frame: ARFrame, imagePoint: CGPoint, imageSize: CGSize) -> Bool {

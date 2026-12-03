@@ -110,6 +110,8 @@ struct Mesh3D {
         var floorIds: Set<String>? = nil
         /// Walls cut off at this height above each floor, like a dollhouse (nil: full height).
         var wallCutM: Double? = nil
+        /// Objects as models in their real shape (false: plain extruded outlines, as in 0.15 and before).
+        var objectModels = true
     }
 
     static func build(project: SiteProject, options: Options = .init()) -> Mesh3D {
@@ -176,7 +178,11 @@ struct Mesh3D {
                 for o in f.obstacles where o.outline.count >= 3 && !options.hiddenGroups.contains(o.group) {
                     let m = lib.material(o.materialId)
                     var g = Group(name: "\(L)_object_\(o.id)", material: m.id, colorHex: m.colorHex, opacity: 1)
-                    prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
+                    // A model in the object's real shape (chair, desk, shelving...), sized and turned
+                    // to the scan; anything without one is extruded from its outline.
+                    if !options.objectModels || !ObjectModels.build(o, floor: f, into: &g, elevation: e) {
+                        prism(&g, polygon: o.outline, y0: e + o.baseM, y1: e + o.baseM + o.heightM)
+                    }
                     mesh.groups.append(g)
                 }
             }

@@ -282,8 +282,14 @@ struct ReadinessActionsCard: View {
     let project: SiteProject
     let floor: Floor
     var limit: Int? = nil
+    @State private var confirmMaterials = false
 
     var body: some View {
+        card
+            .sheet(isPresented: $confirmMaterials) { MaterialConfirmView(projectId: projectId, floorId: floorId) }
+    }
+
+    private var card: some View {
         DetailCard(title: "Required actions", trailing: readiness.actions.isEmpty ? "none" : "\(readiness.actions.count)") {
             if readiness.actions.isEmpty {
                 Label("Nothing to do. This floor is ready for RF prediction.", systemImage: "checkmark.seal.fill")
@@ -310,6 +316,10 @@ struct ReadinessActionsCard: View {
                     Button(m.name) { store.updateFloor(projectId: projectId, floorId: floorId) { $0.slabMaterialId = m.id } }
                 }
             } label: { label(a, chevron: "chevron.up.chevron.down") }
+        case .walls(let ids) where a.category == .wallMaterials && ids.count > 1:
+            // Several walls: the grouped Confirm materials screen, not a list of walls one by one.
+            Button { confirmMaterials = true } label: { label(a) }
+                .buttonStyle(TactileStyle(scale: 0.98))
         case .rescan, .alignment:
             if case .rescan(let room?) = a.target {
                 NavigationLink(value: RoomRoute(projectId: projectId, floorId: floorId, roomId: room)) { label(a) }

@@ -86,7 +86,16 @@ struct PlanDrawing {
         // Obstacles
         for o in floor.obstacles where o.outline.count >= 3 {
             let m = library.material(o.materialId)
-            prims.append(.polygon(points: o.outline, fill: m.colorHex, fillOpacity: 0.35, stroke: m.colorHex, strokeWidthPx: 1))
+            let shape = floor.furnitureShape(o)
+            prims.append(.polygon(points: shape.map(FurnitureShapes.outline) ?? o.outline, fill: m.colorHex, fillOpacity: 0.35,
+                                  stroke: m.colorHex, strokeWidthPx: 1))
+            if let shape {
+                for line in FurnitureShapes.detailLines(shape) {
+                    for (a, b) in zip(line, line.dropFirst()) {
+                        prims.append(.line(a: a, b: b, color: m.colorHex, widthM: 0, minWidthPx: 0.8, dashed: false))
+                    }
+                }
+            }
         }
         // Walls (centreline, drawn at real thickness)
         for w in floor.walls {
