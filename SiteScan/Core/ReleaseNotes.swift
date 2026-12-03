@@ -12,6 +12,10 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.16.0", date: "3 Dec 2026", items: [
+            "Objects in 3D look like what they are, not boxes. Office chairs have a five-star base, seat, backrest and armrests and face their desk; desks are a top on legs (bench desks with a centre screen); sofas have cushions, back and arms; beds a headboard, pillows and duvet; round tables a pedestal; shelving open shelves; plus fridges, cookers, TVs, toilets, sinks, baths, stairs and fireplaces. Each model is stretched to the scanned size and turned the way the object faces.",
+            "The mesh view is now called Real scan and is shaded properly, so the actual LiDAR shape of every chair, desk and pipe is easy to read.",
+        ]),
         ReleaseNote(version: "0.15.1", date: "3 Dec 2026", items: [
             "Open offices are no longer called Dining. RoomPlan only knows home rooms, so outside Home mode rooms are named from the scanning mode and what is in them: Open office, Meeting room, Office, Parking.",
             "Desks and chairs RoomPlan missed are added from the LiDAR mesh, which marks table and seat surfaces. Long bench desks show up as long desks, each at its measured height.",
