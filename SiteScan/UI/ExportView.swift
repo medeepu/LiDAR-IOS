@@ -5,10 +5,14 @@ struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
 
-    @State private var options = ExportBundle.Options()
+    @State private var options = ExportView.defaultOptions()
+    @State private var presetId: String? = ExportView.defaultPreset()?.id
     @State private var result: ExportBundle.Result?
     @State private var error: String?
     @State private var working = false
+    @State private var savingPreset = false
+    @State private var presetName = ""
+    @ObservedObject private var app = AppSettingsStore.shared
 
     var body: some View {
         NavigationStack {
@@ -16,6 +20,8 @@ struct ExportView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let project = store.project(projectId) {
                         checks(project)
+                        presetsCard
+                        scopeCard(project)
                         formatsCard
                         optionsCard
                         buildButton(project)
@@ -23,6 +29,7 @@ struct ExportView: View {
                         if let error {
                             Label(error, systemImage: "xmark.octagon.fill").font(Theme.caption).foregroundStyle(Theme.bad)
                         }
+                        historyCard(project)
                     }
                 }
                 .padding(.horizontal, Theme.gutter)
@@ -32,7 +39,60 @@ struct ExportView: View {
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .alert("Save as preset", isPresented: $savingPreset) {
+                TextField("Name", text: $presetName)
+                Button("Save") { savePreset() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Keeps these formats and options. Presets are shared by every site on this phone.")
+            }
         }
+    }
+
+    /// Starting choices from Settings › Export.
+    static func defaultOptions() -> ExportBundle.Options {
+        let s = AppSettingsStore.shared.settings
+        var o = ExportBundle.Options()
+        let picked = Set(s.exportFormats.compactMap { ExportFormat(rawValue: $0) })
+        if !picked.isEmpty { o.formats = picked }
+        o.pxPerM = s.exportPxPerM
+        o.includePhotos = s.exportIncludePhotos
+        o.includeRawScans = s.exportIncludeRawScans
+        if let p = defaultPreset() { apply(p, to: &o) }
+        return o
+    }
+
+    /// The preset chosen as the default in Settings › Export, if any.
+    static func defaultPreset() -> ExportPreset? {
+        let s = AppSettingsStore.shared.settings
+        guard let id = s.defaultExportPresetId else { return nil }
+        return s.exportPresets.first { $0.id == id }
+    }
+
+    /// Copies a preset's formats and options; the floors and versions chosen stay as they are.
+    static func apply(_ p: ExportPreset, to o: inout ExportBundle.Options) {
+        let formats = Set(p.formats.compactMap { ExportFormat(rawValue: $0) })
+        o.formats = formats.isEmpty ? Set(ExportFormat.allCases) : formats
+        o.pxPerM = p.pxPerM
+        o.includePhotos = p.includePhotos
+        o.includeRawScans = p.includeRawScans
+        o.scope.includePlannedAPs = p.includePlannedAPs
+        o.presetName = p.name
+    }
+
+    private func savePreset() {
+        let name = presetName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        let preset = ExportPreset(id: "custom_" + UUID().uuidString.prefix(8).lowercased(), name: name,
+                                  detail: options.formats.sorted { $0.rawValue < $1.rawValue }.map { $0.rawValue.uppercased() }.joined(separator: ", "),
+                                  formats: options.formats.map { $0.rawValue }, pxPerM: options.pxPerM,
+                                  includePhotos: options.includePhotos, includeRawScans: options.includeRawScans,
+                                  includePlannedAPs: options.scope.includePlannedAPs, symbol: "star")
+        app.settings.customExportPresets.append(preset)
+        presetId = preset.id
+        options.presetName = preset.name
+        presetName = ""
+        Haptics.success()
     }
 
     // MARK: Cards
@@ -52,6 +112,144 @@ struct ExportView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .softSurface()
         .padding(.top, 8)
+    }
+
+    private var presetsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Eyebrow("Preset")
+                Spacer()
+                Button("Save as preset") { presetName = ""; savingPreset = true }
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
+            }
+            .padding(.bottom, 8)
+            ForEach(app.settings.exportPresets) { p in
+                Button {
+                    Haptics.select()
+                    presetId = p.id
+                    ExportView.apply(p, to: &options)
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: p.symbol).font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(presetId == p.id ? Theme.accent : Theme.textFaint).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(p.name).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                            Text(p.detail).font(Theme.caption).foregroundStyle(Theme.textDim).multilineTextAlignment(.leading)
+                        }
+                        Spacer()
+                        Image(systemName: presetId == p.id ? "largecircle.fill.circle" : "circle")
+                            .font(.system(size: 20)).foregroundStyle(presetId == p.id ? Theme.accent : Theme.textFaint)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileStyle(scale: 0.98))
+                if p.id != app.settings.exportPresets.last?.id { Divider().overlay(Theme.hairline) }
+            }
+            if presetId != nil {
+                Text("Changing a format or option below leaves the preset as it was.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.textFaint).padding(.top, 8)
+            }
+        }
+        .softSurface()
+    }
+
+    private func scopeCard(_ project: SiteProject) -> some View {
+        let floors = project.floors.filter { $0.hasGeometry || !$0.accessPoints.isEmpty }.sorted { $0.level < $1.level }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Eyebrow("Floors and versions")
+                Spacer()
+                if !options.scope.floorIds.isEmpty {
+                    Button("All floors") { options.scope.floorIds = [] }
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
+                }
+            }
+            if floors.isEmpty {
+                Text("No floor has a plan or APs yet.").font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            ForEach(floors) { f in
+                let included = options.scope.floorIds.isEmpty || options.scope.floorIds.contains(f.id)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: Binding(get: { included }, set: { on in setFloor(f.id, on: on, all: floors) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.name).font(Theme.bodyBold)
+                            Text(floorCaption(f, project)).font(Theme.caption).foregroundStyle(Theme.textDim)
+                        }
+                    }
+                    .tint(Theme.accent)
+                    if included, let versions = f.versions, !versions.isEmpty {
+                        Picker("Version", selection: Binding(get: { options.scope.versions[f.id] ?? 0 },
+                                                             set: { options.scope.versions[f.id] = $0 == 0 ? nil : $0 })) {
+                            Text(store.hasDraft(f) ? "Current plan (unsaved changes)" : "Latest (v\(FloorVersioning.latest(f)?.number ?? 0))").tag(0)
+                            ForEach(versions.sorted { $0.number > $1.number }) { v in
+                                Text("Pin v\(v.number)" + (v.label.isEmpty ? "" : " · \(v.label)")).tag(v.number)
+                            }
+                        }
+                        .font(Theme.caption)
+                    }
+                }
+            }
+            Toggle("Include planned APs", isOn: $options.scope.includePlannedAPs).font(Theme.body).tint(Theme.accent)
+            Text("Pinning a version exports that saved plan even after later edits. The export history records which version went out.")
+                .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+        }
+        .foregroundStyle(Theme.text)
+        .softSurface()
+    }
+
+    private func floorCaption(_ f: Floor, _ p: SiteProject) -> String {
+        var parts: [String] = []
+        if let b = p.buildings?.first(where: { $0.id == f.buildingId }), (p.buildings?.count ?? 0) > 1 { parts.append(b.name) }
+        parts.append("\(f.accessPoints.count) APs")
+        if let n = options.scope.versions[f.id] { parts.append("pinned to v\(n)") }
+        else if store.hasDraft(f) { parts.append("unsaved changes") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func setFloor(_ id: String, on: Bool, all: [Floor]) {
+        var ids = options.scope.floorIds.isEmpty ? Set(all.map { $0.id }) : options.scope.floorIds
+        if on { ids.insert(id) } else { ids.remove(id); options.scope.versions[id] = nil }
+        // Every floor ticked is the same as no filter, so new floors are included by default.
+        options.scope.floorIds = ids.count == all.count ? [] : ids
+    }
+
+    private func historyCard(_ project: SiteProject) -> some View {
+        let history = (project.exportHistory ?? []).sorted { $0.at > $1.at }
+        return VStack(alignment: .leading, spacing: 10) {
+            Eyebrow("Export history")
+            if let last = history.first {
+                let changed = ExportHistory.changedSince(last, project: project) { store.hasDraft($0) }
+                if changed.isEmpty {
+                    Label("Nothing changed since the last export.", systemImage: "checkmark.circle.fill")
+                        .font(Theme.caption).foregroundStyle(Theme.good)
+                } else {
+                    Label("Changed since the last export: " + changed.joined(separator: ", "), systemImage: "arrow.triangle.2.circlepath")
+                        .font(Theme.caption).foregroundStyle(Theme.warn)
+                }
+            } else {
+                Text("No exports from this site yet.").font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            ForEach(history.prefix(8)) { r in
+                Divider().overlay(Theme.hairline)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(r.presetName ?? "Custom export").font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: r.allValid ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 12)).foregroundStyle(r.allValid ? Theme.good : Theme.warn)
+                    }
+                    Text("\(DisplayDates.dateTime(r.at))" + (r.author.isEmpty ? "" : " · \(r.author)")
+                         + " · \(r.files) files · \(ByteCountFormatter.string(fromByteCount: Int64(r.bytes), countStyle: .file))")
+                        .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    Text(r.floorVersions.keys.sorted { (r.floorNames[$0] ?? "") < (r.floorNames[$1] ?? "") }
+                            .map { "\(r.floorNames[$0] ?? "Floor") \(r.versionText(floorId: $0) ?? "")" }.joined(separator: ", "))
+                        .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softSurface()
     }
 
     private var formatsCard: some View {
@@ -115,7 +313,9 @@ struct ExportView: View {
             // Let the button redraw before the (synchronous) export runs.
             DispatchQueue.main.async {
                 do {
-                    result = try ExportBundle.make(project: project, store: store, options: options)
+                    let r = try ExportBundle.make(project: project, store: store, options: options)
+                    result = r
+                    record(r, project: project)
                     Haptics.success()
                 } catch let e {
                     error = e.localizedDescription
@@ -132,6 +332,18 @@ struct ExportView: View {
         .buttonStyle(PrimaryButtonStyle())
         .disabled(working || options.formats.isEmpty)
         .opacity(options.formats.isEmpty ? 0.4 : 1)
+    }
+
+    /// Adds the export to the site's history.
+    private func record(_ r: ExportBundle.Result, project: SiteProject) {
+        let bytes = ((try? FileManager.default.attributesOfItem(atPath: r.zipURL.path)[.size]) as? NSNumber)?.intValue ?? 0
+        var names: [String: String] = [:]
+        for f in project.floors where r.floorVersions[f.id] != nil { names[f.id] = f.name }
+        let rec = ExportRecord(id: UUID().uuidString, at: Date(), author: app.settings.surveyorName, presetName: options.presetName,
+                               formats: options.formats.map { $0.rawValue }.sorted(), fileName: r.zipURL.lastPathComponent,
+                               bytes: bytes, files: r.files.count, allValid: r.allValid,
+                               floorVersions: r.floorVersions, floorNames: names)
+        store.update(projectId) { p in p.exportHistory = ExportHistory.trimmed((p.exportHistory ?? []) + [rec]) }
     }
 
     private func resultCard(_ r: ExportBundle.Result) -> some View {
@@ -192,5 +404,5 @@ struct ExportView: View {
     let store = ProjectStore.preview
     return ExportView(projectId: store.projects[0].id)
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

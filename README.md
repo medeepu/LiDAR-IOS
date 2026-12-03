@@ -1,6 +1,6 @@
 # SiteScan: iPhone LiDAR blueprints for Wi-Fi planning
 
-SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. It stitches the rooms into a floor and building outline, flags scan gaps, and derives every measurement it can (areas, perimeters, volumes, ceiling heights, wall and opening sizes, glazing, AP heights and clearances), each with a confidence. Everything exports as a survey report (PDF), a vendor-neutral JSON model (`sitemodel/0.1`), PNG/SVG/DXF plans per floor, CSV and Excel schedules, and OBJ, USDZ and IFC4 3D models, ready for an NMS such as ManageEngine OpManager, CAD and BIM tools. Each exported file is opened and checked before you share it.
+SiteScan turns a LiDAR iPhone or iPad into a floor-plan scanner for Wi-Fi planning. You walk each floor and it builds a blueprint: walls, doors, windows, openings and objects, all with real dimensions. It estimates wall thickness and suggests wall materials, which you confirm. You mark access points by tapping them in AR. It works out AP-to-AP distances and which walls lie between each pair. It stitches the rooms into a floor and building outline, flags scan gaps, and derives every measurement it can (areas, perimeters, volumes, ceiling heights, wall and opening sizes, glazing, AP heights and clearances), each with a confidence. Everything exports as a survey report (PDF), a vendor-neutral JSON model (`sitemodel/0.2`), PNG/SVG/DXF plans per floor, CSV and Excel schedules, and OBJ, USDZ and IFC4 3D models, ready for an NMS such as ManageEngine OpManager, CAD and BIM tools. Each exported file is opened and checked before you share it.
 
 The phone does **not** measure Wi-Fi, because iOS gives apps no RSSI access. Signal measurement (the Android walk app) is later on the roadmap.
 
@@ -70,6 +70,50 @@ The validator opens PNG with Pillow, PDF with pypdf, XLSX with openpyxl, DXF wit
 
 ## 3. Using the app
 
+### The app shell (Phase 1)
+
+Five tabs:
+
+- **Home:** search across every site (names, rooms, APs by MAC with or without colons, serials, materials), quick actions, **drafts** (floors edited since their last saved version), **recent floors**, **needs attention** (duplicate MACs or serials, APs without an ID or mount photo, outline gaps, unconfirmed walls), your sites with a completeness figure, and storage used.
+- **Sites:** Site › Building › Floor. Projects from v0.1 become sites with one building automatically on first launch. A site can have several buildings (or outdoor areas); floors can be added, duplicated as a template for repeated floors, moved between buildings (Floor settings) and deleted.
+- **Scan:** pick a site and floor and the New Scan sheet opens with your default mode and focus, or continue the floor you had open last.
+- **Library:** each site's material library, the AP catalogue, requirement profiles and area types.
+- **Settings:** your name and company, units (metric or imperial on screen; exports stay in metres), scan defaults, AP defaults (vendor, model, mounting, plan-tap height, a name pattern such as `{building}-{floor}-AP{nn}`, mount photo required), export defaults and presets, the country for new sites, cabling defaults, automatic backup, how many backups to keep and how many versions keep their photos and meshes. A first-run setup asks for your name, units and country, and offers the sample office.
+
+**Versions.** Each floor keeps numbered versions (v1, v2 …). Finishing a scan saves one automatically; *Save version* on the floor saves edits with a label and notes. The floor's **timeline** lists every version with author, date and what changed (walls added or moved, materials confirmed, APs moved …). Any version can be opened (its plan, counts and change list) and **restored**: restoring saves the old plan as a new version, after saving any unsaved changes first, so history is never lost. Snapshots live in `versions/<floorId>/v<n>.json` beside `project.json`. Floors that had a plan before versioning get a v1 *Baseline*.
+
+**Backup and restore.** *Back up site* writes one `.sitescan` file (a ZIP of the site's data, photos, meshes, blueprints and version snapshots) to *Files › On My iPhone › SiteScan › Backups*, and offers to share it. Backups can run automatically after each saved version or once a day, keeping the newest N per site. Opening a `.sitescan` file (from Files, AirDrop or mail, or *Restore* in the app) shows what's in it, then restores it. If the same site is already on the phone, *Add to my site* adds the backup's new floors and versions to each floor's history without touching the current plans, so two surveyors can work on the same site and combine their work; *Separate copy* restores it as a second site.
+
+**AP labels.** *Scan the AP's label* reads MAC and serial together from a QR code, barcode or printed text (labelled fields like `SN:` and `MAC:`, setup URLs with `sn=`/`mac=`, or a bare MAC or serial). Each AP has a mount photo and a label photo, taken with the camera or picked from the library. Duplicate MACs and serials across the site are flagged on the AP and under Needs attention.
+
+### Wi-Fi planning and cabling (Phase 2)
+
+- **AP catalogue:** about 70 current indoor and outdoor models from Cisco, Cisco Meraki, HPE Aruba, Juniper Mist, Ruckus, Extreme, Ubiquiti and Fortinet, each with bands, power, antenna gain and a pattern. Starter values are typical for the class of AP and marked *typical values* until checked. Import a vendor's pattern file (Planet/MSI `.msi`, `.pln`, `.ant`, or CSV) per band, add your own models, mark favourites, and export or import the whole catalogue as one JSON file to keep a team's phones in step.
+- **APs:** each AP links to a catalogue model, with facing (a compass dial; directional models draw their beam on the plan), downtilt, and a radio per band with channel, width and power (or Auto). Radios are checked against the site's RF settings and the model. Status now includes *To install*.
+- **RF settings per site:** country (13 regulatory domains), bands in use, channels and widths, DFS on or off, and power limits, with warnings such as "only 2 channels at 80 MHz without DFS". Channel lists are a planning guide: check the local regulator and the vendor's country code.
+- **Requirement profiles and area types:** coverage targets (signal, SNR, overlap) such as −67 dBm for voice, and which profile each kind of area uses. Each room shows its target and where it comes from (its own, its area type's or the site default).
+- **Compare versions:** any two versions of a floor, or a version against the current plan, as an overlay (added green, removed red, moved or changed amber), side by side, or a change list that links to each object. Re-scanned walls are matched by position, APs by MAC or serial.
+- **Closets and cabling:** place IDF and MDF closets with their switches (ports, PoE budget). *Connect APs* runs a cable from every AP to the nearest closet, through a riser when the closet is on another floor, or draw a route on the plan. Each run shows its length (route, verticals, riser and service loop), with a warning from 80 m and an error past the 90 m permanent link or 100 m channel. The cable schedule lists every run with PoE and port checks, and exports as CSV and XLSX.
+- **Export presets and history:** the *ManageEngine OpManager* preset writes the floor PNGs, AP pixel positions (`opmanager/ap_positions.csv`), schedules and the site model. Others: survey pack, CAD and BIM, everything, plus your own. Pick which floors to export and pin a saved version per floor. Each export is recorded with its preset, author and floor versions, and the Export screen says what changed since the last one.
+- **Interrupted scans:** each finished room is saved as you go. If the app closes mid-scan, the floor offers to finish with the saved rooms, keep scanning (a new AR session, so check the rooms line up) or discard them.
+
+### Coverage planning (Phase 3)
+
+- **Prediction:** a multi-wall model: free-space loss to 1 m, a distance exponent beyond it (indoor 2.5, outdoor 2.1, set per area type), plus every wall, door and window the line crosses, rack rows by how full they are (empty, half, full), and the slab between floors. Antenna patterns, client height, noise floor and a fade margin are set in *RF settings → Prediction*. These are planning estimates, not a survey.
+- **Coverage per room:** *Coverage and planner* on a floor checks every room against its requirement profile (signal, SNR, second AP) and colours it pass, near or fail, with its weakest spots. Signal from the floors above and below counts. Heatmaps stay in the NMS.
+- **Auto-planner:** pick an AP model, bands, mount height and a cap, and the planner adds APs where they close the biggest gaps, then nudges each one to a better spot. It keeps out of *No APs here* zones, stays inside *Mount APs here only* zones when there are any, can skip spots more than 90 m of cable from a closet, and avoids stacking right above or below another floor's AP. Plans are saved per floor, can be compared, and *Accept* adds the APs as planned.
+- **Channel plan:** channels and power for every radio across the site, with neighbours (including through slabs) on different channels and power stepped down where co-channel APs are loud. Apply writes them into each AP.
+- **Floors and slabs:** each floor's slab material, an offset to line it up with the floor below (shown as a faint ghost on the plan), and a warning for ceilings over about 5 m, which LiDAR can't measure reliably, so type the height in. Outdoor areas use the outdoor exponent.
+
+### Settings additions
+
+- **General:** date format (match iPhone, ISO, day/month/year, month/day/year) for screens and PDF reports, and appearance (dark, light or match iPhone). Plans and the live scan stay dark. English only for now.
+- **RF:** a *PSC channels only* option for 6 GHz, and indoor EIRP limits per country (typical values; check the regulator). Radios, the planner and the channel plan cap power so power plus antenna gain stays within the limit, and new sites start within it.
+- **Cabling:** the warning, permanent link and channel lengths are editable (standard 80, 90 and 100 m).
+- **Storage:** photo size (full, 3024, 2048 or 1280 px on the long edge) and JPEG quality for new photos.
+
+### Scanning and editing
+
 1. **Create a site** (client, address and surveyor go in *Site details*), then add floors (level number and elevation).
 2. **New scan.** Pick how to scan:
    - **From scratch:** no drawing; LiDAR builds the plan.
@@ -91,7 +135,7 @@ The validator opens PNG with Pillow, PDF with pypdf, XLSX with openpyxl, DXF wit
 7. **AP distances:** see every AP pair with plan and 3D distance, the walls crossed, wall loss and estimated path loss.
 8. **Inventory and analysis** (on each floor): *Measurements* (gross and net area, footprint, perimeter, ceiling, volume, wall length interior/exterior, glazing ratio, wall area by material, area per AP, each with confidence and source), *Scan quality* (completeness score, gaps, unconfirmed or unmeasured walls, APs without MAC, rooms without a measured ceiling, each linking to the object), and lists of walls, rooms, doors and windows, APs and objects. The wall list has search, filters (unconfirmed, not measured, exterior, interior, low confidence, with notes, by material), sorting and multi-select bulk edit (set material, confirm, set thickness, tag). Every wall, room, opening and AP has a detail screen with all its measurements, relations, notes, photos and change history.
 9. **Audit log:** every change is recorded with who and when (the surveyor name from *Site details*), per object and for the whole site.
-10. **Export:** pick formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
+10. **Export:** pick a preset or formats and build one zip (see [docs/sitemodel-0.1.md](docs/sitemodel-0.1.md) and [docs/sitemodel-0.2.md](docs/sitemodel-0.2.md)) that you can share by AirDrop, Files, mail and so on; each file can also be shared on its own. Projects are also visible in the Files app under *On My iPhone › SiteScan*.
 
 | Format | Contents | Opens in |
 |---|---|---|
@@ -110,7 +154,7 @@ Not included: **DWG** is a closed format with no free writer; open the DXF in Au
 
 | Target | How |
 |---|---|
-| **OpManager** (and any tool that takes only a background image) | Upload the PNG. Set the scale from `px_per_m` (or the scale bar). Place APs at the pixel positions computed from `sitemodel.json` (formula in the schema doc). OpManager has no public Wi-Fi floor or heatmap import, so a proper integration means a plugin or companion that reads `sitemodel.json` plus OpManager's live AP data. That's the next roadmap step. |
+| **OpManager** (and any tool that takes only a background image) | Use the *ManageEngine OpManager* export preset. Upload the floor PNG as the map, then place each AP at its pixel position from `opmanager/ap_positions.csv` (or match APs to live devices by MAC). OpManager has no public Wi-Fi floor or heatmap import, so a proper integration means a plugin or companion that reads `sitemodel.json` plus OpManager's live AP data. That's the next roadmap step. |
 | **SolarWinds, Zabbix** | Same as above: PNG plus scale, and APs at x/y. Zabbix can be scripted through its API. |
 | **CAD-based planners (e.g. TP-Link Omada)** | Import the DXF in **metres**. Map each `WALL_<MATERIAL>` layer to a wall type. |
 | **Your own tools / heatmap engine** | Read `sitemodel.json` directly. It has walls with per-band loss, openings, APs, and precomputed AP pairs. |
@@ -145,6 +189,7 @@ SiteScan/
   Export/                 PNG renderer, PDF report, USDZ (SceneKit), export bundle + in-app validator
 Tests/SiteScanCoreTests/  Unit tests for Core
 docs/sitemodel-0.1.md     Export format
+docs/sitemodel-0.2.md     What 0.2 adds (RF, AP models, closets, cables)
 tools/validate_exports.py Opens every exported file with independent readers
 ```
 

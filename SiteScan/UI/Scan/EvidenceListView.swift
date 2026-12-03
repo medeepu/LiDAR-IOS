@@ -54,7 +54,7 @@ struct EvidenceListView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $viewing) { item in EvidenceDetailView(item: item, url: url(item)) }
         }
-        .preferredColorScheme(.dark)
+        .appColorScheme()
     }
 
     private func summary(_ f: Floor) -> some View {
@@ -91,7 +91,7 @@ struct EvidenceListView: View {
 
     private func subtitle(_ item: EvidenceItem) -> String {
         var parts = [item.objectType.capitalized + (item.objectId.map { " \($0)" } ?? "")]
-        parts.append(item.at.formatted(date: .omitted, time: .shortened))
+        parts.append(DisplayDates.time(item.at))
         if item.source != "auto" { parts.append(item.source) }
         if item.file == nil && item.kind != .measurement { parts.append("no file") }
         return parts.joined(separator: " · ")
@@ -113,9 +113,9 @@ struct EvidenceDetailView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ValueRow(label: "Kind", value: item.kind.title)
                         ValueRow(label: "About", value: item.objectType + (item.objectId.map { " \($0)" } ?? ""))
-                        ValueRow(label: "Captured", value: item.at.formatted(date: .abbreviated, time: .shortened))
+                        ValueRow(label: "Captured", value: DisplayDates.dateTime(item.at))
                         if let p = item.cameraPosition {
-                            ValueRow(label: "Camera on plan", value: String(format: "x %.2f m, y %.2f m", p.x, p.y))
+                            ValueRow(label: "Camera on plan", value: DisplayUnits.point(p.x, p.y))
                         }
                         if let h = item.cameraHeadingRad {
                             ValueRow(label: "Heading", value: String(format: "%.0f°", h * 180 / Double.pi))
@@ -137,6 +137,6 @@ struct EvidenceDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .preferredColorScheme(.dark)
+        .appColorScheme()
     }
 }

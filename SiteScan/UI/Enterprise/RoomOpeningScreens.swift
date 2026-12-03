@@ -20,7 +20,7 @@ struct RoomListView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     SearchField(text: $query, prompt: "Search rooms")
                     HStack {
-                        Text("\(rooms.count) rooms · \(String(format: "%.1f", rooms.reduce(0) { $0 + (m.rooms[$1.id]?.area.value ?? 0) })) m²")
+                        Text("\(rooms.count) rooms · \(DisplayUnits.area(rooms.reduce(0) { $0 + (m.rooms[$1.id]?.area.value ?? 0) }))")
                             .font(Theme.caption).foregroundStyle(Theme.textFaint)
                         Spacer()
                         Button(sortByArea ? "By area" : "By name") { sortByArea.toggle() }
@@ -96,6 +96,7 @@ struct RoomDetailView: View {
                         }
                         .tint(Theme.accent)
                     }
+                    RoomTargetCard(projectId: projectId, floorId: floorId, room: room)
                     if let x {
                         DetailCard(title: "Measurements") {
                             MeasureRow(label: "Floor area", measure: x.area)
@@ -371,6 +372,13 @@ struct ObjectListView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// Racking and shelving: how full it is sets the loss the planner gives each rack row.
+    private func setRackFill(_ id: String, _ fill: RackFill?) {
+        store.updateFloor(projectId: projectId, floorId: floorId) { f in
+            if let i = f.obstacles.firstIndex(where: { $0.id == id }) { f.obstacles[i].rackFill = fill }
+        }
+    }
+
     private func objectRow(_ o: Obstacle, _ lib: MaterialLibrary) -> some View {
         let dims = FloorMeasurements.minAreaRect(o.outline)
         let mat = lib.material(o.materialId)
@@ -383,14 +391,21 @@ struct ObjectListView: View {
                 HStack(spacing: 6) {
                     Chip(text: o.group.title)
                     if o.shapeSource == "lidar_mesh" {
-                        Chip(text: String(format: "Traced · %.2f m²", abs(polygonArea(o.outline))), color: Theme.good)
+                        Chip(text: "Traced · " + DisplayUnits.area(abs(polygonArea(o.outline))), color: Theme.good)
                     } else {
                         Chip(text: "Box")
                     }
+                    if let fill = o.rackFill { Chip(text: "Rack · " + fill.label, color: Theme.accent) }
                 }
             }
             Spacer()
             Menu {
+                Section("Racking (planner loss)") {
+                    ForEach(RackFill.allCases) { fill in
+                        Button(fill.label + (o.rackFill == fill ? " ✓" : "")) { setRackFill(o.id, fill) }
+                    }
+                    if o.rackFill != nil { Button("Not racking") { setRackFill(o.id, nil) } }
+                }
                 ForEach(lib.materials(for: .obstacle)) { m in
                     Button(m.name) {
                         store.updateFloor(projectId: projectId, floorId: floorId) { f in

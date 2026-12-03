@@ -43,9 +43,9 @@ struct Measure: Hashable, Codable {
 
     var formatted: String {
         switch unit {
-        case .m: return value < 1 ? "\(Int((value * 100).rounded())) cm" : String(format: "%.2f m", value)
-        case .m2: return String(format: value < 100 ? "%.1f m²" : "%.0f m²", value)
-        case .m3: return String(format: "%.0f m³", value)
+        case .m: return DisplayUnits.shortLength(value)
+        case .m2: return DisplayUnits.area(value)
+        case .m3: return DisplayUnits.volume(value)
         case .deg: return String(format: "%.0f°", value)
         case .dB: return String(format: "%.1f dB", value)
         case .count: return "\(Int(value.rounded()))"

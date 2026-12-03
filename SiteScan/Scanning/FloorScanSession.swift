@@ -40,6 +40,10 @@ final class FloorScanSession: ObservableObject {
     @Published var lastSummary: String?
     /// Bumped to force a fresh RoomCaptureView for the next room.
     @Published var captureGeneration = 0
+    /// Where finished rooms are checkpointed (ScanCheckpoint). Nil for no checkpoints.
+    var checkpointFolder: URL?
+    /// Rooms brought back from an interrupted scan. They were captured in another AR session.
+    @Published private(set) var resumedRooms = 0
 
     init(projectId: String, floorId: String, setup: ScanSetup = ScanSetup(), underlay: BlueprintUnderlay? = nil) {
         self.projectId = projectId
@@ -95,8 +99,15 @@ final class FloorScanSession: ObservableObject {
 
     static var isSupported: Bool { ScanSupport.isSupported }
 
+    /// Starts from the rooms an interrupted scan saved.
+    func preload(_ saved: [CapturedRoom]) {
+        rooms = saved
+        resumedRooms = saved.count
+    }
+
     func roomProcessed(_ room: CapturedRoom) {
         rooms.append(room)
+        if let checkpointFolder { ScanCheckpoint.save(room, index: rooms.count, in: checkpointFolder) }
         coach.roomFinished(room)
         state = .roomDone
     }
@@ -155,7 +166,8 @@ final class FloorScanSession: ObservableObject {
         // Save the raw RoomPlan output next to the project (JSON + USDZ), for 3D use and re-processing.
         var files: [String] = []
         let enc = JSONEncoder()
-        let short = String(floorId.prefix(8))
+        // A per-scan stamp keeps earlier scans' files, which older versions of the floor still point at.
+        let short = "\(floorId.prefix(8))_\(Int(Date().timeIntervalSince1970))"
         for (i, r) in rooms.enumerated() {
             let base = "scan_\(short)_room\(i + 1)"
             if let data = try? enc.encode(r) {
@@ -268,7 +280,16 @@ final class FloorScanSession: ObservableObject {
         let photos = finalEvidence.filter { $0.kind == .photo && $0.file != nil }.count
         let coveragePct = Int((coach.coverageFraction * 100).rounded())
         let keptText = kept.matched > 0 ? " Kept \(kept.materials) material(s) and \(kept.thickness) measured thickness(es) from the earlier scan." : ""
-        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%."
+        var versionText = ""
+        if AppSettingsStore.shared.settings.autoVersionOnScan,
+           let v = store.saveVersion(projectId: projectId, floorId: floorId, kind: .scan,
+                                     label: setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan") {
+            versionText = " Saved as \(v.title)."
+        }
+        let resumedText = resumedRooms > 0 && rooms.count > resumedRooms
+            ? " \(resumedRooms) room(s) came from the interrupted scan; check that they line up with the rooms scanned after it." : ""
+        lastSummary = counts + outlineText + thickness + meshText + keptText + " \(photos) photo(s) saved as evidence. Coverage \(coveragePct)%." + versionText + resumedText
+        ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
         state = .finished
     }
 }

@@ -63,7 +63,7 @@ struct WallListView: View {
                                 .foregroundStyle(Theme.textDim)
                         }
                     }
-                    Text("\(walls.count) of \(floor.walls.count) walls · \(String(format: "%.1f", walls.reduce(0) { $0 + $1.length })) m")
+                    Text("\(walls.count) of \(floor.walls.count) walls · \(DisplayUnits.length(walls.reduce(0) { $0 + $1.length }, digits: 1))")
                         .font(Theme.caption).foregroundStyle(Theme.textFaint)
 
                     VStack(spacing: 0) {
@@ -392,7 +392,7 @@ struct WallDetailView: View {
                 }
                 ForEach(rooms) { r in
                     NavigationLink(value: RoomRoute(projectId: projectId, floorId: floorId, roomId: r.id)) {
-                        InventoryRow(symbol: "square.dashed", title: r.name, value: String(format: "%.1f m²", abs(polygonArea(r.polygon))))
+                        InventoryRow(symbol: "square.dashed", title: r.name, value: DisplayUnits.area(abs(polygonArea(r.polygon))))
                     }
                     .buttonStyle(TactileStyle(scale: 0.98))
                 }

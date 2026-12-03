@@ -18,6 +18,13 @@ enum AuditLog {
         if old.name != new.name { add(nil, "site", new.id, "renamed", "\(old.name) → \(new.name)") }
         if old.building != new.building { add(nil, "site", new.id, "edited", "building: \(old.building) → \(new.building)") }
         if old.notes != new.notes { add(nil, "site", new.id, "notes", "site notes edited") }
+        if let a = old.rf, let b = new.rf, a != b {
+            var what: [String] = []
+            if a.country != b.country { what.append("country \(a.country) → \(b.country)") }
+            if a.band24 != b.band24 || a.band5 != b.band5 || a.band6 != b.band6 || a.allowDFS != b.allowDFS { what.append("bands and channels") }
+            if a.profiles != b.profiles || a.areaTypes != b.areaTypes || a.defaultProfileId != b.defaultProfileId { what.append("coverage targets") }
+            add(nil, "site", new.id, "rf settings", what.isEmpty ? "edited" : what.joined(separator: ", "))
+        }
         for (label, a, b) in [("client", old.client, new.client), ("address", old.address, new.address),
                               ("surveyor", old.surveyor, new.surveyor)] where (a ?? "") != (b ?? "") {
             add(nil, "site", new.id, "edited", "\(label): \(a ?? "") → \(b ?? "")")
@@ -36,6 +43,20 @@ enum AuditLog {
             }
         }
 
+        // Buildings
+        let oldB = Dictionary((old.buildings ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let newB = Set((new.buildings ?? []).map { $0.id })
+        if !(old.buildings ?? []).isEmpty {
+            for b in new.buildings ?? [] {
+                if let o = oldB[b.id] {
+                    if o.name != b.name { add(nil, "building", b.id, "renamed", "\(o.name) → \(b.name)") }
+                } else {
+                    add(nil, "building", b.id, "added", b.name)
+                }
+            }
+            for b in old.buildings ?? [] where !newB.contains(b.id) { add(nil, "building", b.id, "deleted", b.name) }
+        }
+
         // Floors
         let oldFloors = Dictionary(old.floors.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let newIds = Set(new.floors.map { $0.id })
@@ -43,6 +64,14 @@ enum AuditLog {
         for f in new.floors {
             guard let o = oldFloors[f.id] else { add(f.id, "floor", f.id, "added", "\(f.name) (level \(f.level))"); continue }
             if o.name != f.name { add(f.id, "floor", f.id, "renamed", "\(o.name) → \(f.name)") }
+            if o.buildingId != nil, o.buildingId != f.buildingId {
+                let name = new.buildings?.first { $0.id == f.buildingId }?.name ?? "another building"
+                add(f.id, "floor", f.id, "moved", "to \(name)")
+            }
+            let oldNums = Set((o.versions ?? []).map { $0.number })
+            for v in f.versions ?? [] where !oldNums.contains(v.number) {
+                add(f.id, "floor", f.id, "version", "\(v.title) \(v.label)" + (v.restoredFrom.map { " (restored v\($0))" } ?? ""))
+            }
             if o.level != f.level || o.elevationM != f.elevationM {
                 add(f.id, "floor", f.id, "edited", "level \(o.level) → \(f.level), elevation \(o.elevationM.twoDecimals) → \(f.elevationM.twoDecimals) m")
             }
@@ -56,10 +85,33 @@ enum AuditLog {
             diffAPs(o, f, add: add)
             diffRooms(o, f, add: add)
             diffOpenings(o, f, lib: lib, add: add)
+            diffInfrastructure(o, f, add: add)
             let od = o.dimensions?.count ?? 0, nd = f.dimensions?.count ?? 0
             if od != nd { add(f.id, "floor", f.id, nd > od ? "measured" : "edited", "\(nd) dimension line(s)") }
         }
         return out
+    }
+
+    private static func diffInfrastructure(_ o: Floor, _ f: Floor, add: (String?, String, String, String, String) -> Void) {
+        let oldC = Dictionary((o.closets ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let newC = Set((f.closets ?? []).map { $0.id })
+        for c in o.closets ?? [] where !newC.contains(c.id) { add(f.id, "closet", c.id, "deleted", c.name) }
+        for c in f.closets ?? [] {
+            if let p = oldC[c.id] {
+                if p.position.distance(to: c.position) > 0.01 { add(f.id, "closet", c.id, "moved", c.name) }
+                else if p != c { add(f.id, "closet", c.id, "edited", c.name) }
+            } else {
+                add(f.id, "closet", c.id, "added", "\(c.kind.short) \(c.name)")
+            }
+        }
+        let oldR = Dictionary((o.cableRuns ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let newR = Set((f.cableRuns ?? []).map { $0.id })
+        let apName = { (id: String) in f.accessPoints.first { $0.id == id }?.name ?? o.accessPoints.first { $0.id == id }?.name ?? id }
+        for r in o.cableRuns ?? [] where !newR.contains(r.id) { add(f.id, "cable", r.id, "deleted", "to \(apName(r.apId))") }
+        for r in f.cableRuns ?? [] {
+            if let p = oldR[r.id] { if p != r { add(f.id, "cable", r.id, "edited", "to \(apName(r.apId))") } }
+            else { add(f.id, "cable", r.id, "added", "to \(apName(r.apId))") }
+        }
     }
 
     private static func diffWalls(_ o: Floor, _ f: Floor, lib: MaterialLibrary,
@@ -105,6 +157,11 @@ enum AuditLog {
             if abs(p.mountHeightM - a.mountHeightM) > 0.005 { changes.append("height \(p.mountHeightM.twoDecimals) → \(a.mountHeightM.twoDecimals) m") }
             if p.mounting != a.mounting { changes.append("mounting → \(a.mounting.label)") }
             if p.notes != a.notes { changes.append("notes edited") }
+            if p.catalogId != a.catalogId { changes.append("catalogue model → \(a.catalogId ?? "none")") }
+            if p.azimuthDeg != a.azimuthDeg || p.tiltDeg != a.tiltDeg {
+                changes.append("aimed \(Int(a.azimuthDeg ?? 0))°" + (a.tiltDeg.map { ", tilt \(Int($0))°" } ?? ""))
+            }
+            if p.radios != a.radios { changes.append("radios edited") }
             if p.allPhotos.count != a.allPhotos.count { changes.append("\(a.allPhotos.count) photo(s)") }
             if !changes.isEmpty { add(f.id, "ap", a.id, "edited", changes.joined(separator: "; ")) }
         }
@@ -120,6 +177,8 @@ enum AuditLog {
                 add(f.id, "room", r.id, "ceiling", "\(p.ceilingHeightM?.twoDecimals ?? "–") → \(r.ceilingHeightM?.twoDecimals ?? "–") m (\(r.ceilingSource ?? ""))")
             }
             if (p.notes ?? "") != (r.notes ?? "") { add(f.id, "room", r.id, "notes", "notes edited") }
+            if p.areaTypeId != r.areaTypeId { add(f.id, "room", r.id, "area type", r.areaTypeId ?? "from use") }
+            if p.requirementId != r.requirementId { add(f.id, "room", r.id, "target", r.requirementId ?? "from area type") }
             if (p.photoFiles ?? []).count != (r.photoFiles ?? []).count { add(f.id, "room", r.id, "photos", "\((r.photoFiles ?? []).count) photo(s)") }
         }
     }

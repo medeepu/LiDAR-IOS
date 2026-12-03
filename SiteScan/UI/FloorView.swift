@@ -5,8 +5,12 @@ struct FloorView: View {
     @EnvironmentObject var live: LiveScanSessions
     let projectId: String
     let floorId: String
+    /// Opened from the Scan tab: show the New Scan sheet right away.
+    var opensNewScan = false
 
     @State private var scanSession: FloorScanSession?
+    @State private var didAutoOpen = false
+    @State private var showSaveVersion = false
     @State private var annotateSession: FloorScanSession?
     @State private var confirmRescan = false
     @State private var placeAPOnPlan = false
@@ -21,16 +25,26 @@ struct FloorView: View {
     @State private var showFullBlueprint = false
     @State private var showAllWalls = false
     @State private var layers = BlueprintLayers()
+    @State private var checkpoint: ScanCheckpoint.Info?
+    @State private var confirmDiscardCheckpoint = false
+    @State private var checkpointMessage: String?
 
     private var project: SiteProject? { store.project(projectId) }
     private var floor: Floor? { project?.floors.first { $0.id == floorId } }
 
     var body: some View {
         if let project, let floor {
+            // Lengths on this site use its own units when it overrides the app setting.
+            let _ = SiteUnits.apply(project)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let checkpoint { resumeCard(checkpoint) }
+                    if let checkpointMessage {
+                        Label(checkpointMessage, systemImage: "info.circle").font(Theme.caption).foregroundStyle(Theme.textDim)
+                    }
                     blueprintCard(floor, project)
                     statsCard(floor)
+                    historyCard(floor)
 
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
@@ -50,7 +64,7 @@ struct FloorView: View {
                             withAnimation(.spring(response: 0.3)) { placeAPOnPlan.toggle() }
                         }
                         ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
-                                   subtitle: "Level \(floor.level) · \(String(format: "%.1f", floor.elevationM)) m") {
+                                   subtitle: "Level \(floor.level) · \(DisplayUnits.length(floor.elevationM, digits: 1))") {
                             showFloorSettings = true
                         }
                     }
@@ -118,6 +132,25 @@ struct FloorView: View {
             }
             .sheet(item: $demoRun) { run in DemoScanView(projectId: projectId, floorId: floorId, setup: run.setup) }
             .sheet(isPresented: $showEvidence) { EvidenceListView(projectId: projectId, floorId: floorId) }
+            .confirmationDialog("Discard the rooms saved from the interrupted scan? The floor's current plan is not changed.",
+                                isPresented: $confirmDiscardCheckpoint, titleVisibility: .visible) {
+                Button("Discard rooms", role: .destructive) {
+                    ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+                    refreshCheckpoint()
+                }
+            }
+            .onAppear { refreshCheckpoint() }
+            .onChange(of: scanSession == nil) { _, _ in refreshCheckpoint() }
+            .sheet(isPresented: $showSaveVersion) {
+                SaveVersionSheet(projectId: projectId, floorId: floorId).presentationDetents([.medium, .large])
+            }
+            .onAppear {
+                RecentFloors.shared.touch(projectId: projectId, floorId: floorId)
+                if opensNewScan && !didAutoOpen {
+                    didAutoOpen = true
+                    if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
+                }
+            }
             // Object types hidden in the objects list are hidden on this floor's plan too.
             .onReceive(ObjectFilters.shared.$byFloor) { all in layers.hiddenGroups = all[floorId]?.hidden ?? [] }
             .sheet(isPresented: $showFloorSettings) {
@@ -127,7 +160,7 @@ struct FloorView: View {
                 WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id)
             }
             .sheet(item: $editAP) { ap in
-                APEditorView(ap: ap, photo: photo(for: ap), onSave: { saved in
+                APEditorView(projectId: projectId, ap: ap, photo: photo(for: ap), onSave: { saved in
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in
                         if let i = f.accessPoints.firstIndex(where: { $0.id == saved.id }) { f.accessPoints[i] = saved }
                     }
@@ -136,7 +169,7 @@ struct FloorView: View {
                 })
             }
             .sheet(item: $newPlanAP) { ap in
-                APEditorView(ap: ap, photo: nil, onSave: { saved in
+                APEditorView(projectId: projectId, ap: ap, photo: nil, onSave: { saved in
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in f.accessPoints.append(saved) }
                     Haptics.success()
                 })
@@ -157,7 +190,10 @@ struct FloorView: View {
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
                                 onTapEmpty: placeAPOnPlan ? { p in addPlanAP(at: p, floor: floor, project: project) } : nil,
                                 onExpand: { showFullBlueprint = true },
-                                underlayImage: underlayImage)
+                                underlayImage: underlayImage,
+                                cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
+                                beamwidths: APDefaults.beamwidths(floor),
+                                ghosts: FloorStacking.ghosts(for: floor, in: project))
                     .frame(height: 400)
                     .overlay(alignment: .top) {
                         if placeAPOnPlan {
@@ -199,7 +235,7 @@ struct FloorView: View {
             VStack(spacing: 0) {
                 NavigationLink(value: link(.measurements)) {
                     InventoryRow(symbol: "ruler", title: "Measurements",
-                                 value: String(format: "%.0f m²", s.grossArea.value))
+                                 value: DisplayUnits.area(s.grossArea.value))
                 }
                 Divider().overlay(Theme.hairline)
                 NavigationLink(value: link(.quality)) {
@@ -230,6 +266,26 @@ struct FloorView: View {
                                  warning: nil)
                 }
                 Divider().overlay(Theme.hairline)
+                NavigationLink(value: PlannerRoute(projectId: projectId, floorId: floorId)) {
+                    InventoryRow(symbol: "checkmark.seal", title: "Coverage and planner",
+                                 value: "\((floor.plans ?? []).count) plans",
+                                 warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: ZonesRoute(projectId: projectId, floorId: floorId)) {
+                    InventoryRow(symbol: "square.dashed.inset.filled", title: "Planner zones",
+                                 value: "\((floor.zones ?? []).count)",
+                                 warning: nil)
+                }
+                Divider().overlay(Theme.hairline)
+                NavigationLink(value: InfraRoute(projectId: projectId, floorId: floorId)) {
+                    let runs = floor.cableRuns ?? []
+                    let over = CablePlanner.statuses(project: project, floorId: floor.id).values.filter { $0 == .over }.count
+                    InventoryRow(symbol: "cable.connector", title: "Closets and cables",
+                                 value: "\((floor.closets ?? []).count) closets · \(runs.count) runs",
+                                 warning: over > 0 ? "\(over) over \(Int(CablePlanner.permanentLinkLimitM)) m" : nil)
+                }
+                Divider().overlay(Theme.hairline)
                 Button { showEvidence = true } label: {
                     InventoryRow(symbol: "camera.on.rectangle", title: "Scan evidence",
                                  value: evidenceSummary(floor),
@@ -239,6 +295,51 @@ struct FloorView: View {
             .buttonStyle(TactileStyle(scale: 0.98))
             .softSurface(padding: 6)
         }
+    }
+
+    /// Current version, draft state, and the way into the floor's history.
+    private func historyCard(_ floor: Floor) -> some View {
+        let latest = FloorVersioning.latest(floor)
+        let draft = store.hasDraft(floor)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Eyebrow("Version history")
+                Spacer()
+                if draft && (floor.hasGeometry || !floor.accessPoints.isEmpty) {
+                    Chip(text: latest == nil ? "Not saved yet" : "Unsaved changes", color: Theme.warn)
+                } else if latest != nil {
+                    Chip(text: "Saved", color: Theme.good)
+                }
+            }
+            if let v = latest {
+                HStack(spacing: 12) {
+                    Text(v.title).font(Theme.number(24)).foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(v.label).font(Theme.bodyBold).foregroundStyle(Theme.text)
+                        Text("\(v.author) · \(v.createdAt.formatted(.relative(presentation: .named)))")
+                            .font(Theme.caption).foregroundStyle(Theme.textDim)
+                    }
+                    Spacer()
+                }
+            } else {
+                Text("No versions yet. Finishing a scan saves v1, or save one by hand.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
+            HStack(spacing: 10) {
+                Button { showSaveVersion = true } label: { Label("Save version", systemImage: "square.and.arrow.down") }
+                    .buttonStyle(GhostButtonStyle())
+                    .disabled(!draft)
+                    .opacity(draft ? 1 : 0.45)
+                NavigationLink(value: TimelineRoute(projectId: projectId, floorId: floorId)) {
+                    Label("Timeline", systemImage: "clock.arrow.circlepath")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity).padding(.vertical, 15)
+                        .background(Capsule().fill(Theme.surfaceHigh).overlay(Capsule().strokeBorder(Theme.hairline)))
+                }
+                .buttonStyle(TactileStyle())
+            }
+        }
+        .softSurface()
     }
 
     private func evidenceSummary(_ floor: Floor) -> String {
@@ -299,6 +400,60 @@ struct FloorView: View {
         .contentShape(Rectangle())
     }
 
+    // MARK: Interrupted scan
+
+    private func refreshCheckpoint() {
+        checkpoint = ScanSupport.isSupported ? ScanCheckpoint.info(projectId: projectId, floorId: floorId, store: store) : nil
+    }
+
+    private func resumeCard(_ info: ScanCheckpoint.Info) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Scan interrupted", systemImage: "exclamationmark.arrow.circlepath").font(Theme.bodyBold).foregroundStyle(Theme.warn)
+            Text("\(info.rooms) room(s) were saved \(info.savedAt.formatted(.relative(presentation: .named))) before the scan stopped. Finish the floor with them, or keep scanning. Rooms scanned now use a new AR session, so check that they line up with the saved ones.")
+                .font(Theme.caption).foregroundStyle(Theme.textDim)
+            HStack(spacing: 10) {
+                Button("Finish with \(info.rooms)") { finishFromCheckpoint() }.buttonStyle(GhostButtonStyle())
+                Button("Keep scanning") { resumeFromCheckpoint() }.buttonStyle(PrimaryButtonStyle())
+            }
+            Button("Discard saved rooms", role: .destructive) { confirmDiscardCheckpoint = true }
+                .font(.system(size: 13, weight: .semibold))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softSurface()
+        .padding(.top, 8)
+    }
+
+    private func checkpointSession() -> FloorScanSession {
+        let s = live.start(projectId: projectId, floorId: floorId, setup: ScanSetup.defaults(for: AppSettingsStore.shared.settings.defaultScanMode),
+                           underlay: floor?.underlay)
+        s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+        s.preload(ScanCheckpoint.load(projectId: projectId, floorId: floorId, store: store))
+        return s
+    }
+
+    private func resumeFromCheckpoint() {
+        let s = checkpointSession()
+        guard !s.rooms.isEmpty else {
+            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+            return
+        }
+        scanSession = s
+    }
+
+    private func finishFromCheckpoint() {
+        let s = checkpointSession()
+        guard !s.rooms.isEmpty else {
+            checkpointMessage = "The saved rooms could not be read on this version of iOS. Start a new scan."
+            return
+        }
+        checkpointMessage = "Merging the saved rooms…"
+        Task {
+            await s.finish(store: store)
+            if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
+            refreshCheckpoint()
+        }
+    }
+
     private func arSubtitle(_ floor: Floor) -> String {
         if !ScanSupport.isSupported { return "Needs a LiDAR iPhone" }
         if live.session(for: floorId) == nil { return floor.hasGeometry ? "Re-scan to resume AR" : "Scan first" }
@@ -307,7 +462,11 @@ struct FloorView: View {
 
     private func startScan(_ setup: ScanSetup) {
         if ScanSupport.isSupported {
-            scanSession = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+            // A new scan replaces whatever an interrupted one left behind.
+            ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+            let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
+            s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+            scanSession = s
         } else {
             demoRun = DemoRun(setup: setup)
         }
@@ -324,10 +483,15 @@ struct FloorView: View {
     }
 
     private func addPlanAP(at p: Vec2, floor: Floor, project: SiteProject) {
-        newPlanAP = AccessPoint(
+        let defaults = AppSettingsStore.shared.settings.effective(for: project)
+        var ap = AccessPoint(
             id: IDMaker.next(prefix: "ap", existing: project.floors.flatMap { $0.accessPoints.map { $0.id } }),
-            name: String(format: "AP-L%d-%02d", floor.level, floor.accessPoints.count + 1),
-            position: p, mountHeightM: floor.ceilingHeightM ?? 2.7, mounting: .ceiling, placement: .planTap)
+            name: APNaming.next(pattern: defaults.apNamePattern, project: project, floor: floor),
+            position: p, mountHeightM: defaults.apMountHeightM, mounting: defaults.apMounting, placement: .planTap)
+        ap.model = defaults.apModel
+        ap.vendor = defaults.apVendor.isEmpty ? nil : defaults.apVendor
+        APDefaults.applyCatalogue(to: &ap, rf: store.project(projectId)?.rf)
+        newPlanAP = ap
     }
 
     private func photo(for ap: AccessPoint) -> UIImage? {
@@ -347,6 +511,7 @@ struct FloorSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
     let floorId: String
+    @State private var measureCeiling = false
 
     private var floor: Floor? { store.project(projectId)?.floors.first { $0.id == floorId } }
 
@@ -360,23 +525,64 @@ struct FloorSettingsView: View {
                         HStack {
                             Text("Elevation")
                             Spacer()
-                            TextField("m", value: binding(\.elevationM, floor.elevationM), format: .number.precision(.fractionLength(2)))
+                            TextField(DisplayUnits.lengthUnit,
+                                      value: Binding(get: { DisplayUnits.fromMetres(floor.elevationM) },
+                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.elevationM = DisplayUnits.toMetres(v) } }),
+                                      format: .number.precision(.fractionLength(2)))
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
-                            Text("m").foregroundStyle(Theme.textDim)
+                            Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
                         }
-                        if let c = floor.ceilingHeightM { LabeledContent("Tallest wall scanned", value: c.metres) }
+                        HStack {
+                            Text("Ceiling height")
+                            Spacer()
+                            TextField("not set",
+                                      value: Binding(get: { floor.ceilingHeightM.map { DisplayUnits.fromMetres($0) } },
+                                                     set: { v in store.updateFloor(projectId: projectId, floorId: floorId) {
+                                                         $0.ceilingHeightM = v.map { DisplayUnits.toMetres($0) }
+                                                         $0.ceilingSource = "manual"; $0.ceilingNote = nil
+                                                     } }),
+                                      format: .number.precision(.fractionLength(2)))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 80)
+                            Text(DisplayUnits.lengthUnit).foregroundStyle(Theme.textDim)
+                        }
+                        if let note = floor.ceilingNote {
+                            Label(note, systemImage: "ruler").font(Theme.caption).foregroundStyle(Theme.textDim)
+                        }
+                        if ScanSupport.isSupported {
+                            Button { measureCeiling = true } label: { Label("Measure the ceiling with AR", systemImage: "arrow.up.and.down.text.horizontal") }
+                        }
+                        if FloorStacking.isHighCeiling(floor) {
+                            Label("High ceiling: LiDAR reaches about 5 m, so a scanned height above that is a lower bound. Measure it with AR (plane estimate), or type it from drawings or a laser measure. The planner keeps APs at or below it.",
+                                  systemImage: "arrow.up.to.line")
+                                .font(Theme.caption).foregroundStyle(Theme.warn)
+                        }
+                        Picker("Slab under this floor", selection: binding(\.slabMaterialId, floor.slabMaterialId)) {
+                            Text("Site default").tag(String?.none)
+                            ForEach((store.project(projectId)?.materials ?? .defaults).materials(for: .slab)) { m in Text(m.name).tag(Optional(m.id)) }
+                        }
                         TextField("Floor notes", text: Binding(get: { floor.notes ?? "" },
                                                                set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.notes = v.isEmpty ? nil : v } }),
                                   axis: .vertical)
                             .lineLimit(2...6)
                     } footer: {
-                        Text("Elevation stacks floors for cross-floor AP distances. A scan can't measure it, so enter it from drawings or by level.")
+                        Text("Elevation stacks floors for cross-floor AP distances and signal through the slab. A scan can't measure it, so enter it from drawings or by level. The scan sets the ceiling height from the tallest wall; correct it here.")
                     }
                     .listRowBackground(Theme.surface)
+                    if let buildings = store.project(projectId)?.buildings, buildings.count > 1 {
+                        Section {
+                            Picker("Building", selection: binding(\.buildingId, floor.buildingId)) {
+                                ForEach(buildings) { b in Text(b.name).tag(Optional(b.id)) }
+                            }
+                        } footer: {
+                            Text("Moves this floor, with its history, to another building of the site.")
+                        }
+                        .listRowBackground(Theme.surface)
+                    }
                 }
             }
             .themedForm()
             .navigationTitle("Floor settings")
+            .fullScreenCover(isPresented: $measureCeiling) { CeilingEstimateView(projectId: projectId, floorId: floorId) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
@@ -410,7 +616,9 @@ struct BlueprintScreen: View {
                 BlueprintCanvas(floor: floor, library: project.materials, selectedId: selectedId, layers: $layers,
                                 onTapWall: { id in selectedId = id; inspectWall = IdentifiedString(id: id) },
                                 onTapAP: { id in selectedId = id; editAP = floor.accessPoints.first { $0.id == id } },
-                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId))
+                                underlayImage: BlueprintImporter.image(for: floor.underlay, store: store, projectId: projectId),
+                                cableStatus: CablePlanner.statuses(project: project, floorId: floor.id),
+                                beamwidths: APDefaults.beamwidths(floor))
                     .id(floor.id)   // refit when switching floors
                     .padding(.top, 70)
             }
@@ -420,7 +628,7 @@ struct BlueprintScreen: View {
         .onAppear { if floorId.isEmpty { floorId = initialFloorId } }
         .sheet(item: $inspectWall) { w in WallInspectorView(projectId: projectId, floorId: floorId, wallId: w.id) }
         .sheet(item: $editAP) { ap in
-            APEditorView(ap: ap, photo: nil, onSave: { saved in
+            APEditorView(projectId: projectId, ap: ap, photo: nil, onSave: { saved in
                 store.updateFloor(projectId: projectId, floorId: floorId) { f in
                     if let i = f.accessPoints.firstIndex(where: { $0.id == saved.id }) { f.accessPoints[i] = saved }
                 }
@@ -468,7 +676,7 @@ struct BlueprintScreen: View {
     return NavigationStack { FloorView(projectId: p.id, floorId: p.floors[0].id) }
         .environmentObject(store)
         .environmentObject(LiveScanSessions.shared)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }
 
 #Preview("Blueprint") {
@@ -476,5 +684,5 @@ struct BlueprintScreen: View {
     let p = store.projects[0]
     return BlueprintScreen(projectId: p.id, initialFloorId: p.floors[0].id)
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

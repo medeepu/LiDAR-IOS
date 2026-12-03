@@ -68,7 +68,7 @@ extension ProjectStore {
     /// Saves a photo into the project's assets and returns its file name.
     func savePhoto(_ data: Data, projectId: String, prefix: String) -> String? {
         let image = UIImage(data: data)
-        let jpeg = image?.jpegData(compressionQuality: 0.75) ?? data
+        let jpeg = image.flatMap { PhotoSizing.jpeg($0) } ?? data
         let name = "\(prefix)_\(UUID().uuidString.prefix(8)).jpg"
         do {
             try jpeg.write(to: assetURL(projectId: projectId, file: name))
@@ -255,7 +255,7 @@ struct AuditRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(entry.action.capitalized)\(entry.detail.isEmpty ? "" : ": " + entry.detail)")
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                Text("\(entry.user) · \(entry.at.formatted(date: .abbreviated, time: .shortened))")
+                Text("\(entry.user) · \(DisplayDates.dateTime(entry.at))")
                     .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
             }
         }

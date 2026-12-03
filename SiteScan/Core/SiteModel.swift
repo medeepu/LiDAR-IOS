@@ -114,6 +114,10 @@ struct Obstacle: Codable, Hashable, Identifiable {
     /// Top of the object above its base, from the mesh.
     var measuredHeightM: Double?
     var photoFiles: [String]?
+
+    // Phase 3 (optional so older project files still load).
+    /// For racking and shelving: how full it is, which sets its RF loss in the planner. Nil: not modelled.
+    var rackFill: RackFill?
 }
 
 struct Room: Codable, Hashable, Identifiable {
@@ -128,6 +132,12 @@ struct Room: Codable, Hashable, Identifiable {
     var ceilingSource: String?
     var notes: String?
     var photoFiles: [String]?
+
+    // Phase 2 (optional so older project files still load).
+    /// AreaType id. Nil derives it from `category`.
+    var areaTypeId: String?
+    /// RequirementProfile id that overrides the area type's.
+    var requirementId: String?
 }
 
 /// A point-to-point measurement taken in AR (or on the plan).
@@ -152,18 +162,19 @@ struct DimensionLine: Codable, Hashable, Identifiable {
 
 /// Lifecycle of an access point in the survey.
 enum APStatus: String, Codable, CaseIterable {
-    case existing, planned, toRemove = "to_remove"
+    case existing, planned, toInstall = "to_install", toRemove = "to_remove"
     var label: String {
         switch self {
         case .existing: return "Existing"
         case .planned: return "Planned"
+        case .toInstall: return "To install"
         case .toRemove: return "To remove"
         }
     }
 }
 
 enum Mounting: String, Codable, CaseIterable {
-    case ceiling, wall, desk, aboveCeiling = "above_ceiling"
+    case ceiling, wall, desk, aboveCeiling = "above_ceiling", pole, dropRod = "drop_rod"
 
     var label: String {
         switch self {
@@ -171,6 +182,8 @@ enum Mounting: String, Codable, CaseIterable {
         case .wall: return "Wall"
         case .desk: return "Desk / shelf"
         case .aboveCeiling: return "Above false ceiling"
+        case .pole: return "Pole / mast"
+        case .dropRod: return "Drop rod (high ceilings)"
         }
     }
 }
@@ -206,8 +219,25 @@ struct AccessPoint: Codable, Hashable, Identifiable {
     var status: APStatus?
     /// Extra photos beyond photoFile (label close-up, mounting, cabling).
     var photoFiles: [String]?
+    /// Photo of the AP as mounted (required by the survey checklist).
+    var mountPhotoFile: String?
+    /// Close-up of the AP's label (serial, MAC, QR).
+    var labelPhotoFile: String?
 
-    var allPhotos: [String] { (photoFile.map { [$0] } ?? []) + (photoFiles ?? []) }
+    // Phase 2: catalogue model, orientation and radios (optional so older project files still load).
+    /// APModelSpec id from the AP catalogue.
+    var catalogId: String?
+    /// Direction the AP's front (or a directional antenna's beam) faces: 0° = plan +y, clockwise.
+    var azimuthDeg: Double?
+    /// Downtilt of a directional antenna, degrees below horizontal.
+    var tiltDeg: Double?
+    var radios: [APRadio]?
+    // Phase 3: the planner run that suggested this AP (nil for surveyed or hand-placed APs).
+    var planId: String?
+
+    var allPhotos: [String] {
+        [photoFile, mountPhotoFile, labelPhotoFile].compactMap { $0 } + (photoFiles ?? [])
+    }
 }
 
 struct Floor: Codable, Hashable, Identifiable {
@@ -243,6 +273,34 @@ struct Floor: Codable, Hashable, Identifiable {
     /// LiDAR coverage recorded by the last scan.
     var coverage: CoverageGrid?
 
+    // Phase 1: hierarchy and history (optional so older project files still load).
+    /// The building this floor belongs to (Site > Building > Floor). Set by SiteHierarchy.migrate.
+    var buildingId: String?
+    /// Saved versions of this floor, oldest first. Snapshots live in versions/<floorId>/v<n>.json.
+    var versions: [ScanVersion]?
+
+    // Phase 2: wiring (optional so older project files still load).
+    var closets: [Closet]?
+    /// One run per AP on this floor, back to a closet on this or another floor.
+    var cableRuns: [CableRun]?
+
+    // Phase 3: planning (optional so older project files still load).
+    /// No-AP zones and mounting areas drawn on the plan.
+    var zones: [PlanZone]?
+    /// Material of the slab under this floor, for signal from the floor below. Nil uses the site default.
+    var slabMaterialId: String?
+    /// Shift of this floor's plan into the building frame, so it lines up with the floors above and below.
+    var alignOffset: Vec2?
+    /// Coverage plans made by the auto-planner, newest last.
+    var plans: [CoveragePlan]?
+    /// Shared cable trays and conduits (Infrastructure). Nil: none.
+    var trays: [CableTray]?
+    /// Floor alignment rotation about the plan origin, degrees clockwise, applied before `alignOffset`.
+    var alignRotationDeg: Double?
+    /// How the ceiling height was set: nil (scan), "manual" or "ar_plane_estimate"; and a confidence note.
+    var ceilingSource: String?
+    var ceilingNote: String?
+
     var hasGeometry: Bool { !walls.isEmpty }
 
     func wall(_ id: String?) -> Wall? {
@@ -257,6 +315,7 @@ struct Floor: Codable, Hashable, Identifiable {
             + rooms.flatMap { $0.polygon }
             + accessPoints.map { $0.position }
             + openings.map { $0.center }
+            + (closets ?? []).map { $0.position }
     }
 }
 
@@ -275,6 +334,30 @@ struct SiteProject: Codable, Hashable, Identifiable {
     var address: String?
     var surveyor: String?
     var audit: [AuditEntry]?
+
+    // Phase 1: Site > Building > Floor. `building` above is the pre-1.0 free-text field,
+    // kept for older files; SiteHierarchy.migrate turns it into the first Building.
+    var buildings: [Building]?
+    var contact: String?
+    /// Data layout version; see SiteHierarchy.currentSchema.
+    var schema: Int?
+
+    // Phase 2 (optional so older project files still load).
+    /// Country, bands, channels, power and coverage targets. Nil until first opened; see `rfSettings`.
+    var rf: RFSettings?
+    /// Exports made from this site, newest last.
+    var exportHistory: [ExportRecord]?
+    /// Settings completion: archived sites leave the main lists and Needs attention. Nil: active.
+    var archivedAt: Date?
+    /// Site overrides of app defaults. Nil: use the app's setting.
+    var siteDefaults: SiteDefaults?
+    var isArchived: Bool { archivedAt != nil }
+
+    /// Units this site shows in, when it overrides the app setting.
+    var unitsOverride: UnitSystem? { siteDefaults?.units }
+
+    /// RF settings with the app defaults filled in.
+    var rfSettings: RFSettings { rf ?? RFSettings.defaults(country: "US") }
 
     static func new(name: String) -> SiteProject {
         let now = Date()
@@ -318,4 +401,18 @@ enum IDMaker {
         while used.contains("\(prefix)\(n)") { n += 1 }
         return "\(prefix)\(n)"
     }
+}
+
+
+/// What a site overrides of the app's defaults (Settings). Each nil field falls back to the app.
+struct SiteDefaults: Codable, Hashable {
+    var units: UnitSystem?
+    var apVendor: String?
+    var apModel: String?
+    var apMountHeightM: Double?
+    var apMounting: Mounting?
+    var apNamePattern: String?
+    var cableType: String?
+
+    var isEmpty: Bool { self == SiteDefaults() }
 }

@@ -8,7 +8,7 @@ struct APListView: View {
     let floorId: String
 
     enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", noID = "No MAC/serial", plan = "Plan-placed", planned = "Planned", existing = "Existing"
+        case all = "All", noID = "No MAC/serial", noModel = "No model", plan = "Plan-placed", planned = "Planned", toInstall = "To install", existing = "Existing"
         var id: String { rawValue }
     }
     @State private var query = ""
@@ -23,6 +23,8 @@ struct APListView: View {
                 case .noID: if !(a.mac.isEmpty && a.serial.isEmpty) { return false }
                 case .plan: if a.placement != .planTap { return false }
                 case .planned: if a.status != .planned { return false }
+                case .toInstall: if a.status != .toInstall { return false }
+                case .noModel: if a.catalogId != nil { return false }
                 case .existing: if (a.status ?? .existing) != .existing { return false }
                 }
                 guard !query.isEmpty else { return true }
@@ -107,16 +109,22 @@ struct APDetailView: View {
                         ValueRow(label: "IP address", value: ap.ipAddress ?? "–")
                         ValueRow(label: "Channels", value: ap.channels ?? "–")
                         ValueRow(label: "Status", value: (ap.status ?? .existing).label)
+                        ValueRow(label: "Mount photo", value: ap.mountPhotoFile == nil ? "Missing" : "Saved",
+                                 valueColor: ap.mountPhotoFile == nil ? Theme.warn : Theme.good)
+                        ForEach(SiteInsights.conflicts(for: ap, in: project), id: \.self) { c in
+                            Label(c, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
+                        }
                         Button { editing = ap } label: { Label("Edit access point", systemImage: "pencil") }
                             .buttonStyle(GhostButtonStyle())
                     }
+                    APRFCard(project: project, floor: floor, ap: ap)
                     if let x {
                         DetailCard(title: "Placement") {
                             MeasureRow(label: "Mount height", measure: x.mountHeight)
                             if let c = x.ceilingClearance { MeasureRow(label: "Below ceiling", measure: c) }
                             ValueRow(label: "Mounting", value: ap.mounting.label)
                             ValueRow(label: "Room", value: x.roomId.flatMap { id in floor.rooms.first { $0.id == id }?.name } ?? "Outside any room")
-                            ValueRow(label: "Position", value: String(format: "x %.2f, y %.2f m", ap.position.x, ap.position.y))
+                            ValueRow(label: "Position", value: DisplayUnits.point(ap.position.x, ap.position.y))
                             if let d = x.nearestWallDistance {
                                 MeasureRow(label: "Nearest wall (\(x.nearestWallId ?? ""))", measure: d)
                             }
@@ -135,6 +143,8 @@ struct APDetailView: View {
                                onAdd: { f in store.updateAP(projectId, floorId, apId) { $0.photoFiles = ($0.photoFiles ?? []) + [f] } },
                                onDelete: { f in store.updateAP(projectId, floorId, apId) { a in
                                    if a.photoFile == f { a.photoFile = nil }
+                                   if a.mountPhotoFile == f { a.mountPhotoFile = nil }
+                                   if a.labelPhotoFile == f { a.labelPhotoFile = nil }
                                    a.photoFiles?.removeAll { $0 == f }
                                } })
                     AuditHistoryCard(entries: (project.audit ?? []).filter { $0.floorId == floorId && $0.objectType == "ap" && $0.objectId == apId })
@@ -146,7 +156,7 @@ struct APDetailView: View {
             .navigationTitle(ap.name)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editing) { a in
-                APEditorView(ap: a, photo: nil, onSave: { saved in
+                APEditorView(projectId: projectId, ap: a, photo: nil, onSave: { saved in
                     store.updateAP(projectId, floorId, apId) { $0 = saved }
                 }, onDelete: {
                     store.updateFloor(projectId: projectId, floorId: floorId) { f in f.accessPoints.removeAll { $0.id == apId } }
@@ -202,7 +212,7 @@ struct FloorMeasurementsView: View {
                                     Swatch(hex: mat.colorHex)
                                     Text(mat.name).font(Theme.body).foregroundStyle(Theme.text)
                                     Spacer()
-                                    Text(String(format: "%.1f m²", e.areaM2)).font(Theme.mono).foregroundStyle(Theme.textDim)
+                                    Text(DisplayUnits.area(e.areaM2)).font(Theme.mono).foregroundStyle(Theme.textDim)
                                 }
                                 Meter(fraction: e.areaM2 / total, tint: Color(hex: mat.colorHex), height: 4)
                             }
@@ -250,11 +260,11 @@ struct FloorMeasurementsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.label).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                        Text(String(format: "plan %.2f m · heights %.2f / %.2f m", d.distance2dM, d.heightA, d.heightB))
+                        Text("plan \(DisplayUnits.length(d.distance2dM)) · heights \(DisplayUnits.length(d.heightA)) / \(DisplayUnits.length(d.heightB))")
                             .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
                     }
                     Spacer()
-                    Text(String(format: "%.2f m", d.distance3dM)).font(Theme.mono).foregroundStyle(Theme.text)
+                    Text(DisplayUnits.length(d.distance3dM)).font(Theme.mono).foregroundStyle(Theme.text)
                     Button {
                         store.updateFloor(projectId: projectId, floorId: floorId) { fl in fl.dimensions?.removeAll { $0.id == d.id } }
                     } label: { Image(systemName: "trash").foregroundStyle(Theme.textFaint) }

@@ -5,21 +5,26 @@ import UIKit
 // accent, tactile press states and haptics. Original styling; no third-party brand assets.
 
 enum Theme {
-    // Palette
-    static let bg = Color(hex: "#0A0A0C")
-    static let bgRaised = Color(hex: "#111114")
-    static let surface = Color(hex: "#16161A")
-    static let surfaceHigh = Color(hex: "#1E1E23")
-    static let hairline = Color.white.opacity(0.07)
-    static let text = Color(hex: "#F4F4F5")
-    static let textDim = Color(hex: "#9A9AA2")
-    static let textFaint = Color(hex: "#5E5E66")
-    static let accent = Color(hex: "#D9B77E")          // champagne, used sparingly
-    static let accentDeep = Color(hex: "#A8854C")
-    static let good = Color(hex: "#47D6A0")
-    static let warn = Color(hex: "#F2B04A")
-    static let bad = Color(hex: "#FF6B6B")
-    static let ap = Color(hex: "#47D6A0")
+    // Palette: dark is the house look; light is for bright sites and printed screenshots.
+    // Each token resolves against the view's colour scheme (Settings › General › Appearance).
+    static func adaptive(dark: String, light: String) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: light) : UIColor(hex: dark) })
+    }
+    static let bg = adaptive(dark: "#0A0A0C", light: "#F4F4F6")
+    static let bgRaised = adaptive(dark: "#111114", light: "#FAFAFB")
+    static let surface = adaptive(dark: "#16161A", light: "#FFFFFF")
+    static let surfaceHigh = adaptive(dark: "#1E1E23", light: "#ECECEF")
+    static let hairline = Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? UIColor.black.withAlphaComponent(0.09) : UIColor.white.withAlphaComponent(0.07) })
+    static let text = adaptive(dark: "#F4F4F5", light: "#141416")
+    static let textDim = adaptive(dark: "#9A9AA2", light: "#5A5A63")
+    static let textFaint = adaptive(dark: "#5E5E66", light: "#9A9AA2")
+    static let accent = adaptive(dark: "#D9B77E", light: "#9A7438")          // champagne, used sparingly
+    static let accentDeep = adaptive(dark: "#A8854C", light: "#7D5C27")
+    static let good = adaptive(dark: "#47D6A0", light: "#13865C")
+    static let warn = adaptive(dark: "#F2B04A", light: "#A86A0C")
+    static let bad = adaptive(dark: "#FF6B6B", light: "#C93A3A")
+    static let ap = adaptive(dark: "#47D6A0", light: "#13865C")
+    static let shadow = Color(uiColor: UIColor { UIColor.black.withAlphaComponent($0.userInterfaceStyle == .light ? 0.08 : 0.55) })
 
     // Type
     static func display(_ size: CGFloat = 34) -> Font { .system(size: size, weight: .heavy, design: .default) }
@@ -36,31 +41,56 @@ enum Theme {
 
     /// Global UIKit appearance so navigation bars, lists and sheets match.
     static func applyAppearance() {
+        func dyn(_ dark: String, _ light: String, alpha: CGFloat = 1) -> UIColor {
+            UIColor { $0.userInterfaceStyle == .light ? UIColor(hex: light, alpha: alpha) : UIColor(hex: dark, alpha: alpha) }
+        }
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()
-        nav.backgroundColor = UIColor(hex: "#0A0A0C", alpha: 0.92)
-        nav.titleTextAttributes = [.foregroundColor: UIColor(hex: "#F4F4F5"),
+        nav.backgroundColor = dyn("#0A0A0C", "#F4F4F6", alpha: 0.92)
+        nav.titleTextAttributes = [.foregroundColor: dyn("#F4F4F5", "#141416"),
                                    .font: UIFont.systemFont(ofSize: 16, weight: .bold)]
-        nav.largeTitleTextAttributes = [.foregroundColor: UIColor(hex: "#F4F4F5"),
+        nav.largeTitleTextAttributes = [.foregroundColor: dyn("#F4F4F5", "#141416"),
                                         .font: UIFont.systemFont(ofSize: 32, weight: .heavy)]
         UINavigationBar.appearance().standardAppearance = nav
         UINavigationBar.appearance().scrollEdgeAppearance = nav
         UINavigationBar.appearance().compactAppearance = nav
-        UINavigationBar.appearance().tintColor = UIColor(hex: "#D9B77E")
-        UISegmentedControl.appearance().selectedSegmentTintColor = UIColor(hex: "#2A2A30")
-        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: UIColor(hex: "#F4F4F5")], for: .selected)
-        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: UIColor(hex: "#9A9AA2")], for: .normal)
+        UINavigationBar.appearance().tintColor = dyn("#D9B77E", "#9A7438")
+        UISegmentedControl.appearance().selectedSegmentTintColor = dyn("#2A2A30", "#FFFFFF")
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#F4F4F5", "#141416")], for: .selected)
+        UISegmentedControl.appearance().setTitleTextAttributes([.foregroundColor: dyn("#9A9AA2", "#5A5A63")], for: .normal)
     }
+}
+
+extension AppearanceMode {
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+}
+
+/// Applies Settings › General › Appearance. Sheets and full-screen covers need it too.
+private struct AppColorScheme: ViewModifier {
+    @ObservedObject private var app = AppSettingsStore.shared
+    func body(content: Content) -> some View { content.preferredColorScheme(app.settings.appearance.scheme) }
+}
+
+extension View {
+    func appColorScheme() -> some View { modifier(AppColorScheme()) }
 }
 
 // MARK: Haptics
 
 enum Haptics {
-    static func tap() { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7) }
-    static func press() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5) }
-    static func select() { UISelectionFeedbackGenerator().selectionChanged() }
-    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    /// Settings › Scanning › Haptics.
+    static var enabled = true
+    static func tap() { guard enabled else { return }; UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.7) }
+    static func press() { guard enabled else { return }; UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5) }
+    static func select() { guard enabled else { return }; UISelectionFeedbackGenerator().selectionChanged() }
+    static func success() { guard enabled else { return }; UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { guard enabled else { return }; UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
 // MARK: Surfaces
@@ -79,10 +109,10 @@ struct SoftSurface: ViewModifier {
                     .fill(LinearGradient(colors: [fill.opacity(1), fill.opacity(0.92)], startPoint: .top, endPoint: .bottom))
                     .overlay(
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.02)],
+                            .strokeBorder(LinearGradient(colors: [Theme.hairline, Theme.hairline.opacity(0.3)],
                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1)
                     )
-                    .shadow(color: .black.opacity(0.55), radius: 18, x: 0, y: 12)
+                    .shadow(color: Theme.shadow, radius: 18, x: 0, y: 12)
                     .shadow(color: .white.opacity(0.025), radius: 2, x: 0, y: -1)
             }
     }
@@ -98,7 +128,7 @@ struct InsetSurface: ViewModifier {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(Theme.bg)
                     .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color.black.opacity(0.6), lineWidth: 1))
+                        .strokeBorder(Theme.hairline, lineWidth: 1))
                     .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.04), lineWidth: 1).padding(1))
             )
@@ -261,9 +291,12 @@ struct Chip: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: .bold))
+            .lineLimit(1)
             .foregroundStyle(filled ? Color(hex: "#141414") : color)
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(Capsule().fill(filled ? color : color.opacity(0.12)))
+            // A chip never wraps mid-word ("Draf / t"); the text beside it truncates instead.
+            .fixedSize()
     }
 }
 

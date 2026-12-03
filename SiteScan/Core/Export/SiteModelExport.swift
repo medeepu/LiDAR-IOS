@@ -1,11 +1,12 @@
 import Foundation
 
-// The vendor-neutral export: sitemodel/0.1 JSON. Field names follow the draft in
+// The vendor-neutral export: sitemodel/0.2 JSON (0.1 plus RF settings, area types, AP models,
+// orientation and radios, closets and cable runs; every 0.1 field is unchanged). Field names follow the draft in
 // the research doc, plus confidence/source fields on every inferred value and
 // pre-computed AP pairs. See docs/sitemodel-0.1.md for the full description.
 
 struct SiteModelDocument: Codable {
-    var schema = "sitemodel/0.1"
+    var schema = SiteModelExporter.schema
     var generator: Generator
     var units = "m"
     var coordinateFrame: CoordinateFrame
@@ -13,6 +14,12 @@ struct SiteModelDocument: Codable {
     var floors: [FloorDTO]
     var apPairs: [APPairDTO]
     var materials: [String: MaterialDTO]
+    // 0.2
+    var rf: RFDTO? = nil
+    var requirementProfiles: [RequirementProfile]? = nil
+    var areaTypes: [AreaType]? = nil
+    /// Catalogue models used by APs in this export, by catalogue id.
+    var apModels: [String: APModelDTO]? = nil
 
     struct Generator: Codable {
         var app: String
@@ -102,6 +109,10 @@ struct SiteModelDocument: Codable {
         var name: String
         var polygon: [Vec2]
         var areaM2: Double
+        // 0.2
+        var areaType: String? = nil
+        var requirement: String? = nil
+        var ceilingHeightM: Double? = nil
     }
 
     struct AccessPointDTO: Codable {
@@ -116,6 +127,81 @@ struct SiteModelDocument: Codable {
         var placement: String
         var photo: String?
         var notes: String
+        // 0.2
+        var vendor: String? = nil
+        var catalogModel: String? = nil
+        var status: String? = nil
+        /// Direction the AP faces: 0° = plan +y, clockwise.
+        var azimuthDeg: Double? = nil
+        var tiltDeg: Double? = nil
+        var radios: [APRadio]? = nil
+        var ip: String? = nil
+    }
+
+    struct BandPlanDTO: Codable {
+        var enabled: Bool
+        var widthMhz: Int
+        var channels: [Int]
+        var minTxDbm: Double
+        var maxTxDbm: Double
+    }
+
+    struct RFDTO: Codable {
+        var country: String
+        var allowDfs: Bool
+        var bands: [String: BandPlanDTO]
+        var defaultRequirement: String
+    }
+
+    struct PatternDTO: Codable {
+        var peakGainDbi: Double
+        var stepDeg: Double
+        /// Gain relative to peak, dB, clockwise from boresight.
+        var horizontal: [Double]
+        /// Gain relative to peak, dB. 0 = horizon at boresight, 90 = straight down (Planet/MSI convention).
+        var vertical: [Double]
+        var source: String
+    }
+
+    struct APModelDTO: Codable {
+        /// Same as the key in ap_models; access_points[].catalog_model refers to it.
+        var id: String
+        var vendor: String
+        var model: String
+        var generation: String
+        var environment: String
+        var antenna: String
+        var bands: [String]
+        var maxTxDbm: BandValues
+        var peakGainDbi: BandValues
+        var verified: Bool
+        var patterns: [String: PatternDTO]
+    }
+
+    struct ClosetDTO: Codable {
+        var id: String
+        var name: String
+        var kind: String
+        var positionM: Vec2
+        var rackHeightM: Double
+        var racks: Int
+    }
+
+    struct CableRunDTO: Codable {
+        var id: String
+        var ap: String
+        var closet: String
+        var closetFloor: String?
+        var routing: String
+        var pathM: [Vec2]
+        var horizontalM: Double
+        var verticalM: Double
+        var riserM: Double
+        var slackM: Double
+        var permanentLinkM: Double
+        var channelM: Double
+        var status: String
+        var cableType: String
     }
 
     struct FloorDTO: Codable {
@@ -135,6 +221,11 @@ struct SiteModelDocument: Codable {
         var scan: ScanDTO? = nil
         /// Photos, mesh files and measurement records captured as evidence.
         var evidence: [EvidenceDTO]? = nil
+        // 0.2
+        var closets: [ClosetDTO]? = nil
+        var cableRuns: [CableRunDTO]? = nil
+        /// Version of this floor the export was made from (nil: the current plan with unsaved changes).
+        var version: Int? = nil
     }
 
     struct ScanDTO: Codable {
@@ -208,10 +299,15 @@ struct FloorExportFiles {
 }
 
 enum SiteModelExporter {
-    static let appVersion = "0.1.0"
+    static let appVersion = "0.2.0"
+    static let schema = "sitemodel/0.2"
 
     /// - Parameter mappings: image mapping per floor id, when images were rendered.
-    static func document(project: SiteProject, mappings: [String: ImageMapping], now: Date = Date()) -> SiteModelDocument {
+    /// - Parameter catalog: AP models, to describe the ones the APs use.
+    /// - Parameter versions: version number exported per floor id (0 or missing: current plan).
+    static func document(project: SiteProject, mappings: [String: ImageMapping], now: Date = Date(),
+                         catalog: [APModelSpec] = APCatalog.starter, versions: [String: Int] = [:]) -> SiteModelDocument {
+        let rf = project.rfSettings
         let lib = project.materials
         let iso = ISO8601DateFormatter()
 
@@ -257,14 +353,19 @@ enum SiteModelExporter {
                 },
                 rooms: f.rooms.map { r in
                     SiteModelDocument.RoomDTO(id: r.id, name: r.name, polygon: r.polygon,
-                                              areaM2: abs(polygonArea(r.polygon)).rounded(toPlaces: 2))
+                                              areaM2: abs(polygonArea(r.polygon)).rounded(toPlaces: 2),
+                                              areaType: RFPlanning.areaType(of: r, rf: rf)?.id,
+                                              requirement: RFPlanning.requirement(for: r, rf: rf).profile.id,
+                                              ceilingHeightM: r.ceilingHeightM)
                 },
                 accessPoints: f.accessPoints.map { a in
                     SiteModelDocument.AccessPointDTO(
                         id: a.id, name: a.name, mac: a.mac, serial: a.serial, model: a.model,
                         positionM: a.position, mountHeightM: a.mountHeightM.rounded(toPlaces: 3),
                         mounting: a.mounting.rawValue, placement: a.placement.rawValue,
-                        photo: a.photoFile, notes: a.notes)
+                        photo: a.photoFile, notes: a.notes,
+                        vendor: a.vendor, catalogModel: a.catalogId, status: (a.status ?? .existing).rawValue,
+                        azimuthDeg: a.azimuthDeg, tiltDeg: a.tiltDeg, radios: a.radios, ip: a.ipAddress)
                 },
                 scanFiles: f.scanFiles,
                 scan: (f.scanStats?.mode != nil || f.underlay != nil)
@@ -277,7 +378,10 @@ enum SiteModelExporter {
                         SiteModelDocument.EvidenceDTO(id: e.id, kind: e.kind.rawValue, file: e.file, objectType: e.objectType,
                                                       objectId: e.objectId, at: iso.string(from: e.at), cameraPositionM: e.cameraPosition, detail: e.detail)
                     }
-                })
+                },
+                closets: (f.closets ?? []).isEmpty ? nil : (f.closets ?? []).map(closetDTO),
+                cableRuns: (f.cableRuns ?? []).isEmpty ? nil : (f.cableRuns ?? []).compactMap { cableDTO($0, floor: f, project: project) },
+                version: versions[f.id].flatMap { $0 > 0 ? $0 : nil })
         }
 
         let pairs = APAnalysis.pairs(project: project).map { p in
@@ -300,12 +404,52 @@ enum SiteModelExporter {
         }
 
         let captured = project.floors.compactMap { $0.scannedAt }.min()
-        return SiteModelDocument(
+        var doc = SiteModelDocument(
             generator: .init(app: "SiteScan", version: appVersion, exportedAt: iso.string(from: now)),
             coordinateFrame: .init(),
             site: .init(name: project.name, building: project.building,
                         capturedAt: captured.map { iso.string(from: $0) }, notes: project.notes),
             floors: floors, apPairs: pairs, materials: mats)
+
+        var bands: [String: SiteModelDocument.BandPlanDTO] = [:]
+        for b in WiFiBand.allCases {
+            let p = rf[b]
+            bands[b.rawValue] = .init(enabled: p.enabled, widthMhz: p.widthMHz, channels: rf.usableChannels(b),
+                                      minTxDbm: p.minTxDbm, maxTxDbm: p.maxTxDbm)
+        }
+        doc.rf = .init(country: rf.country, allowDfs: rf.allowDFS, bands: bands, defaultRequirement: rf.defaultProfileId)
+        doc.requirementProfiles = rf.allProfiles
+        doc.areaTypes = rf.allAreaTypes
+        let used = Set(project.floors.flatMap { $0.accessPoints.compactMap { $0.catalogId } })
+        var models: [String: SiteModelDocument.APModelDTO] = [:]
+        for m in catalog where used.contains(m.id) { models[m.id] = modelDTO(m) }
+        doc.apModels = models.isEmpty ? nil : models
+        return doc
+    }
+
+    static func modelDTO(_ m: APModelSpec) -> SiteModelDocument.APModelDTO {
+        var patterns: [String: SiteModelDocument.PatternDTO] = [:]
+        for b in m.bands {
+            let p = m.pattern(for: b)
+            patterns[b.rawValue] = .init(peakGainDbi: p.peakGainDbi, stepDeg: p.stepDeg,
+                                         horizontal: p.horizontal.map { $0.rounded(toPlaces: 2) },
+                                         vertical: p.vertical.map { $0.rounded(toPlaces: 2) }, source: p.source)
+        }
+        return .init(id: m.id, vendor: m.vendor, model: m.model, generation: m.generation.rawValue, environment: m.environment.rawValue,
+                     antenna: m.antenna.rawValue, bands: m.bands.map { $0.rawValue }, maxTxDbm: m.maxTxDbm,
+                     peakGainDbi: m.peakGainDbi, verified: m.verified, patterns: patterns)
+    }
+
+    static func closetDTO(_ c: Closet) -> SiteModelDocument.ClosetDTO {
+        .init(id: c.id, name: c.name, kind: c.kind.rawValue, positionM: c.position, rackHeightM: c.rackHeightM, racks: c.racks)
+    }
+
+    static func cableDTO(_ r: CableRun, floor: Floor, project: SiteProject) -> SiteModelDocument.CableRunDTO? {
+        guard let e = CablePlanner.estimate(r, floor: floor, in: project) else { return nil }
+        return .init(id: r.id, ap: r.apId, closet: r.closetId, closetFloor: r.closetFloorId, routing: r.routing.rawValue,
+                     pathM: e.path, horizontalM: e.horizontalM.rounded(toPlaces: 2), verticalM: e.verticalM.rounded(toPlaces: 2),
+                     riserM: e.riserM.rounded(toPlaces: 2), slackM: e.slackM, permanentLinkM: e.permanentLinkM.rounded(toPlaces: 2),
+                     channelM: e.channelM.rounded(toPlaces: 2), status: e.status.rawValue, cableType: r.cableType)
     }
 
     static func jsonData(_ doc: SiteModelDocument) throws -> Data {

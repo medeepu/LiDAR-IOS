@@ -192,5 +192,5 @@ struct WallInspectorView: View {
     let p = store.projects[0]
     return WallInspectorView(projectId: p.id, floorId: p.floors[0].id, wallId: p.floors[0].walls[5].id)
         .environmentObject(store)
-        .preferredColorScheme(.dark)
+        .appColorScheme()
 }

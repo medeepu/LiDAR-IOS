@@ -5,14 +5,15 @@ import SceneKit
 
 /// Writes the export set the surveyor picked, validates every file, and zips it.
 ///
-///   sitemodel.json                    vendor-neutral model (sitemodel/0.1)
+///   sitemodel.json                    vendor-neutral model (sitemodel/0.2)
+///   opmanager/ap_positions.csv        AP positions in pixels on the floor PNGs
 ///   floor_L<n>_<name>.png/.svg/.dxf   per-floor plans (scale in sitemodel.json)
 ///   report/<site>_survey_report.pdf   survey report
 ///   schedules/*.csv, <site>_schedules.xlsx
 ///   3d/<site>.obj + .mtl, <site>.usdz, <site>.ifc
 ///   assets/                           AP and element photos, raw RoomPlan scans
 enum ExportFormat: String, CaseIterable, Identifiable, Codable {
-    case json, pdf, png, svg, dxf, csv, xlsx, obj, usdz, ifc
+    case json, pdf, png, opmanager, svg, dxf, csv, xlsx, obj, usdz, ifc
 
     var id: String { rawValue }
 
@@ -21,6 +22,7 @@ enum ExportFormat: String, CaseIterable, Identifiable, Codable {
         case .json: return "Site model (JSON)"
         case .pdf: return "Survey report (PDF)"
         case .png: return "Floor plans (PNG)"
+        case .opmanager: return "AP positions for OpManager (CSV)"
         case .svg: return "Floor plans (SVG)"
         case .dxf: return "CAD plans (DXF)"
         case .csv: return "Schedules (CSV)"
@@ -36,6 +38,7 @@ enum ExportFormat: String, CaseIterable, Identifiable, Codable {
         case .json: return "Walls, materials, per-band loss, APs, AP pairs. For NMS integrations."
         case .pdf: return "Plans, measurements with confidence, schedules, AP pairs, audit."
         case .png: return "Raster plan at a known px/m. For OpManager, SolarWinds, Zabbix maps."
+        case .opmanager: return "Each AP's pixel position on the floor PNG, with MAC, serial, IP and model, for placing devices on the OpManager floor map."
         case .svg: return "Vector plan for browsers, Illustrator, Visio, Inkscape."
         case .dxf: return "AutoCAD R12, metres. One layer per wall material. Opens in AutoCAD, BricsCAD, Ekahau, Omada."
         case .csv: return "One file per schedule. Walls, rooms, doors & windows, APs, pairs, objects, audit."
@@ -51,6 +54,7 @@ enum ExportFormat: String, CaseIterable, Identifiable, Codable {
         case .json: return "curlybraces"
         case .pdf: return "doc.richtext"
         case .png: return "photo"
+        case .opmanager: return "mappin.and.ellipse"
         case .svg: return "scribble.variable"
         case .dxf: return "square.and.pencil"
         case .csv: return "tablecells"
@@ -68,6 +72,10 @@ enum ExportBundle {
         var pxPerM: Double = 50
         var includeRawScans = true
         var includePhotos = true
+        /// Floors and versions to export (all floors at their current plan by default).
+        var scope = ExportScope()
+        /// Name of the preset the options came from, for the export history.
+        var presetName: String?
     }
 
     /// One written file and the result of checking it.
@@ -83,12 +91,22 @@ enum ExportBundle {
         var zipURL: URL
         var folderURL: URL
         var files: [FileCheck]
+        /// Version exported per floor id (0 = current plan with unsaved changes).
+        var floorVersions: [String: Int] = [:]
         var allValid: Bool { files.allSatisfy { $0.ok } }
     }
 
     @MainActor
-    static func make(project: SiteProject, store: ProjectStore, options: Options = .init()) throws -> Result {
+    static func make(project fullProject: SiteProject, store: ProjectStore, options: Options = .init()) throws -> Result {
         let fm = FileManager.default
+        // Only the floors in scope, each at its chosen version.
+        let project = options.scope.apply(to: fullProject) { fid, n in store.snapshot(projectId: fullProject.id, floorId: fid, number: n) }
+        var floorVersions: [String: Int] = [:]
+        for fl in project.floors {
+            if let original = fullProject.floors.first(where: { $0.id == fl.id }) {
+                floorVersions[fl.id] = ExportHistory.exportedVersion(original, scope: options.scope, hasDraft: store.hasDraft(original))
+            }
+        }
         let stamp: String = {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
@@ -124,13 +142,18 @@ enum ExportBundle {
                 try writeData(png, names.png)
                 mappings[floor.id] = drawing.mapping
             }
+            if f.contains(.opmanager) && mappings[floor.id] == nil { mappings[floor.id] = drawing.mapping }
             if f.contains(.svg) { try writeText(SVGExporter.svg(drawing), names.svg); mappings[floor.id] = drawing.mapping }
             if f.contains(.dxf) { try writeText(DXFExporter.dxf(floor: floor, library: project.materials), names.dxf) }
         }
 
         if f.contains(.json) {
-            let doc = SiteModelExporter.document(project: project, mappings: mappings)
+            let doc = SiteModelExporter.document(project: project, mappings: mappings, catalog: APCatalogStore.shared.models,
+                                                 versions: floorVersions)
             try writeData(try SiteModelExporter.jsonData(doc), "sitemodel.json")
+        }
+        if f.contains(.opmanager) {
+            try writeText(OpManagerExport.csv(project: project, mappings: mappings), "opmanager/ap_positions.csv")
         }
         if f.contains(.pdf) { try writeData(PDFReport.make(project: project), "report/\(slug)_survey_report.pdf") }
 
@@ -187,13 +210,13 @@ enum ExportBundle {
         let zipURL = tmp.appendingPathComponent(name + ".zip")
         try? fm.removeItem(at: zipURL)
         try ZipWriter.zip(folder: folder).write(to: zipURL, options: .atomic)
-        return Result(zipURL: zipURL, folderURL: folder, files: checks)
+        return Result(zipURL: zipURL, folderURL: folder, files: checks, floorVersions: floorVersions)
     }
 
     static func readme(project: SiteProject, formats: Set<ExportFormat>) -> String {
         var lines = [
             "SiteScan export: \(project.name)",
-            "Schema: sitemodel/0.1. Units: metres. Plan frame: x right, y up (CAD style), per floor.",
+            "Schema: \(SiteModelExporter.schema). Units: metres. Plan frame: x right, y up (CAD style), per floor.",
             "",
             "Files",
         ]
@@ -202,6 +225,10 @@ enum ExportBundle {
             lines.append("                            rooms, access points, AP-to-AP distances and walls crossed.")
         }
         if formats.contains(.png) { lines.append("  floor_L<n>_<name>.png     Plan image. Scale and origin: sitemodel.json -> floors[].image.") }
+        if formats.contains(.opmanager) {
+            lines.append("  opmanager/ap_positions.csv  Each AP's pixel position (x_px, y_px) on its floor PNG, with MAC, serial and IP.")
+            lines.append("                            In OpManager, upload the PNG as the floor map and place each AP at its pixel position.")
+        }
         if formats.contains(.svg) { lines.append("  floor_L<n>_<name>.svg     Same plan as vector graphics.") }
         if formats.contains(.dxf) { lines.append("  floor_L<n>_<name>.dxf     CAD plan in metres. One layer per wall material (WALL_<MATERIAL>).") }
         if formats.contains(.pdf) { lines.append("  report/                   Survey report (PDF).") }
@@ -243,7 +270,7 @@ enum ExportValidator {
             guard let obj = try? JSONSerialization.jsonObject(with: data) else { return r(false, "not valid JSON") }
             if path.hasPrefix("assets/") { return r(true, "JSON") }
             let schema = (obj as? [String: Any])?["schema"] as? String
-            return r(schema == "sitemodel/0.1", schema.map { "schema \($0)" } ?? "missing schema")
+            return r(schema?.hasPrefix("sitemodel/") == true, schema.map { "schema \($0)" } ?? "missing schema")
         case "png", "jpg", "jpeg":
             guard let img = UIImage(data: data) else { return r(false, "image does not decode") }
             return r(img.size.width > 0, "\(Int(img.size.width * img.scale))×\(Int(img.size.height * img.scale)) px")

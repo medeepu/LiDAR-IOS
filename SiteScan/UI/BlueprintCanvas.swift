@@ -25,7 +25,22 @@ struct BlueprintLayers: Equatable {
     var coverage = false
     /// Object groups hidden on the plan (furniture, storage, ...).
     var hiddenGroups: Set<ObjectGroup> = []
+    /// Which way each aimed AP faces (an arrow, or a wedge for directional models).
+    var orientation = true
+    /// IDF/MDF closets and cable runs.
+    var infrastructure = true
+    /// No-AP zones and mounting areas.
+    var zones = true
+    /// The floors above and below, faintly, for lining up.
+    var ghostFloors = false
+    /// APs with status Planned (from the planner or drawn as a proposal).
+    var plannedAPs = true
+    /// Shared cable trays and conduits.
+    var trays = true
 }
+
+/// Extra drawing on top of the plan (version diff, route being drawn). Plan -> view through `vp`.
+typealias BlueprintOverlay = (inout GraphicsContext, BlueprintViewport) -> Void
 
 /// Pixel -> view transform for an underlay image, given a plan -> view mapping of
 /// view.x = offset.x + x * scale, view.y = offset.y - y * scale.
@@ -70,7 +85,10 @@ enum BlueprintRenderer {
 
     static func draw(_ ctx: inout GraphicsContext, size: CGSize, floor: Floor, library: MaterialLibrary,
                      vp: BlueprintViewport, layers: BlueprintLayers, selectedId: String?, compact: Bool = false,
-                     reserved: [CGRect] = [], underlayImage: Image? = nil) {
+                     reserved: [CGRect] = [], underlayImage: Image? = nil, cableStatus: [String: CableStatus] = [:],
+                     beamwidths: [String: Double] = [:], overlay: BlueprintOverlay? = nil, ghosts: [Floor] = []) {
+        var floor = floor
+        if !layers.plannedAPs { floor.accessPoints.removeAll { $0.status == .planned } }
         ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
         if let img = underlayImage, let u = floor.underlay,
            floor.hasGeometry ? layers.underlayOverScan : layers.underlay {
@@ -78,6 +96,8 @@ enum BlueprintRenderer {
                          opacity: floor.hasGeometry ? min(u.opacity, 0.35) : nil)
         }
         if layers.grid { drawGrid(&ctx, size: size, vp: vp) }
+        if layers.ghostFloors && !ghosts.isEmpty { drawGhosts(&ctx, ghosts: ghosts, vp: vp) }
+        if layers.zones { drawZones(&ctx, floor: floor, vp: vp, labels: !compact && layers.labels) }
         if layers.coverage, let cov = floor.coverage {
             let side = CGFloat(cov.cellM) * vp.scale
             for cell in cov.cells() {
@@ -113,8 +133,12 @@ enum BlueprintRenderer {
                 if o.id == selectedId { ctx.stroke(path, with: .color(Theme.accent), lineWidth: 2) }
             }
         }
+        if layers.trays && !compact { drawTrays(&ctx, floor: floor, vp: vp, selectedId: selectedId) }
+        if layers.infrastructure && !compact { drawCables(&ctx, floor: floor, vp: vp, status: cableStatus, selectedId: selectedId) }
         if layers.walls { drawWalls(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
         if layers.openings { drawOpenings(&ctx, floor: floor, library: library, vp: vp, selectedId: selectedId) }
+        // Closets go under the dimension tags, so a marker never hides a measurement.
+        if layers.infrastructure { drawClosets(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
         // Screen space already used, which room labels must keep clear of. `reserved` is where the
         // floating controls sit over the canvas.
         var taken: [CGRect] = []
@@ -138,11 +162,167 @@ enum BlueprintRenderer {
                 taken += badges.values
             }
         }
+        // Closet markers and names claim their space before room names, so the two never overlap.
+        if layers.infrastructure { taken += closetBoxes(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: !compact) }
         if layers.labels && !compact {
             drawRoomLabels(&ctx, size: size, floor: floor, vp: vp, avoid: taken, lines: dimLines, reserved: reserved,
                            objects: objectBoxes)
         }
+        if layers.aps && layers.orientation && !compact { drawOrientation(&ctx, floor: floor, vp: vp, beamwidths: beamwidths) }
         if layers.aps { drawAPs(&ctx, floor: floor, vp: vp, selectedId: selectedId, labels: layers.labels && !compact, badges: badges) }
+        overlay?(&ctx, vp)
+    }
+
+    /// Walls of other floors (already moved into this floor's frame), faint and dashed.
+    static func drawGhosts(_ ctx: inout GraphicsContext, ghosts: [Floor], vp: BlueprintViewport) {
+        let colors = [Color(hex: "#6FA8FF"), Color(hex: "#FFB86B")]
+        for (i, g) in ghosts.enumerated() {
+            var p = Path()
+            for w in g.walls { p.move(to: vp.toView(w.start)); p.addLine(to: vp.toView(w.end)) }
+            ctx.stroke(p, with: .color(colors[i % colors.count].opacity(0.45)), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            for ap in g.accessPoints {
+                let c = vp.toView(ap.position)
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)),
+                           with: .color(colors[i % colors.count].opacity(0.6)), lineWidth: 1)
+            }
+        }
+    }
+
+    /// No-AP zones (red) and mounting areas (blue).
+    static func drawZones(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, labels: Bool) {
+        for z in floor.zones ?? [] where z.polygon.count >= 3 {
+            let color = z.kind == .noAP ? Color(hex: "#FF6B6B") : Color(hex: "#5AC8FA")
+            let path = polygonPath(z.polygon, vp)
+            ctx.fill(path, with: .color(color.opacity(0.10)))
+            ctx.stroke(path, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1.4, dash: [6, 4]))
+            if labels {
+                let t = ctx.resolve(Text(z.name.isEmpty ? z.kind.label : z.name).font(.system(size: 9, weight: .bold)).foregroundColor(color))
+                ctx.draw(t, at: vp.toView(polygonCentroid(z.polygon)), anchor: .center)
+            }
+        }
+    }
+
+    static func cableColor(_ s: CableStatus?) -> Color {
+        switch s {
+        case .over: return Theme.bad
+        case .near: return Theme.warn
+        case .ok: return Color(hex: "#6FA8FF")
+        case nil: return Theme.textDim
+        }
+    }
+
+    /// Cable routes from closet to AP: dashed lines, coloured by length status.
+    /// Shared trays: wide translucent bands under the cable lines.
+    static func drawTrays(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?) {
+        for t in floor.trays ?? [] where t.points.count >= 2 {
+            var path = Path()
+            path.move(to: vp.toView(t.points[0]))
+            for q in t.points.dropFirst() { path.addLine(to: vp.toView(q)) }
+            let sel = t.id == selectedId
+            ctx.stroke(path, with: .color(Color(hex: "#6FA8FF").opacity(sel ? 0.45 : 0.22)),
+                       style: StrokeStyle(lineWidth: max(5, CGFloat(0.3) * vp.scale), lineCap: .round, lineJoin: .round))
+            ctx.stroke(path, with: .color(Color(hex: "#6FA8FF").opacity(0.8)), style: StrokeStyle(lineWidth: 0.8, lineJoin: .round))
+        }
+    }
+
+    static func drawCables(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, status: [String: CableStatus],
+                           selectedId: String?) {
+        for r in floor.cableRuns ?? [] {
+            guard let ap = floor.accessPoints.first(where: { $0.id == r.apId }) else { continue }
+            // A closet on another floor: its riser is at the same plan position.
+            guard let from = (floor.closets ?? []).first(where: { $0.id == r.closetId })?.position ?? r.riserPoint else { continue }
+            let pts: [Vec2]
+            switch r.routing {
+            case .drawn where !r.waypoints.isEmpty: pts = [from] + r.waypoints + [ap.position]
+            case .tray: pts = TrayRouting.route(from: from, to: ap.position, trays: floor.trays ?? []) ?? CablePlanner.autoRoute(from: from, to: ap.position)
+            default: pts = CablePlanner.autoRoute(from: from, to: ap.position)
+            }
+            var path = Path()
+            path.move(to: vp.toView(pts[0]))
+            for q in pts.dropFirst() { path.addLine(to: vp.toView(q)) }
+            let selected = r.id == selectedId
+            ctx.stroke(path, with: .color(cableColor(status[r.id]).opacity(selected ? 1 : 0.75)),
+                       style: StrokeStyle(lineWidth: selected ? 2.6 : 1.4, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+            if r.routing == .drawn {
+                for w in r.waypoints {
+                    let c = vp.toView(w)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5)), with: .color(cableColor(status[r.id])))
+                }
+            }
+        }
+    }
+
+    /// IDF/MDF closets: a square tag with the kind.
+    static func drawClosets(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) {
+        for c in floor.closets ?? [] {
+            let p = vp.toView(c.position)
+            let selected = c.id == selectedId
+            let side: CGFloat = selected ? 18 : 14
+            let rect = CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side)
+            let color = c.kind == .mdf ? Color(hex: "#B48CFF") : Color(hex: "#6FA8FF")
+            ctx.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(color))
+            ctx.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 5),
+                       with: .color(selected ? Theme.accent : color.opacity(0.6)), lineWidth: selected ? 2 : 1)
+            let k = ctx.resolve(Text(c.kind.short).font(.system(size: 7, weight: .heavy)).foregroundColor(Color(hex: "#0C0D10")))
+            ctx.draw(k, at: p, anchor: .center)
+            if labels {
+                let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)).foregroundColor(color))
+                let box = closetLabelBox(t, at: p, side: side)
+                ctx.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(paper.opacity(0.92)))
+                ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+            }
+        }
+    }
+
+    /// Where a closet's name sits: centred above its marker, on a small opaque tag.
+    private static func closetLabelBox(_ t: GraphicsContext.ResolvedText, at p: CGPoint, side: CGFloat) -> CGRect {
+        let sz = t.measure(in: CGSize(width: 300, height: 40))
+        let w = sz.width + 8, h = sz.height + 4
+        return CGRect(x: p.x - w / 2, y: p.y - side / 2 - 5 - h, width: w, height: h)
+    }
+
+    /// Screen space the closets use (marker and name tag), for room names to keep clear of.
+    static func closetBoxes(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, selectedId: String?, labels: Bool) -> [CGRect] {
+        (floor.closets ?? []).flatMap { c -> [CGRect] in
+            let p = vp.toView(c.position)
+            let side: CGFloat = c.id == selectedId ? 18 : 14
+            var out = [CGRect(x: p.x - side / 2 - 4, y: p.y - side / 2 - 4, width: side + 8, height: side + 8)]
+            if labels {
+                let t = ctx.resolve(Text(c.name).font(.system(size: 10, weight: .bold)))
+                out.append(closetLabelBox(t, at: p, side: side).insetBy(dx: -2, dy: -2))
+            }
+            return out
+        }
+    }
+
+    /// Facing of aimed APs: a short arrow, or a beam wedge for directional models.
+    static func drawOrientation(_ ctx: inout GraphicsContext, floor: Floor, vp: BlueprintViewport, beamwidths: [String: Double]) {
+        for ap in floor.accessPoints {
+            guard let az = ap.azimuthDeg else { continue }
+            let c = vp.toView(ap.position)
+            let d = APOrientation.direction(azimuthDeg: az)
+            // Screen y points down, plan y up.
+            let dir = CGPoint(x: CGFloat(d.x), y: -CGFloat(d.y))
+            if let bw = beamwidths[ap.id], bw < 180 {
+                let r: CGFloat = max(34, min(90, CGFloat(6) * vp.scale))
+                let a0 = Angle.radians(atan2(Double(dir.y), Double(dir.x))) - .degrees(bw / 2)
+                var wedge = Path()
+                wedge.move(to: c)
+                wedge.addArc(center: c, radius: r, startAngle: a0, endAngle: a0 + .degrees(bw), clockwise: false)
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .radialGradient(Gradient(colors: [Theme.ap.opacity(0.35), Theme.ap.opacity(0.02)]),
+                                                      center: c, startRadius: 0, endRadius: r))
+                ctx.stroke(wedge, with: .color(Theme.ap.opacity(0.5)), lineWidth: 0.8)
+            } else {
+                let len: CGFloat = 22
+                let tip = CGPoint(x: c.x + dir.x * len, y: c.y + dir.y * len)
+                var a = Path(); a.move(to: CGPoint(x: c.x + dir.x * 10, y: c.y + dir.y * 10)); a.addLine(to: tip)
+                let left = CGPoint(x: tip.x - dir.x * 6 - dir.y * 4, y: tip.y - dir.y * 6 + dir.x * 4)
+                let right = CGPoint(x: tip.x - dir.x * 6 + dir.y * 4, y: tip.y - dir.y * 6 - dir.x * 4)
+                a.move(to: left); a.addLine(to: tip); a.addLine(to: right)
+                ctx.stroke(a, with: .color(Theme.ap), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            }
+        }
     }
 
     static func polygonPath(_ pts: [Vec2], _ vp: BlueprintViewport) -> Path {
@@ -273,7 +453,7 @@ enum BlueprintRenderer {
             var angle = atan2(Double(vb.y - va.y), Double(vb.x - va.x))
             if angle > .pi / 2 { angle -= .pi } else if angle < -.pi / 2 { angle += .pi }
             let mid = CGPoint(x: (va.x + vb.x) / 2, y: (va.y + vb.y) / 2)
-            let label = Text(String(format: "%.2f m", w.length))
+            let label = Text(DisplayUnits.length(w.length))
                 .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundColor(Theme.accent)
             var layer = ctx
@@ -358,7 +538,7 @@ enum BlueprintRenderer {
             if let t = twoLines { fonts.append((t, 10)) }
             fonts.append((upper, 8))
             if let t = twoLines { fonts.append((t, 8)) }
-            let area = ctx.resolve(Text(String(format: "%.1f m²", abs(polygonArea(r.polygon))))
+            let area = ctx.resolve(Text(DisplayUnits.area(abs(polygonArea(r.polygon))))
                 .font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(Theme.textFaint))
             let areaSz = area.measure(in: CGSize(width: 300, height: 40))
 
@@ -396,12 +576,16 @@ enum BlueprintRenderer {
                 let sz = t.measure(in: CGSize(width: 1000, height: 100))
                 let bs = blockSize(sz, true)
                 var centres: [CGPoint] = []
-                for g in [14, 40] as [CGFloat] {
+                for g in [14, 40, 70] as [CGFloat] {
                     let up = roomBox.minY - g - bs.height / 2, down = roomBox.maxY + g + bs.height / 2
                     let right = roomBox.maxX + g + bs.width / 2, left = roomBox.minX - g - bs.width / 2
                     centres += [CGPoint(x: roomBox.midX, y: up), CGPoint(x: roomBox.midX, y: down),
                                 CGPoint(x: right, y: roomBox.midY), CGPoint(x: left, y: roomBox.midY),
                                 CGPoint(x: right, y: up), CGPoint(x: left, y: up), CGPoint(x: right, y: down), CGPoint(x: left, y: down)]
+                    // Sideways shifts above and below, so neighbouring rooms' tags can sit side by side.
+                    for dx in [-0.6, 0.6, -1.2, 1.2] as [CGFloat] {
+                        centres += [CGPoint(x: roomBox.midX + dx * bs.width, y: up), CGPoint(x: roomBox.midX + dx * bs.width, y: down)]
+                    }
                 }
                 // Score each spot: controls' safe area is a hard no; overlaps, dimension lines under the
                 // tag and dimension lines crossed by the leader each cost one. Lowest score wins, in order.
@@ -410,7 +594,8 @@ enum BlueprintRenderer {
                     let box = CGRect(x: p.x - bs.width / 2, y: p.y - bs.height / 2, width: bs.width, height: bs.height)
                     guard canvas.contains(box), !reserved.contains(where: { $0.intersects(box) }) else { continue }
                     let from = CGPoint(x: min(max(c.x, box.minX), box.maxX), y: min(max(c.y, box.minY), box.maxY))
-                    var score = taken.filter { $0.intersects(box) }.count
+                    // Covering another tag, badge or marker hides text, so it costs far more than a line underneath.
+                    var score = taken.filter { $0.intersects(box.insetBy(dx: -2, dy: -2)) }.count * 10
                     score += lines.filter { segment($0.0, $0.1, hits: box) }.count
                     score += lines.filter { segmentsCross(from, c, $0.0, $0.1) }.count
                     score += objects.filter { $0.intersects(box) }.count
@@ -492,6 +677,19 @@ struct BlueprintCanvas: View {
     var onExpand: (() -> Void)? = nil
     /// The floor's imported blueprint image, if any (drawn under the plan once scaled or aligned).
     var underlayImage: UIImage? = nil
+    /// Length status per cable run id, for colouring routes.
+    var cableStatus: [String: CableStatus] = [:]
+    /// Beamwidth per AP id for directional models (drawn as a wedge).
+    var beamwidths: [String: Double] = [:]
+    /// Drawn on top of the plan.
+    var overlay: BlueprintOverlay? = nil
+    /// Fit to these bounds instead of the floor's (two plans side by side share one frame).
+    var fitBounds: Bounds2D? = nil
+    var onTapCloset: ((String) -> Void)? = nil
+    /// While drawing (a tray, a route, a placement), every tap is a plan point, even on an AP or closet.
+    var tapsGoToPlan = false
+    /// Floors above and below, moved into this floor's frame (shown when the ghost layer is on).
+    var ghosts: [Floor] = []
 
     @State private var vp = BlueprintViewport()
     @State private var size: CGSize = .zero
@@ -500,18 +698,23 @@ struct BlueprintCanvas: View {
     @State private var dragStart: CGPoint?
 
     private var bounds: Bounds2D {
+        if let fitBounds { return fitBounds }
         let under = floor.hasGeometry ? [] : (floor.underlay?.targetPolygon ?? [])
         return Bounds2D(points: floor.allPoints + under) ?? Bounds2D(points: [Vec2(0, 0), Vec2(10, 8)])!
     }
 
     private var fitViewport: BlueprintViewport { BlueprintViewport.fit(bounds, in: size) }
 
-    var body: some View {
+    /// The plan is a drawing: it stays dark in light mode too.
+    var body: some View { canvasBody.environment(\.colorScheme, .dark) }
+
+    @ViewBuilder private var canvasBody: some View {
         GeometryReader { geo in
             Canvas { ctx, sz in
                 BlueprintRenderer.draw(&ctx, size: sz, floor: floor, library: library, vp: vp,
                                        layers: layers, selectedId: selectedId, reserved: reservedAreas(sz),
-                                       underlayImage: underlayImage.map { Image(uiImage: $0) })
+                                       underlayImage: underlayImage.map { Image(uiImage: $0) },
+                                       cableStatus: cableStatus, beamwidths: beamwidths, overlay: overlay, ghosts: ghosts)
             }
             .contentShape(Rectangle())
             .gesture(SimultaneousGesture(magnify, pan))
@@ -595,9 +798,15 @@ struct BlueprintCanvas: View {
     private func handleTap(at v: CGPoint) {
         let p = vp.toPlan(v)
         let metresPerPoint = 1 / Double(vp.scale)
+        if tapsGoToPlan, let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
         if let ap = floor.accessPoints.min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
            ap.position.distance(to: p) < 24 * metresPerPoint {
             Haptics.select(); onTapAP(ap.id); return
+        }
+        if let onTapCloset, layers.infrastructure,
+           let c = (floor.closets ?? []).min(by: { $0.position.distance(to: p) < $1.position.distance(to: p) }),
+           c.position.distance(to: p) < 24 * metresPerPoint {
+            Haptics.select(); onTapCloset(c.id); return
         }
         if let onTapEmpty { Haptics.tap(); onTapEmpty(p); return }
         if let w = floor.walls.min(by: { $0.segment.distance(to: p) < $1.segment.distance(to: p) }),
@@ -633,6 +842,7 @@ struct BlueprintCanvas: View {
                 Toggle("Walls", isOn: $layers.walls)
                 Toggle("Doors & windows", isOn: $layers.openings)
                 Toggle("Access points", isOn: $layers.aps)
+                if floor.accessPoints.contains(where: { $0.status == .planned }) { Toggle("Planned APs", isOn: $layers.plannedAPs) }
                 Toggle("Rooms", isOn: $layers.rooms)
                 Toggle("Objects", isOn: $layers.obstacles)
                 Menu("Object types") {
@@ -653,6 +863,13 @@ struct BlueprintCanvas: View {
                 Toggle("Labels", isOn: $layers.labels)
                 Toggle("Grid", isOn: $layers.grid)
                 Toggle("AP range rings (5/10/15 m)", isOn: $layers.rings)
+                Toggle("AP facing", isOn: $layers.orientation)
+                if !(floor.closets ?? []).isEmpty || !(floor.cableRuns ?? []).isEmpty {
+                    Toggle("Closets and cables", isOn: $layers.infrastructure)
+                    if !(floor.trays ?? []).isEmpty { Toggle("Cable trays", isOn: $layers.trays) }
+                }
+                if !(floor.zones ?? []).isEmpty { Toggle("No-AP and mounting zones", isOn: $layers.zones) }
+                if !ghosts.isEmpty { Toggle("Floors above and below", isOn: $layers.ghostFloors) }
                 Toggle("Material legend", isOn: $layers.legend)
             } label: {
                 roundIcon("square.3.layers.3d")
@@ -680,12 +897,17 @@ struct BlueprintCanvas: View {
 
     private var scaleBar: some View {
         let targetPts: CGFloat = 90
-        let metres = PlanDrawing.niceScaleLength(widthM: Double(targetPts / vp.scale) * 5)
+        let span = Double(targetPts / vp.scale) * 5
+        // Imperial: a round number of feet, drawn at its length in metres.
+        let imperial = DisplayUnits.system == .imperial
+        let feet = imperial ? PlanDrawing.niceScaleLength(widthM: span * DisplayUnits.feetPerMetre) : 0
+        let metres = imperial ? feet / DisplayUnits.feetPerMetre : PlanDrawing.niceScaleLength(widthM: span)
+        let scaleLabel = imperial ? (feet < 1 ? "\(Int((feet * 12).rounded())) in" : "\(Int(feet)) ft") : PlanDrawing.formatMetres(metres)
         let width = CGFloat(metres) * vp.scale
         let zoomPct = Int((vp.scale / max(fitViewport.scale, 0.001)) * 100)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(PlanDrawing.formatMetres(metres)).font(.system(size: 11, weight: .bold, design: .rounded))
+                Text(scaleLabel).font(.system(size: 11, weight: .bold, design: .rounded))
                 Text("\(zoomPct)%").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(Theme.textFaint)
             }
             .foregroundStyle(Theme.text)
@@ -749,7 +971,10 @@ struct BlueprintThumbnail: View {
     let floor: Floor
     let library: MaterialLibrary
 
-    var body: some View {
+    /// The plan is a drawing: it stays dark in light mode too.
+    var body: some View { thumbBody.environment(\.colorScheme, .dark) }
+
+    @ViewBuilder private var thumbBody: some View {
         Canvas { ctx, sz in
             guard let b = Bounds2D(points: floor.allPoints) else {
                 ctx.fill(Path(CGRect(origin: .zero, size: sz)), with: .color(BlueprintRenderer.paper))
