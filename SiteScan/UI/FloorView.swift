@@ -69,8 +69,9 @@ struct FloorView: View {
                     SectionTitle(title: "Capture")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ActionTile(symbol: ScanSupport.isSupported ? "camera.metering.matrix" : "play.circle.fill",
-                                   title: floor.hasGeometry ? "New scan" : (ScanSupport.isSupported ? "Scan floor" : "Simulate a scan"),
-                                   subtitle: "From scratch or over a blueprint", highlighted: !floor.hasGeometry) {
+                                   title: floor.hasGeometry ? "Re-scan" : (ScanSupport.isSupported ? "Scan floor" : "Simulate a scan"),
+                                   subtitle: floor.hasGeometry ? "Add rooms, patch a room or start over" : "From scratch or over a blueprint",
+                                   highlighted: !floor.hasGeometry) {
                             if floor.hasGeometry { confirmRescan = true } else { showNewScan = true }
                         }
                         ActionTile(symbol: "arkit", title: "Mark in AR", subtitle: arSubtitle(floor),
@@ -144,13 +145,14 @@ struct FloorView: View {
             .themedBackground()
             .navigationTitle(floor.name)
             .navigationBarTitleDisplayMode(.inline)
-            .confirmSheet(isPresented: $confirmRescan) {
-                ConfirmSpec(title: "Re-scan this floor?",
-                            message: "The new scan replaces the floor's walls, doors and objects. The current plan is kept in version history.",
-                            details: [("scope", "Lines up with the earlier scan first, or matches walls when it finishes"),
-                                      ("wifi.router", "APs, materials and device decisions stay in place"),
-                                      ("text.badge.checkmark", "If it can't line up, the summary says so")],
-                            confirmLabel: "Re-scan", symbol: "arrow.triangle.2.circlepath", tone: .caution) { showNewScan = true }
+            .sheet(isPresented: $confirmRescan) {
+                // An existing floor: add rooms, patch a room or start over, in the floor's own space
+                // type. The full new-scan setup is only for a floor's first scan.
+                RescanChooser(floor: floor,
+                              onAddRooms: { showAddRooms = true },
+                              onPatch: { showPatchPicker = true },
+                              onStartOver: { startScan(ScanSetup.rescan(of: floor, settings: AppSettingsStore.shared.settings)) })
+                    .presentationDetents([.medium, .large])
             }
             .fullScreenCover(item: $scanSession) { s in
                 ScanFloorView(session: s) {
@@ -781,6 +783,11 @@ struct FloorSettingsView: View {
                                   systemImage: "arrow.up.to.line")
                                 .font(Theme.caption).foregroundStyle(Theme.warn)
                         }
+                        Picker("Space type", selection: Binding(
+                            get: { floor.surveyEnvironment ?? .office },
+                            set: { v in store.updateFloor(projectId: projectId, floorId: floorId) { $0.surveyEnvironment = v } })) {
+                            ForEach(SurveyEnvironment.allCases) { e in Label(e.title, systemImage: e.symbol).tag(e) }
+                        }
                         Picker("Slab under this floor", selection: binding(\.slabMaterialId, floor.slabMaterialId)) {
                             Text("Site default").tag(String?.none)
                             ForEach((store.project(projectId)?.materials ?? .defaults).materials(for: .slab)) { m in Text(m.name).tag(Optional(m.id)) }
@@ -806,7 +813,7 @@ struct FloorSettingsView: View {
                                   axis: .vertical)
                             .lineLimit(2...6)
                     } footer: {
-                        Text("Elevation stacks floors for cross-floor AP distances and signal through the slab. A scan can't measure it, so enter it from drawings or by level. The scan sets the ceiling height from the tallest wall; correct it here.")
+                        Text("Space type sets what re-scans ask for and what RF readiness needs. Elevation stacks floors for cross-floor AP distances and signal through the slab. A scan can't measure it, so enter it from drawings or by level. The scan sets the ceiling height from the tallest wall; correct it here.")
                     }
                     .listRowBackground(Theme.glassFill)
                     if let buildings = store.project(projectId)?.buildings, buildings.count > 1 {
