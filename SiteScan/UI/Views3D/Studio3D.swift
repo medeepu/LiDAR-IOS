@@ -40,7 +40,7 @@ enum Studio3D {
 
     /// The colour where the backdrop meets the floor (also the view's colour while loading).
     static func horizon(dark: Bool) -> UIColor {
-        dark ? UIColor(hex: "#111A2E") : UIColor(hex: "#EEF2F8")
+        dark ? UIColor(hex: "#121817") : UIColor(hex: "#F1F4F3")
     }
 
     static func position(_ v: Model3DViewpoint, _ f: Frame) -> SCNVector3 {
@@ -138,9 +138,9 @@ enum Studio3D {
     static func environment(dark: Bool) -> UIImage {
         if let img = cache[dark] { return img }
         let size = CGSize(width: 256, height: 128)
-        let top = dark ? UIColor(hex: "#24376A") : UIColor(hex: "#CFDDF7")
+        let top = dark ? UIColor(hex: "#1D3D39") : UIColor(hex: "#D3EBE6")
         let mid = horizon(dark: dark)
-        let bottom = dark ? UIColor(hex: "#05080F") : UIColor(hex: "#BCC6D4")
+        let bottom = dark ? UIColor(hex: "#060908") : UIColor(hex: "#C4CDCA")
         let img = UIGraphicsImageRenderer(size: size).image { ctx in
             let colors = [top.cgColor, mid.cgColor, mid.cgColor, bottom.cgColor] as CFArray
             let space = CGColorSpaceCreateDeviceRGB()

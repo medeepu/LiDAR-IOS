@@ -322,7 +322,7 @@ struct ScanFloorView: View {
             Label(shownLook == look ? look.title : "\(look.title) paused (hot)", systemImage: shownLook.symbol)
                 .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 11).padding(.vertical, 8)
-                .background(Capsule().fill(.ultraThinMaterial))
+                .background(Capsule().fill(Theme.hud))
         }
     }
 
@@ -369,7 +369,7 @@ struct ScanFloorView: View {
                         }
                         .padding(12)
                         .frame(maxWidth: 260)
-                        .background(RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial))
+                        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.hud))
                     }
                     Spacer()
                     CoverageLegend()
@@ -418,7 +418,7 @@ struct ScanFloorView: View {
         Label(text, systemImage: symbol)
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
             .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.ultraThinMaterial))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.hud))
             .transition(.opacity)
     }
 
@@ -430,7 +430,7 @@ struct ScanFloorView: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
-                    .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial))
+                    .frame(width: 38, height: 38).background(Circle().fill(Theme.hud))
             }
             Spacer()
             HStack(spacing: 8) {
@@ -444,7 +444,7 @@ struct ScanFloorView: View {
             }
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Capsule().fill(.ultraThinMaterial))
+            .background(Capsule().fill(Theme.hud))
             Spacer()
             // Shutter: a photo tied to the wall in view, kept as evidence.
             Button {
@@ -453,7 +453,7 @@ struct ScanFloorView: View {
             } label: {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "camera.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
-                        .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial))
+                        .frame(width: 38, height: 38).background(Circle().fill(Theme.hud))
                     if coach.evidenceCount > 0 {
                         Text("\(coach.evidenceCount)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 4).padding(.vertical, 1).background(Capsule().fill(Theme.accent))

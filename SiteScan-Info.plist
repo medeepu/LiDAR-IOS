@@ -11,6 +11,13 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<!-- 0.18 type: Syne for headings, Space Mono for numbers (SIL OFL, SiteScan/Resources/Fonts). -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Syne-Bold.ttf</string>
+		<string>SpaceMono-Regular.ttf</string>
+		<string>SpaceMono-Bold.ttf</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

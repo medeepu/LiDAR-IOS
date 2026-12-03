@@ -81,7 +81,7 @@ struct ARAnnotateView: View {
                 }
                 .padding()
                 .frame(maxWidth: .infinity)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .background(Theme.hud, in: RoundedRectangle(cornerRadius: 14))
                 .padding()
             }
         }

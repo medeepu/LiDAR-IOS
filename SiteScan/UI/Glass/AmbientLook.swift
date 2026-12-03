@@ -82,13 +82,13 @@ private struct AuroraPalette {
 
     static func forScheme(_ scheme: ColorScheme) -> AuroraPalette {
         if scheme == .dark {
-            // Deep navy with the brand blue, a violet and a teal glint.
-            return AuroraPalette(base: Color(hex: "#0A0F1C"), c1: Color(hex: "#173A85"), c2: Color(hex: "#2E2878"),
-                                 c3: Color(hex: "#0F4F6E"), grain: 0.035)
+            // Near-black green-grey with deep teal, a warm amber haze and sea green.
+            return AuroraPalette(base: Color(hex: "#0B0F0E"), c1: Color(hex: "#0F4A44"), c2: Color(hex: "#3A2C14"),
+                                 c3: Color(hex: "#123E3A"), grain: 0.035)
         }
-        // Pale slate with soft blue, lilac and ice: quiet enough for text on top.
-        return AuroraPalette(base: Color(hex: "#EEF2F8"), c1: Color(hex: "#D3E0FB"), c2: Color(hex: "#E4DDFA"),
-                             c3: Color(hex: "#D6F0F7"), grain: 0.025)
+        // Pale mint-grey with teal mist and a faint amber warmth: quiet enough for text on top.
+        return AuroraPalette(base: Color(hex: "#F7FAF8"), c1: Color(hex: "#D3EBE6"), c2: Color(hex: "#F6E8D5"),
+                             c3: Color(hex: "#E1EEEB"), grain: 0.025)
     }
 }
 
@@ -171,7 +171,7 @@ struct LiquidMark: View {
             SiteScanMark()
                 .frame(width: size, height: size)
                 .layerEffect(ShaderLibrary.sitescanLiquidMetal(.float2(CGSize(width: size, height: size)), .float(Float(t)),
-                                                               .color(Color(hex: "#4D8DF7"))),
+                                                               .color(Color(hex: "#2BA79A"))),
                              maxSampleOffset: CGSize(width: 3, height: 3))
         }
         .frame(width: size, height: size)
