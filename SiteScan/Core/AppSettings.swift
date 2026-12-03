@@ -191,6 +191,10 @@ struct AppSettings: Codable, Hashable {
     var defaultFocus: Set<ScanFocus> = Set(ScanFocus.allCases)
     var autoVersionOnScan: Bool = true
     var haptics: Bool = true
+    /// Live effects versus heat and battery (PowerPolicy). Never changes what a scan measures.
+    var powerMode: PowerMode = .auto
+    /// When the screen is kept from auto-locking.
+    var keepAwake: KeepAwake = .whileOpen
 
     // Access point defaults
     var apVendor: String = ""
@@ -254,6 +258,8 @@ struct AppSettings: Codable, Hashable {
         defaultFocus = (try? c.decode(Set<ScanFocus>.self, forKey: .defaultFocus)) ?? d.defaultFocus
         autoVersionOnScan = (try? c.decode(Bool.self, forKey: .autoVersionOnScan)) ?? d.autoVersionOnScan
         haptics = (try? c.decode(Bool.self, forKey: .haptics)) ?? d.haptics
+        powerMode = (try? c.decode(PowerMode.self, forKey: .powerMode)) ?? d.powerMode
+        keepAwake = (try? c.decode(KeepAwake.self, forKey: .keepAwake)) ?? d.keepAwake
         apVendor = (try? c.decode(String.self, forKey: .apVendor)) ?? d.apVendor
         apModel = (try? c.decode(String.self, forKey: .apModel)) ?? d.apModel
         apMountHeightM = (try? c.decode(Double.self, forKey: .apMountHeightM)) ?? d.apMountHeightM

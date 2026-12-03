@@ -160,11 +160,13 @@ final class CeilingARController: UIViewController {
         config.planeDetection = [.horizontal]
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { config.frameSemantics.insert(.sceneDepth) }
         sceneView.session.run(config)
+        PowerMonitor.shared.scanStarted()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         sceneView.session.pause()
+        PowerMonitor.shared.scanEnded()
     }
 
     /// World position where the screen centre meets a horizontal surface, if any.

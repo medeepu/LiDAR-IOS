@@ -136,6 +136,7 @@ struct RootView: View {
                 .environmentObject(store)
                 .environmentObject(router)
         }
+        .onAppear { _ = PowerMonitor.shared }   // starts heat watching and the keep-awake setting
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { BackupService.runDailyBackups(store: store) }
         }

@@ -63,6 +63,8 @@ struct LiveMeshView: UIViewRepresentable {
     let session: ARSession
     /// ARKit mesh classes to leave out (from the object filter).
     var hidden: Set<MeshClass> = []
+    /// Frame rate, mesh refresh pace and antialiasing for the current power tier.
+    var budget: PowerBudget = PowerTier.full.budget
 
     func makeCoordinator() -> LiveMeshRenderer { LiveMeshRenderer(session: session) }
 
@@ -71,8 +73,9 @@ struct LiveMeshView: UIViewRepresentable {
         v.backgroundColor = .clear
         v.isOpaque = false
         v.isUserInteractionEnabled = false
-        v.antialiasingMode = .multisampling2X
-        v.preferredFramesPerSecond = 30
+        v.antialiasingMode = budget.meshAntialias ? .multisampling2X : .none
+        v.preferredFramesPerSecond = budget.meshFPS
+        // Redrawn every frame: the overlay must follow the camera pose to stay on the surfaces.
         v.rendersContinuously = true
         v.scene = context.coordinator.scene
         v.pointOfView = context.coordinator.cameraNode
@@ -84,6 +87,10 @@ struct LiveMeshView: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) {
         context.coordinator.setHidden(hidden)
         context.coordinator.setViewport(v.bounds.size)
+        context.coordinator.setPace(rebuildS: budget.meshRebuildS, perPass: budget.meshAnchorsPerRebuild)
+        if v.preferredFramesPerSecond != budget.meshFPS { v.preferredFramesPerSecond = budget.meshFPS }
+        let aa: SCNAntialiasingMode = budget.meshAntialias ? .multisampling2X : .none
+        if v.antialiasingMode != aa { v.antialiasingMode = aa }
     }
 
     static func dismantleUIView(_ v: SCNView, coordinator: LiveMeshRenderer) {
@@ -105,6 +112,8 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
     private var nodes: [UUID: SCNNode] = [:]
     private var built: [UUID: ObjectIdentifier] = [:]
     private var lastMeshUpdate: TimeInterval = 0
+    private var rebuildS: TimeInterval = 0.4
+    private var perPass = 6
 
     init(session: ARSession) {
         self.session = session
@@ -122,6 +131,10 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
         lock.lock(); viewport = s; lock.unlock()
     }
 
+    func setPace(rebuildS r: TimeInterval, perPass p: Int) {
+        lock.lock(); rebuildS = r; perPass = p; lock.unlock()
+    }
+
     func setHidden(_ h: Set<MeshClass>) {
         lock.lock()
         if h != hidden { hidden = h; hiddenChanged = true }
@@ -135,6 +148,7 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
         let hide = hidden
         let rebuildAll = hiddenChanged
         hiddenChanged = false
+        let pace = rebuildS, passBudget = perPass
         lock.unlock()
 
         // Pose and lens from the camera, for this view's portrait viewport.
@@ -143,13 +157,14 @@ final class LiveMeshRenderer: NSObject, SCNSceneRendererDelegate {
         let proj = frame.camera.projectionMatrix(for: .portrait, viewportSize: size, zNear: 0.05, zFar: 30)
         cameraNode.camera?.projectionTransform = SCNMatrix4(proj)
 
-        // Mesh: a few anchors at a time, about three times a second.
-        guard time - lastMeshUpdate > 0.33 || rebuildAll else { return }
+        // Mesh: a few changed anchors at a time, paced by the power tier. Only the anchor list is
+        // kept from the frame, so ARKit can recycle the frame.
+        guard time - lastMeshUpdate > pace || rebuildAll else { return }
         lastMeshUpdate = time
         let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
         let live = Set(anchors.map { $0.identifier })
         for (id, n) in nodes where !live.contains(id) { n.removeFromParentNode(); nodes[id] = nil; built[id] = nil }
-        var budget = rebuildAll ? Int.max : 6
+        var budget = rebuildAll ? Int.max : passBudget
         for a in anchors {
             let node = nodes[a.identifier] ?? {
                 let n = SCNNode()

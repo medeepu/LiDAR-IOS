@@ -12,7 +12,12 @@ enum MeshSampler {
     /// Samples plus the stride used (each sample stands for `step` mesh elements), for coverage weighting.
     static func samplesWithStep(from session: ARSession, maxSamples: Int) -> (samples: [MeshSample], step: Int) {
         guard let frame = session.currentFrame else { return ([], 1) }
-        let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+        return samplesWithStep(anchors: frame.anchors.compactMap { $0 as? ARMeshAnchor }, maxSamples: maxSamples)
+    }
+
+    /// Same, from mesh anchors already taken from a frame. Safe off the main thread: an anchor's
+    /// geometry never changes after ARKit hands it out (updates arrive as new anchor objects).
+    static func samplesWithStep(anchors: [ARMeshAnchor], maxSamples: Int) -> (samples: [MeshSample], step: Int) {
         var out: [MeshSample] = []
         let totalFaces = anchors.reduce(0) { $0 + $1.geometry.faces.count }
         let totalVerts = anchors.reduce(0) { $0 + $1.geometry.vertices.count }

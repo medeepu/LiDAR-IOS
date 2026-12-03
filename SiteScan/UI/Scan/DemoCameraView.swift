@@ -21,9 +21,10 @@ struct DemoCameraView: UIViewRepresentable {
         v.scene = context.coordinator.scene
         v.pointOfView = context.coordinator.cameraNode
         v.backgroundColor = UIColor(red: 0.08, green: 0.08, blue: 0.1, alpha: 1)
-        v.antialiasingMode = .multisampling4X
+        let budget = PowerMonitor.shared.budget
+        v.antialiasingMode = budget.meshAntialias ? .multisampling2X : .none
         v.rendersContinuously = true      // the glow shimmers
-        v.preferredFramesPerSecond = 30
+        v.preferredFramesPerSecond = budget.meshFPS
         v.isUserInteractionEnabled = false
         return v
     }

@@ -41,6 +41,15 @@ final class ARAnnotateViewController: UIViewController {
         if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) { config.frameSemantics.insert(.sceneDepth) }
         config.planeDetection = [.horizontal, .vertical]
         arSession.run(config)
+        PowerMonitor.shared.scanStarted()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // Stop the camera, LiDAR and scene reconstruction as soon as AR marking closes. The session
+        // object is kept, so opening AR marking again resumes in the same world frame.
+        arSession.pause()
+        PowerMonitor.shared.scanEnded()
     }
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {

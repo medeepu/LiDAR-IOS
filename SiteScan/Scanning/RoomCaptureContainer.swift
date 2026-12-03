@@ -107,7 +107,16 @@ struct ScanFloorView: View {
     @State private var showChecklist = false
     @State private var focus: ScanPaneFocus = .split
     @State private var look: MeshLook = .glow
+    @ObservedObject private var power = PowerMonitor.shared
     var onFinished: () -> Void
+
+    /// The look actually drawn. The glow is skipped while the camera is the small corner window
+    /// (it can't be seen there) and when the phone is hot; the menu keeps the user's choice.
+    private var shownLook: MeshLook {
+        if focus == .plan && look != .off { return .off }
+        if look == .glow && !power.budget.glowAllowed { return .off }
+        return look
+    }
 
     private var blueprintImage: UIImage? {
         BlueprintImporter.image(for: coach.underlay, store: store, projectId: session.projectId)
@@ -140,6 +149,8 @@ struct ScanFloorView: View {
                                 .transition(.move(edge: .top).combined(with: .opacity))
                         } else if let msg = session.alignMessage, session.state == .scanning {
                             banner(msg, symbol: "map")
+                        } else if let heat = power.scanNotice, session.state == .scanning {
+                            banner(heat, symbol: "thermometer.medium")
                         } else if let p = coach.prompt, session.state == .scanning, focus != .plan {
                             banner(p, symbol: "lightbulb")
                         }
@@ -156,6 +167,20 @@ struct ScanFloorView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        .onAppear {
+            power.scanStarted()
+            coach.apply(power.budget)
+            coach.wantsOverlayPoints = shownLook == .coverage
+        }
+        .onDisappear {
+            power.scanEnded()
+            coach.stop()
+            // Nothing shows the camera now: stop the camera and LiDAR. AR marking runs the same
+            // session again (same world frame) when it opens.
+            session.arSession.pause()
+        }
+        .onChange(of: power.tier) { _, _ in coach.apply(power.budget) }
+        .onChange(of: shownLook) { _, l in coach.wantsOverlayPoints = l == .coverage }
         .sheet(isPresented: $showPointPicker) {
             if let img = blueprintImage {
                 BlueprintPointPicker(image: img, used: session.alignPairs.map { $0.image }) { px in
@@ -182,9 +207,9 @@ struct ScanFloorView: View {
                 }
                 .onDisappear { coach.stop() }
                 .onChange(of: session.captureGeneration) { _, _ in session.state = .scanning }
-            switch look {
-            case .glow: LiveMeshView(session: session.arSession, hidden: coach.filter.hiddenMeshClasses)
-            case .coverage: MeshCoverageOverlay(coach: coach)
+            switch shownLook {
+            case .glow: LiveMeshView(session: session.arSession, hidden: coach.filter.hiddenMeshClasses, budget: power.budget)
+            case .coverage: MeshCoverageOverlay(coach: coach, fps: power.budget.overlayFPS)
             case .off: EmptyView()
             }
             if session.pendingImagePoint != nil && focus != .plan { AlignCrosshair() }
@@ -199,8 +224,11 @@ struct ScanFloorView: View {
             Picker("Scanned surfaces", selection: $look) {
                 ForEach(MeshLook.allCases) { l in Label(l.title, systemImage: l.symbol).tag(l) }
             }
+            if look == .glow && !power.budget.glowAllowed {
+                Text("Mesh is paused while the phone is hot. It comes back when it cools.")
+            }
         } label: {
-            Label(look.title, systemImage: look.symbol)
+            Label(shownLook == look ? look.title : "\(look.title) paused (hot)", systemImage: shownLook.symbol)
                 .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 11).padding(.vertical, 8)
                 .background(Capsule().fill(.ultraThinMaterial))
@@ -209,17 +237,17 @@ struct ScanFloorView: View {
 
     /// Bottom half: the floor plan being sketched as RoomPlan finds walls, over the blueprint if aligned.
     private func planPane(top: CGFloat) -> some View {
-        let floor = coach.floorSoFar
-        return ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topLeading) {
             Theme.bg
             LiveScanMap(finished: coach.finishedWalls, live: coach.live.walls, openings: coach.live.openings,
                         openEnds: coach.openEnds,
-                        outline: coach.finishedRooms > 0 ? FloorOutlineBuilder.build(floor: floor).polygon : [],
+                        outline: coach.outlineSoFar,
                         camera: coach.camera, coverage: coach.coverage,
                         objects: coach.live.objectShapes.filter { coach.filter.shows($0) },
                         underlay: isBlueprintMode ? coach.underlay : nil,
                         underlayImage: isBlueprintMode ? blueprintImage : nil,
-                        sketch: focus != .camera,
+                        sketch: focus != .camera && power.budget.animations,
+                        animated: power.budget.animations,
                         framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [])
                 .padding(.top, focus == .camera ? 0 : 34)
             if focus != .camera {

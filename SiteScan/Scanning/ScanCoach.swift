@@ -60,7 +60,20 @@ final class ScanCoach: ObservableObject {
     private var lastInstruction: String?
     private let startedAt = Date()
     private var timer: Timer?
+    private var timerInterval: TimeInterval = 0
     weak var arSession: ARSession?
+
+    // Power: everything below runs on the main thread or feeds a redraw, so it is paced by the
+    // power tier (PowerPolicy). RoomPlan and ARKit themselves are never slowed down.
+    private var budget = PowerTier.full.budget
+    private var coverageThrottle = Throttle()
+    private var evidenceThrottle = Throttle()
+    private var liveThrottle = Throttle()
+    private var pendingLive: LiveRoomSnapshot?
+    private var coverageBusy = false
+    /// The Coverage camera look is showing, so overlay points are worth computing.
+    var wantsOverlayPoints = false
+    private static let work = DispatchQueue(label: "sitescan.scancoach", qos: .userInitiated)
 
     // MARK: New scan flows: coverage, camera overlay, blueprint, evidence, filters
 
@@ -94,44 +107,70 @@ final class ScanCoach: ObservableObject {
     /// Upper bound for automatic photos, so a long scan doesn't fill memory.
     let maxAutoPhotos = 150
 
-    var roomChecklist: [ScanCheckItem] {
-        ScanCompleteness.room(walls: live.walls, doors: live.doors, windows: live.windows, openings: live.openingCount,
-                              hasFloor: live.hasFloor, objects: live.objects)
-    }
+    // Derived from the live room and finished rooms. Kept as stored values, rebuilt only when
+    // RoomPlan's walls change, because the scan screen reads them on every redraw.
+    @Published private(set) var roomChecklist: [ScanCheckItem] = []
+    @Published private(set) var floorChecklist: [ScanCheckItem] = []
+    @Published private(set) var openEnds: [Vec2] = []
+    /// Stitched outline of the finished rooms plus the live room (empty before the first room is done).
+    @Published private(set) var outlineSoFar: [Vec2] = []
+    private(set) var floorSoFar = Floor(id: "scan", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
+    private var outlineAll: [Vec2] = []
 
-    /// Finished rooms plus the live room, stitched into one floor for the floor checklist and outline.
-    var floorSoFar: Floor {
+    /// Rebuilds the derived values above. Called when the live room or the finished rooms change.
+    private func rebuildDerived() {
+        roomChecklist = ScanCompleteness.room(walls: live.walls, doors: live.doors, windows: live.windows, openings: live.openingCount,
+                                              hasFloor: live.hasFloor, objects: live.objects)
         var f = Floor(id: "scan", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
-        let paired = WallThicknessEstimator.pairFaces(finishedWalls + live.walls.map { w in
+        f.walls = WallThicknessEstimator.pairFaces(finishedWalls + live.walls.map { w in
             var w = w; w.id = "c" + w.id; return w
-        })
-        f.walls = paired.walls
-        return f
-    }
-
-    var floorChecklist: [ScanCheckItem] { ScanCompleteness.floor(floorSoFar, roomsScanned: finishedRooms) }
-
-    var openEnds: [Vec2] {
-        guard live.walls.count >= 3 else { return [] }
-        var f = Floor(id: "live", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
-        f.walls = live.walls
-        return FloorOutlineBuilder.build(floor: f).openEnds
-    }
-
-    func start() {
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        }).walls
+        floorSoFar = f
+        floorChecklist = ScanCompleteness.floor(f, roomsScanned: finishedRooms)
+        outlineAll = finishedWalls.count + live.walls.count >= 3 ? FloorOutlineBuilder.build(floor: f).polygon : []
+        outlineSoFar = finishedRooms > 0 ? outlineAll : []
+        if live.walls.count >= 3 {
+            var lf = Floor(id: "live", name: "", level: 0, elevationM: 0, ceilingHeightM: nil)
+            lf.walls = live.walls
+            openEnds = FloorOutlineBuilder.build(floor: lf).openEnds
+        } else {
+            openEnds = []
         }
     }
 
-    func stop() { timer?.invalidate(); timer = nil }
+    func start() {
+        rebuildDerived()
+        schedule(budget.coachTickS)
+    }
+
+    func stop() { timer?.invalidate(); timer = nil; timerInterval = 0 }
+
+    /// New power tier: re-pace the coaching timer and refreshes.
+    func apply(_ b: PowerBudget) {
+        budget = b
+        if timer != nil, b.coachTickS != timerInterval { schedule(b.coachTickS) }
+    }
+
+    private func schedule(_ interval: TimeInterval) {
+        timer?.invalidate()
+        timerInterval = interval
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        // Lets iOS line our wake-ups up with others, which saves power.
+        t.tolerance = interval * 0.3
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
 
     private func tick() {
-        elapsed = Date().timeIntervalSince(startedAt)
+        let now = Date().timeIntervalSince(startedAt)
+        // The clock shows whole seconds, so publish only when the second changes (each publish redraws the HUD).
+        if Int(now) != Int(elapsed) { elapsed = now }
         ticks += 1
-        if ticks % 4 == 0 { refreshCoverage() }
-        if ticks % 6 == 3 { autoEvidence() }
+        if let p = pendingLive, liveThrottle.ready(at: now, every: budget.liveUpdateS) { pendingLive = nil; apply(p) }
+        if coverageThrottle.ready(at: now, every: budget.coverageS) { refreshCoverage() }
+        if evidenceThrottle.ready(at: now, every: 1.5) { autoEvidence() }
         guard let t = arSession?.currentFrame?.camera.transform else { return }
         let pos = Vec3(Double(t.columns.3.x), Double(t.columns.3.y), Double(t.columns.3.z)).plan
         let fwd = Vec3(Double(-t.columns.2.x), Double(-t.columns.2.y), Double(-t.columns.2.z)).plan
@@ -141,7 +180,21 @@ final class ScanCoach: ObservableObject {
         }
     }
 
-    func update(_ snapshot: LiveRoomSnapshot) { live = snapshot }
+    /// RoomPlan's live room. RoomPlan sends these many times a second; they are applied at most
+    /// once per `liveUpdateS` (the latest one wins), since each one redraws the plan and checklists.
+    func update(_ snapshot: LiveRoomSnapshot) {
+        if liveThrottle.ready(at: Date().timeIntervalSince(startedAt), every: budget.liveUpdateS) {
+            pendingLive = nil
+            apply(snapshot)
+        } else {
+            pendingLive = snapshot
+        }
+    }
+
+    private func apply(_ snapshot: LiveRoomSnapshot) {
+        live = snapshot
+        rebuildDerived()
+    }
 
     func instruction(_ id: String) {
         instruction = id == "normal" ? nil : id
@@ -155,8 +208,10 @@ final class ScanCoach: ObservableObject {
         let base = finishedWalls.count
         finishedWalls += snap.walls.enumerated().map { i, w in var w = w; w.id = "f\(base + i)"; return w }
         finishedRooms += 1
+        pendingLive = nil
         live = .empty
         instruction = nil
+        rebuildDerived()
     }
 
     func stats() -> ScanStats {
@@ -171,15 +226,16 @@ final class ScanCoach: ObservableObject {
     /// The area coverage is measured against.
     var targetPolygon: [Vec2] {
         if setup.mode == .blueprintAssisted, let u = underlay, u.isAligned { return u.targetPolygon }
-        guard finishedWalls.count + live.walls.count >= 3 else { return [] }
-        return FloorOutlineBuilder.build(floor: floorSoFar).polygon
+        return outlineAll
     }
 
-    /// Rebuilds coverage from the current LiDAR mesh (about once a second) and picks the overlay points.
+    /// Rebuilds coverage from the current LiDAR mesh and picks the overlay points. The mesh is
+    /// read and binned on a background queue so the main thread (and the camera) stay smooth.
     private func refreshCoverage() {
-        guard let s = arSession else { return }
-        let (samples, step) = MeshSampler.samplesWithStep(from: s, maxSamples: 60_000)
-        guard !samples.isEmpty else {
+        guard let s = arSession, !coverageBusy else { return }
+        // Take the mesh anchors and let the frame go at once (holding ARFrames stalls ARKit).
+        let anchors = s.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+        guard !anchors.isEmpty else {
             // Fallback without mesh: floor within 1.5 m of where the camera has been, plus RoomPlan's
             // walls weighted by their confidence.
             if let cam = camera {
@@ -200,24 +256,40 @@ final class ScanCoach: ObservableObject {
                 for k in 0...n { g.add(w.start + (w.end - w.start) * (Double(k) / Double(n)), weight: weight) }
             }
             coverage = g
-            overlayPoints = []
+            if !overlayPoints.isEmpty { overlayPoints = [] }
             coverageFraction = g.fraction(inside: targetPolygon)
             prompt = nextPrompt()
             return
         }
-        meshAvailable = true
-        var g = CoverageGrid()
-        let w = UInt16(min(step, 200))
-        for sm in samples where sm.cls != .ceiling { g.add(sm.p.plan, weight: w) }
-        let k = max(1, samples.count / 5000)
-        overlayPoints = stride(from: 0, to: samples.count, by: k).map { i in
-            let sm = samples[i]
-            return OverlayPoint(world: SIMD3<Float>(Float(sm.p.x), Float(sm.p.y), Float(sm.p.z)),
-                                quality: g.quality(at: sm.p.plan), cls: sm.cls)
+        if !meshAvailable { meshAvailable = true }
+        coverageBusy = true
+        let maxSamples = budget.coverageSamples
+        let wantPoints = wantsOverlayPoints ? budget.overlayPoints : 0
+        let target = targetPolygon
+        Self.work.async { [weak self] in
+            let (samples, step) = MeshSampler.samplesWithStep(anchors: anchors, maxSamples: maxSamples)
+            var g = CoverageGrid()
+            let w = UInt16(min(step, 200))
+            for sm in samples where sm.cls != .ceiling { g.add(sm.p.plan, weight: w) }
+            var points: [OverlayPoint] = []
+            if wantPoints > 0 {
+                let k = max(1, samples.count / wantPoints)
+                points = stride(from: 0, to: samples.count, by: k).map { i in
+                    let sm = samples[i]
+                    return OverlayPoint(world: SIMD3<Float>(Float(sm.p.x), Float(sm.p.y), Float(sm.p.z)),
+                                        quality: g.quality(at: sm.p.plan), cls: sm.cls)
+                }
+            }
+            let fraction = g.fraction(inside: target)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.coverageBusy = false
+                self.coverage = g
+                if !(points.isEmpty && self.overlayPoints.isEmpty) { self.overlayPoints = points }
+                self.coverageFraction = fraction
+                self.prompt = self.nextPrompt()
+            }
         }
-        coverage = g
-        coverageFraction = g.fraction(inside: targetPolygon)
-        prompt = nextPrompt()
     }
 
     /// Rotates through what still needs doing, most important first.
@@ -240,7 +312,8 @@ final class ScanCoach: ObservableObject {
             list.append("Walk around large objects so their real outline is captured, not just a box.")
         }
         guard !list.isEmpty else { return nil }
-        return list[(ticks / 24) % list.count]
+        // A new tip every 6 seconds.
+        return list[(Int(elapsed) / 6) % list.count]
     }
 
     private func key(wall id: String) -> String { "r\(finishedRooms)-\(id)" }
@@ -281,17 +354,42 @@ final class ScanCoach: ObservableObject {
     }
 
     private func capture(_ frame: ARFrame, cam: CameraPose, objectType: String, objectId: String?, detail: String, source: String) {
-        let jpeg = Self.jpeg(frame)
         let item = EvidenceItem(id: "ev\(evidence.count + 1)", kind: .photo, file: nil, objectType: objectType, objectId: objectId,
                                 at: Date(), cameraPosition: cam.position, cameraHeadingRad: cam.heading, detail: detail, source: source)
-        evidence.append((item, jpeg))
+        let index = evidence.count
+        evidence.append((item, nil))
         evidenceCount = evidence.count
         lastCaptureNote = objectType == "floor" ? "Photo saved" : "Photo saved for this \(objectType == "obstacle" ? "object" : "wall")"
+        // Encode off the main thread. Only the pixel buffer is kept, not the whole ARFrame.
+        let buffer = frame.capturedImage
+        pendingPhotos += 1
+        Self.work.async { [weak self] in
+            let jpeg = Self.jpeg(buffer)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pendingPhotos -= 1
+                if index < self.evidence.count { self.evidence[index].jpeg = jpeg }
+            }
+        }
     }
 
+    /// Photos still being encoded; finishing a floor waits for them (see waitForPhotos).
+    private var pendingPhotos = 0
+
+    /// Waits (briefly) until every photo taken during the scan is encoded.
+    func waitForPhotos() async {
+        var waited = 0
+        while pendingPhotos > 0 && waited < 50 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 1
+        }
+    }
+
+    static func jpeg(_ frame: ARFrame) -> Data? { jpeg(frame.capturedImage) }
+
     /// Camera image, upright for portrait, half size, as JPEG.
-    static func jpeg(_ frame: ARFrame) -> Data? {
-        let img = CIImage(cvPixelBuffer: frame.capturedImage).oriented(.right)
+    static func jpeg(_ pixelBuffer: CVPixelBuffer) -> Data? {
+        let img = CIImage(cvPixelBuffer: pixelBuffer).oriented(.right)
         let small = img.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         return ciContext.jpegRepresentation(of: small, colorSpace: cs,

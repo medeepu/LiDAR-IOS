@@ -128,6 +128,8 @@ final class FloorScanSession: ObservableObject {
             return
         }
         state = .merging
+        // Photos are encoded in the background during the scan; make sure the last ones are in.
+        await coach.waitForPhotos()
 
         // Merge with StructureBuilder; fall back to plain concatenation (same frame anyway).
         var walls: [CapturedRoom.Surface] = []
