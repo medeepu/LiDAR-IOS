@@ -12,6 +12,12 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.3", date: "3 Dec 2026", items: [
+            "Sites: New site is a lime button beside the title, and Restore a backup (and archived sites) are in the ⋯ menu next to it. The two mismatched buttons that floated over the list are gone.",
+            "Scan: Continue is now one card with the floor's plan, its site and a resume button.",
+            "Home: two tiles (New site and Scan) in one row, Sites in one card like the other lists, and the bottom of the page clears the tab bar.",
+            "The demo site moved to Settings › App › Demo site, where you can open it, reset it to the original sample, or remove it.",
+        ]),
         ReleaseNote(version: "0.18.2", date: "3 Dec 2026", items: [
             "New colours from deepu.live: near-black ink with neon lime as the accent, orange for attention, and sky blue, pink and violet for secondary marks. Light mode is cream with an olive-lime accent so text stays readable.",
             "Primary buttons are glossy lime with a darker lip at the bottom, and the liquid-metal SiteScan mark, the app icon, the background gradient and the 3D studio sky all match the new palette.",

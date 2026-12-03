@@ -118,8 +118,11 @@ enum DemoSite {
 
     /// A fully worked example: walls with materials (some still unconfirmed), measured and
     /// default thicknesses, doors/windows, objects and APs on two floors.
+    /// The demo site's name; the phone keeps at most one site with it.
+    static let siteName = "Demo office (sample data)"
+
     static func project() -> SiteProject {
-        var p = SiteProject.new(name: "Demo office (sample data)")
+        var p = SiteProject.new(name: siteName)
         p.building = "Sample Tower"
         p.notes = "Made-up data for trying the app in the Simulator."
         p.client = "Example Ltd (sample)"

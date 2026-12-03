@@ -37,7 +37,7 @@ You can see the UI and the whole flow without an iPhone:
 
 1. Open `SiteScan.xcodeproj` and pick any **iPhone simulator** (e.g. iPhone 16 Pro) as the run destination.
 2. Press **⌘R**. No signing team is needed for the Simulator.
-3. On the first screen tap **Load demo site**. It opens a made-up two-floor office (20 × 12 m) with concrete, brick, block, drywall and glass walls, doors, windows, objects and six APs.
+3. Open **Settings › App › Demo site** and tap **Add and open** (the welcome screens offer it too). It opens a made-up two-floor office (20 × 12 m) with concrete, brick, block, drywall and glass walls, doors, windows, objects and six APs.
 4. Things to try:
    - Open a floor and **tap walls on the plan** to see the material, thickness source and confidence. Confirm the suggested material on the glass walls.
    - **Simulate a scan (demo)** on a floor. It plays back a room-by-room scan, then pairs wall faces to measure thickness, the same way the real scan does. The floor's walls start with unknown material. Use **Suggest material (simulated camera)** in the wall sheet, then confirm.
