@@ -124,9 +124,9 @@ The live scan used to run the glow, the coverage refresh, the plan sketch and th
 
 ### Look and feel (0.18)
 
-- **Palette and type**: deep teal (#005C55 / #80D5CB) with amber for attention, green-grey neutrals; Syne Bold headings and Space Mono numbers (bundled in `SiteScan/Resources/Fonts`, SIL OFL, listed under `UIAppFonts` in `SiteScan-Info.plist`).
+- **Palette and type** (0.18.2, from deepu.live): near-black ink (#0C0F14) with neon lime (#DCFA5A; olive #4D6A00 in light mode on cream #F2F0EA), orange (#EF8F58) for attention, sky blue, pink and violet as secondary colours; Syne Bold headings and Space Mono numbers (bundled in `SiteScan/Resources/Fonts`, SIL OFL, listed under `UIAppFonts` in `SiteScan-Info.plist`).
 - **Settings** (`UI/Settings/SettingsComponents.swift`): sections → pages → sub-sections, rows with a title, one-line description and a value pill / toggle / stepper.
-- **Liquid gradient background**: a small Metal shader (`UI/Glass/SiteScanShaders.metal`, `sitescanAurora`) draws a slow teal and warm-haze flow (pale mint-grey in light mode) behind every screen. It is drawn once and held still everywhere except Home, About, What's new and the welcome screens.
+- **Liquid gradient background**: a small Metal shader (`UI/Glass/SiteScanShaders.metal`, `sitescanAurora`) draws a slow flow of lime glow, orange haze and violet-blue depth over ink (cream in light mode) behind every screen. It is drawn once and held still everywhere except Home, About, What's new and the welcome screens.
 - **Liquid Glass controls** (`UI/Glass/Glass.swift`): on iOS 26, `.glassEffect` for primary and secondary buttons, the Home search bar, floating plan and 3D controls and the brand plate; earlier iOS gets a frosted material with a lit rim. Cards are translucent with a lit rim but no live blur, so lists scroll as cheaply as before. Built with Xcode 26 for real Liquid Glass; Xcode 16 still builds (the `#if compiler(>=6.2)` guard picks the fallback).
 - **Liquid-metal mark** (`sitescanLiquidMetal` layer shader): the SiteScan mark flows like chrome. The app icon was re-rendered to match.
 - **Studio 3D** (`UI/Views3D/Studio3D.swift`): sky backdrop used as image-based lighting, a sun with soft shadows on an invisible floor, ambient occlusion, a short fly-in, and 3D / Top / Front camera glides.

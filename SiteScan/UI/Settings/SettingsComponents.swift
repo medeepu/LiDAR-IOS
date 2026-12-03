@@ -16,9 +16,10 @@ struct SettingsHeader: View {
                 Text(subtitle).font(Theme.caption).foregroundStyle(Theme.textDim).lineLimit(1)
             }
             Spacer(minLength: 8)
-            LiquidMark(size: 24, animated: false)
+            LiquidMark(size: 24)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accentGradient))
+                .glossSheen(in: RoundedRectangle(cornerRadius: 12, style: .continuous), delay: 0.5)
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
@@ -29,11 +30,13 @@ struct SettingsHeader: View {
 struct SettingsSection<Content: View>: View {
     let title: String
     var note: String? = nil
+    var index = 0
     @ViewBuilder var content: Content
 
-    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: String, note: String? = nil, index: Int = 0, @ViewBuilder content: () -> Content) {
         self.title = title
         self.note = note
+        self.index = index
         self.content = content()
     }
 
@@ -53,6 +56,7 @@ struct SettingsSection<Content: View>: View {
                     .padding(.horizontal, 4)
             }
         }
+        .reveal(index)
     }
 }
 
@@ -82,14 +86,18 @@ struct SettingRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            // The title column always wins the space; the value on the right shrinks or truncates
+            // (a long pill once squeezed "Storage and backup" to one letter per line).
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2).minimumScaleFactor(0.85)
                 if let detail {
                     Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textDim)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
                 }
             }
+            .frame(minWidth: 120, alignment: .leading)
+            .layoutPriority(1)
             Spacer(minLength: 8)
             trailing
         }
@@ -99,24 +107,28 @@ struct SettingRow<Trailing: View>: View {
     }
 }
 
-/// A value in a soft teal pill, in mono (like "Metric (m/mm)").
+/// A value in a soft lime pill, in mono (like "Metric (m/mm)").
 struct ValuePill: View {
     let text: String
+    var maxWidth: CGFloat = 150
     var body: some View {
-        Text(text).font(Theme.mono).foregroundStyle(Theme.onPill).lineLimit(1)
+        Text(text).font(Theme.mono).foregroundStyle(Theme.onPill).lineLimit(1).truncationMode(.tail)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Capsule().fill(Theme.pill))
-            .fixedSize()
+            .frame(maxWidth: maxWidth, alignment: .trailing)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A plain value on the right, in mono teal (like "85%").
+/// A plain value on the right, in mono accent (like "85%").
 struct ValueText: View {
     let text: String
     var tint: Color = Theme.accent
     var body: some View {
         Text(text).font(.custom("SpaceMono-Bold", size: 14, relativeTo: .body)).foregroundStyle(tint)
-            .lineLimit(1).fixedSize()
+            .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.middle)
+            .frame(maxWidth: 170, alignment: .trailing)
     }
 }
 
@@ -248,6 +260,31 @@ struct TextFieldRow: View {
     }
 }
 
+/// Search field that sits in the page (scrolls with it), instead of the navigation-bar drawer
+/// that floated over the content.
+struct SettingsSearchField: View {
+    @Binding var text: String
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.textDim)
+            TextField("Search settings", text: $text)
+                .focused($focused)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+            if !text.isEmpty {
+                Button { text = ""; focused = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textFaint)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .font(Theme.body)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .liquidGlass(in: Capsule(), interactive: true)
+    }
+}
+
 /// The red outlined button at the bottom of a page ("Reset settings").
 struct DestructiveOutlineButton: View {
     let title: String
@@ -268,14 +305,15 @@ struct DestructiveOutlineButton: View {
 
 extension View {
     /// The scrolling page every Settings screen uses.
-    func settingsPage() -> some View {
+    func settingsPage(animated: Bool = false) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) { self }
                 .padding(.horizontal, Theme.gutter)
-                .padding(.bottom, 40)
+                // Clears the floating tab bar.
+                .padding(.bottom, 110)
         }
         .scrollDismissesKeyboard(.interactively)
-        .themedBackground()
+        .themedBackground(animated: animated)
         .tint(Theme.accent)
     }
 }

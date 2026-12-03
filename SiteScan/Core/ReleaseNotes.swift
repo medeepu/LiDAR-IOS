@@ -12,6 +12,17 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.18.2", date: "3 Dec 2026", items: [
+            "New colours from deepu.live: near-black ink with neon lime as the accent, orange for attention, and sky blue, pink and violet for secondary marks. Light mode is cream with an olive-lime accent so text stays readable.",
+            "Primary buttons are glossy lime with a darker lip at the bottom, and the liquid-metal SiteScan mark, the app icon, the background gradient and the 3D studio sky all match the new palette.",
+        ]),
+        ReleaseNote(version: "0.18.1", date: "3 Dec 2026", items: [
+            "Settings: rows no longer squeeze their titles (\"Storage and backup\" was one letter per line, and one Survey row lost its title). Titles always come first; long values move onto the page instead of a pill.",
+            "Settings search sits in the page and scrolls with it, instead of floating over the profile card and section names.",
+            "Sites: New site and Restore are the same height, side by side.",
+            "Scan tab and New scan: much less text. Only the scan mode you pick explains itself.",
+            "More motion: cards rise in as a screen opens, primary buttons get a glossy sweep, numbers roll when they change, and the liquid background moves on every tab for about 20 seconds when you open it. All of it stops during scans, in Low Power Mode, when the phone is warm, with Reduce Motion, or with Background motion off.",
+        ]),
         ReleaseNote(version: "0.18.0", date: "3 Dec 2026", items: [
             "A new look: deep teal with amber for attention, Syne headings and Space Mono numbers. A slow liquid gradient sits behind every screen (teal and a warm haze; pale mint-grey in light mode). Buttons, the search bar and the floating controls on plans are Liquid Glass on iOS 26, and frosted glass on earlier iOS. Cards are see-through glass with a lit edge.",
             "Settings is organised into sections (Survey, Planning, Data, App), each page into sub-sections. Every row has a one-line description and its value in a pill, a switch or a stepper on the right. Your profile card is at the top and Reset settings at the bottom; search finds any setting and shows where it lives.",

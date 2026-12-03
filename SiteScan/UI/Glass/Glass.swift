@@ -81,3 +81,68 @@ struct LiquidPress: ViewModifier {
             .onChange(of: pressed) { _, p in if p { Haptics.press() } }
     }
 }
+
+// MARK: One-shot motion (0.18.1)
+//
+// Heat and battery: these run once when a view first appears (a spring of about half a second,
+// or one sheen sweep), then nothing redraws. They are skipped with Reduce Motion, in Low Power
+// Mode, during a scan and when the phone is warm (MotionGate.oneShotAllowed).
+
+@MainActor
+enum MotionGate {
+    /// One-shot entrance and sheen animations: cheap, but still skipped when saving power.
+    static var oneShotAllowed: Bool {
+        let p = PowerMonitor.shared
+        return !UIAccessibility.isReduceMotionEnabled && !p.lowPowerMode && p.activeScans == 0
+            && p.thermal <= .fair && AppSettingsStore.shared.settings.ambientMotion != .off
+    }
+}
+
+/// Cards rise and fade in once, staggered by `index`.
+private struct Reveal: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 16)
+            .scaleEffect(shown ? 1 : 0.97, anchor: .top)
+            .onAppear {
+                guard !shown else { return }
+                guard MotionGate.oneShotAllowed else { shown = true; return }
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.8).delay(Double(min(index, 10)) * 0.045)) { shown = true }
+            }
+    }
+}
+
+/// A glossy highlight that sweeps across once, like light running over wet glass.
+struct GlossSheen: View {
+    var delay: Double = 0.35
+    @State private var x: CGFloat = -0.7
+    var body: some View {
+        GeometryReader { g in
+            LinearGradient(colors: [.white.opacity(0), .white.opacity(0.38), .white.opacity(0)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(width: g.size.width * 0.4, height: g.size.height * 2.2)
+                .rotationEffect(.degrees(18))
+                .offset(x: x * g.size.width, y: -g.size.height * 0.6)
+        }
+        .allowsHitTesting(false)
+        .blendMode(.plusLighter)
+        .onAppear {
+            guard MotionGate.oneShotAllowed else { x = 1.6; return }
+            withAnimation(.easeInOut(duration: 1.15).delay(delay)) { x = 1.6 }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Rise-and-fade entrance, once (staggered by `index`).
+    func reveal(_ index: Int = 0) -> some View { modifier(Reveal(index: index)) }
+
+    /// A one-time glossy sweep clipped to `shape`.
+    func glossSheen<S: Shape>(in shape: S, delay: Double = 0.35) -> some View {
+        overlay(GlossSheen(delay: delay).clipShape(shape))
+    }
+}

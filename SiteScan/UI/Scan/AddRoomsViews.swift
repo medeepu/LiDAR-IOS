@@ -70,7 +70,7 @@ struct FloorMiniPlan: View {
                     let on = g.id == selectedGap
                     let r: CGFloat = on ? 11 : 8
                     ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)), with: .color(on ? Theme.accent : Theme.warn))
-                    ctx.draw(Text("\(i + 1)").font(.system(size: on ? 11 : 9, weight: .bold)).foregroundColor(.white), at: c)
+                    ctx.draw(Text("\(i + 1)").font(.system(size: on ? 11 : 9, weight: .bold)).foregroundColor(on ? Theme.onAccent : .white), at: c)
                     // Arrow into the unscanned side.
                     let tip = CGPoint(x: c.x + CGFloat(g.outward.x) * 22, y: c.y - CGFloat(g.outward.y) * 22)
                     var a = Path(); a.move(to: CGPoint(x: c.x + CGFloat(g.outward.x) * (r + 2), y: c.y - CGFloat(g.outward.y) * (r + 2))); a.addLine(to: tip)

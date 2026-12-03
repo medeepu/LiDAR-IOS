@@ -172,7 +172,7 @@ enum AmbientMotion: String, Codable, CaseIterable, Identifiable {
     /// Highest frame rate the ambient effects ever ask for.
     static let maxFPS: Double = 30
     /// How long Brief runs at full speed, and how long it then takes to ease to a stop.
-    static let briefRunS: Double = 12
+    static let briefRunS: Double = 17
     static let briefEaseS: Double = 3
 
     /// Whether ambient motion may run now. It never runs during a scan or AR screen, in Low Power

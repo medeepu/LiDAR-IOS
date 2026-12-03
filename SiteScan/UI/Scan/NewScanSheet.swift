@@ -39,15 +39,9 @@ struct NewScanSheet: View {
                     EnvironmentPicker(selection: setup.environment ?? .office) { e in
                         withAnimation(.spring(response: 0.3)) { setup = setup.with(environment: e) }
                     }
-                    Text("Sets what the scan asks you to capture and what the floor needs before it is RF ready.")
-                        .font(Theme.caption).foregroundStyle(Theme.textDim)
 
                     SectionTitle(title: "Focus")
                     focusChips
-                    Text(setup.mode == .blueprintAssisted
-                         ? "The drawing gives the layout. The scan adds what it can't: real wall materials and thickness, objects with their true shape, and photo evidence. Walls and rooms are still captured so the drawing can be checked."
-                         : "LiDAR builds the floor plan. Coverage shows live in the camera and on the map; red areas need another pass.")
-                        .font(Theme.caption).foregroundStyle(Theme.textDim)
 
                     if let errorText {
                         Label(errorText, systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(Theme.warn)
@@ -126,8 +120,11 @@ struct NewScanSheet: View {
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(m.title).font(Theme.bodyBold).foregroundStyle(Theme.text)
-                    Text(m.subtitle).font(Theme.caption).foregroundStyle(Theme.textDim)
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    // Only the chosen mode explains itself; the page stays short.
+                    if on {
+                        Text(m.subtitle).font(Theme.caption).foregroundStyle(Theme.textDim)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.accent : Theme.textFaint)

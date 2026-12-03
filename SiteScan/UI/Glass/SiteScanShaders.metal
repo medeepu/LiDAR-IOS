@@ -53,7 +53,7 @@ static float ss_fbm(float2 p) {
     float2 uv = position / max(size, float2(1.0));
     float aspect = size.x / max(size.y, 1.0);
     float2 p = float2(uv.x * aspect, uv.y) * 1.35;
-    float t = time * 0.045;
+    float t = time * 0.075;   // 0.18.1: a little livelier
 
     // Domain warp: the second noise field is pushed around by the first, which gives the
     // liquid, folding look.
@@ -105,7 +105,7 @@ static float ss_fbm(float2 p) {
     float v = 0.5 + 0.5 * sin(band * 6.2831);
     v = pow(v, 1.35);
 
-    half3 dark = half3(0.05h, 0.09h, 0.19h);
+    half3 dark = half3(0.05h, 0.06h, 0.08h);   // ink (deepu.live)
     half3 bright = half3(0.93h, 0.97h, 1.0h);
     half3 mid = tint.rgb;
     half3 col = v < 0.5 ? mix(dark, mid, half(v * 2.0)) : mix(mid, bright, half((v - 0.5) * 2.0));
