@@ -18,6 +18,9 @@ struct FloorView: View {
     @State private var openingAR = false
     @State private var confirmRescan = false
     @State private var showPatchPicker = false
+    @State private var showAddRooms = false
+    /// A checkpointed Add rooms session waiting to be placed by hand (finished from the floor page).
+    @State private var placingSession: FloorScanSession?
     @State private var placeAPOnPlan = false
     @State private var inspectWall: IdentifiedString?
     @State private var editAP: AccessPoint?
@@ -56,6 +59,9 @@ struct FloorView: View {
                     blueprintCard(floor, project)
                     statsCard(floor)
                     historyCard(floor)
+                    if floor.hasGeometry && ((floor.scanSessions?.count ?? 0) > 1 || !FloorGaps.find(floor).isEmpty) {
+                        FloorSessionsCard(projectId: projectId, floor: floor) { showAddRooms = true }
+                    }
                     SurveyChangesCard(projectId: projectId, floor: floor)
 
                     materialsBanner(floor)
@@ -80,6 +86,12 @@ struct FloorView: View {
                         ActionTile(symbol: "slider.horizontal.3", title: "Floor settings",
                                    subtitle: "Level \(floor.level) · \(DisplayUnits.length(floor.elevationM, digits: 1))") {
                             showFloorSettings = true
+                        }
+                        if floor.hasGeometry && ScanSupport.isSupported {
+                            ActionTile(symbol: "plus.square.dashed", title: "Add rooms",
+                                       subtitle: "Scan more of this floor, keep the rest") {
+                                showAddRooms = true
+                            }
                         }
                         if floor.hasGeometry && !floor.rooms.isEmpty && ScanSupport.isSupported {
                             ActionTile(symbol: "square.dashed.inset.filled", title: "Patch a room",
@@ -157,6 +169,20 @@ struct FloorView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startScan(setup, patchRoomId: roomId) }
                 }
                 .presentationDetents([.medium, .large])
+            }
+            .fullScreenCover(item: $placingSession) { s in
+                PlaceRoomsHost(session: s) {
+                    if s.needsReview { s.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention) }
+                    if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
+                    placingSession = nil
+                    refreshCheckpoint()
+                }
+            }
+            .sheet(isPresented: $showAddRooms) {
+                AddRoomsSheet(projectId: projectId, floor: floor, hasFloorMap: hasFloorMap) { near in
+                    let setup = ScanSetup().with(environment: floor.surveyEnvironment ?? .office)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startScan(setup, addRooms: AddRoomsStart(near: near)) }
+                }
             }
             .sheet(isPresented: $showNewScan) {
                 NewScanSheet(projectId: projectId, floorId: floorId) { setup in startScan(setup) }
@@ -541,6 +567,10 @@ struct FloorView: View {
                 Text("\(info.rooms) room(s) were saved \(info.savedAt.formatted(.relative(presentation: .named))) before the scan stopped. Finish the floor with them, or keep scanning. Rooms scanned now use a new AR session, so check that they line up with the saved ones.")
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
+            if AddRoomsCheckpoint.read(in: ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)) != nil {
+                Label("Adding rooms: these rooms are added to the floor, the rest stays.", systemImage: "plus.square.dashed")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
+            }
             HStack(spacing: 10) {
                 Button("Finish with \(info.rooms)") { finishFromCheckpoint() }.buttonStyle(GhostButtonStyle())
                 Button(info.pause != nil ? "Continue scan" : "Keep scanning") { resumeFromCheckpoint() }.buttonStyle(PrimaryButtonStyle())
@@ -557,8 +587,11 @@ struct FloorView: View {
     private func checkpointSession(_ paused: ScanCheckpoint.Loaded?) -> FloorScanSession {
         let setup = paused?.record.setup ?? ScanSetup.defaults(for: AppSettingsStore.shared.settings.defaultScanMode)
         let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor?.underlay)
-        s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+        let folder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+        s.checkpointFolder = folder
         s.preload(ScanCheckpoint.load(projectId: projectId, floorId: floorId, store: store))
+        // An Add rooms session finished or continued later still adds its rooms.
+        if let add = AddRoomsCheckpoint.read(in: folder) { s.restoreAppend(add, floor: floor) }
         if let paused { s.restore(paused) }
         return s
     }
@@ -595,6 +628,12 @@ struct FloorView: View {
             }
             checkpointMessage = "Merging the saved rooms…"
             await s.finish(store: store)
+            if s.state == .placing {
+                // Add rooms that couldn't be lined up: place them by hand, then finish as below.
+                checkpointMessage = nil
+                placingSession = s
+                return
+            }
             // No scan screen opens here, so there is no review: apply the defaults from Settings.
             if s.needsReview { s.completeReview(store: store, retention: AppSettingsStore.shared.settings.retention) }
             if case .failed(let m) = s.state { checkpointMessage = m } else { checkpointMessage = s.lastSummary }
@@ -609,10 +648,30 @@ struct FloorView: View {
         return "APs, materials, thickness"
     }
 
-    private func startScan(_ setup: ScanSetup, patchRoomId: String? = nil) {
+    /// Add rooms: where the session starts (a doorway into unscanned space), if one was picked.
+    struct AddRoomsStart { var near: Vec2? }
+
+    private func startScan(_ setup: ScanSetup, patchRoomId: String? = nil, addRooms: AddRoomsStart? = nil) {
         if ScanSupport.isSupported {
             // A new scan replaces whatever an interrupted one left behind.
             ScanCheckpoint.clear(projectId: projectId, floorId: floorId, store: store)
+            if let addRooms, let floor {
+                Task {
+                    // The map of the area the surveyor starts in (read off the main thread).
+                    let l = await FloorMapStore.loadForAddRooms(floor: floor, near: addRooms.near, projectId: projectId, store: store)
+                    let s = live.start(projectId: projectId, floorId: floorId, setup: setup, underlay: floor.underlay)
+                    s.checkpointFolder = ScanCheckpoint.folder(projectId: projectId, floorId: floorId, store: store)
+                    s.appendMode = true
+                    s.appendNear = addRooms.near
+                    s.ghostSource = floor
+                    s.appendVersionLabel = "Add rooms"
+                    if let l { s.lineUp(forAddRooms: l) }
+                    s.scanNotice = "Adding rooms: start in the doorway and scan a few metres of the room you came from, then carry on into the new rooms. Earlier rooms stay as they are."
+                    s.saveAppendCheckpoint()
+                    scanSession = s
+                }
+                return
+            }
             Task {
                 // A re-scan lines up with the floor's saved map first, so it lands in the floor's
                 // coordinates. Without one, the scan is lined up by its walls when it finishes.

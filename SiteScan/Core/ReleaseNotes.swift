@@ -12,6 +12,13 @@ struct ReleaseNote: Identifiable, Hashable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(version: "0.17.0", date: "3 Dec 2026", items: [
+            "Add rooms: scan a big floor over several sessions. Scan a few rooms, finish, and come back later (an hour or days) to add more. The new rooms are added to the plan; rooms already there are never replaced. A wall seen from both sessions is kept once, with its material and thickness.",
+            "The floor page shows the doorways that lead to unscanned space. Pick one to start from. While you scan, the earlier rooms show faintly on the live plan once the app has lined up.",
+            "Lining up tries, in order: the saved map of the area you start in (each session saves its own), doorframe QR labels seen in an earlier session, and the walls and door around the doorway you came through. If none of these is sure, you drag and turn the new rooms into place, with Snap to walls for the last few centimetres.",
+            "Doorframe labels: print a sheet of QR labels from Add rooms and stick them where sessions meet. A label seen in two sessions lines them up exactly.",
+            "Each session is a new version of the floor (\"Session 2: +5 rooms\"), and the Scan sessions card lists them, coloured on the plan, with how each was lined up. You can remove one session's rooms without touching the others.",
+        ]),
         ReleaseNote(version: "0.16.0", date: "3 Dec 2026", items: [
             "Objects in 3D look like what they are, not boxes. Office chairs have a five-star base, seat, backrest and armrests and face their desk; desks are a top on legs (bench desks with a centre screen); sofas have cushions, back and arms; beds a headboard, pillows and duvet; round tables a pedestal; shelving open shelves; plus fridges, cookers, TVs, toilets, sinks, baths, stairs and fireplaces. Each model is stretched to the scanned size and turned the way the object faces.",
             "The mesh view is now called Real scan and is shaded properly, so the actual LiDAR shape of every chair, desk and pipe is easy to read.",

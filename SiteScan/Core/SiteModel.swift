@@ -376,6 +376,12 @@ struct Floor: Codable, Hashable, Identifiable {
     /// RF measurements imported from another survey tool, for calibration in the NMS. Passed through to the export.
     var rfMeasurements: [RFMeasurement]?
 
+    // Scanning a floor in several sessions (FloorSessions; optional so older project files still load).
+    /// Sessions that added rooms to this floor, oldest first. Nil: scanned in one go.
+    var scanSessions: [ScanSessionRecord]?
+    /// Printed doorframe QR labels seen on this floor, used to line later sessions up.
+    var anchors: [FloorAnchor]?
+
     var hasGeometry: Bool { !walls.isEmpty }
 
     func wall(_ id: String?) -> Wall? {

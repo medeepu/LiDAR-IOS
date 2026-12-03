@@ -64,8 +64,107 @@ enum FloorMapStore {
     }
 
     static func remove(projectId: String, floorId: String, store: ProjectStore) {
+        try? FileManager.default.removeItem(at: areaFolder(projectId: projectId, floorId: floorId, store: store))
         try? FileManager.default.removeItem(at: mapURL(projectId: projectId, floorId: floorId, store: store))
         try? FileManager.default.removeItem(at: recordURL(projectId: projectId, floorId: floorId, store: store))
+    }
+
+    // MARK: Area maps (a floor scanned in several sessions)
+    //
+    // Each Add rooms session saves its own map for the area it covered, with the move from its
+    // AR coordinates onto the floor's plan. The next session lines up with the map of the area it
+    // starts in, instead of one map of the whole floor: smaller maps load faster and relocalise
+    // more reliably. Stored as <site>/maps/<floorId>_areas/<name>.arworldmap + <name>.json.
+    // At most `maxAreaMaps` are kept per floor (oldest dropped), typically 2 to 20 MB each.
+
+    struct AreaRecord: Codable, Hashable {
+        var name: String
+        var savedAt: Date
+        var frameId: String
+        var mapStatus: String
+        var bytes: Int
+        /// Move from the map's AR coordinates onto the floor's plan (identity: the floor's own frame).
+        var transform: PlanTransform
+        var areaMin: Vec2
+        var areaMax: Vec2
+        var session: Int
+
+        func covers(_ p: Vec2, margin: Double = 3) -> Bool {
+            p.x >= areaMin.x - margin && p.x <= areaMax.x + margin && p.y >= areaMin.y - margin && p.y <= areaMax.y + margin
+        }
+        var centre: Vec2 { (areaMin + areaMax) * 0.5 }
+    }
+
+    static let maxAreaMaps = 12
+
+    static func areaFolder(projectId: String, floorId: String, store: ProjectStore) -> URL {
+        folder(projectId: projectId, store: store).appendingPathComponent("\(floorId)_areas", isDirectory: true)
+    }
+
+    /// Area maps that still match the floor's coordinates, newest first.
+    static func areaRecords(for floor: Floor, projectId: String, store: ProjectStore) -> [AreaRecord] {
+        guard ScanSupport.isSupported, let frame = floor.scanFrameId else { return [] }
+        let dir = areaFolder(projectId: projectId, floorId: floor.id, store: store)
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .compactMap { url in (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(AreaRecord.self, from: $0) } }
+            .filter { $0.frameId == frame && FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.name + ".arworldmap").path) }
+            .sorted { $0.savedAt > $1.savedAt }
+    }
+
+    /// What an Add rooms session lines up with: the newest area map covering the start point,
+    /// else the floor's own map, else the area map nearest the start point.
+    struct LineUpMap {
+        var map: ARWorldMap
+        /// Nil: the floor's own map (no move needed).
+        var area: AreaRecord?
+    }
+
+    static func loadForAddRooms(floor: Floor, near: Vec2?, projectId: String, store: ProjectStore) async -> LineUpMap? {
+        let areas = areaRecords(for: floor, projectId: projectId, store: store)
+        let dir = areaFolder(projectId: projectId, floorId: floor.id, store: store)
+        var pick: AreaRecord?
+        if let near { pick = areas.first { $0.covers(near) } }
+        if pick == nil, usableRecord(for: floor, projectId: projectId, store: store) == nil {
+            pick = near.flatMap { p in areas.min { $0.centre.distance(to: p) < $1.centre.distance(to: p) } } ?? areas.first
+        }
+        if let pick {
+            let url = dir.appendingPathComponent(pick.name + ".arworldmap")
+            if let map = await Task.detached(priority: .userInitiated, operation: { readMap(url) }).value { return LineUpMap(map: map, area: pick) }
+        }
+        if let map = await load(for: floor, projectId: projectId, store: store) { return LineUpMap(map: map, area: nil) }
+        return nil
+    }
+
+    /// Saves a session's map for its area (replacing the area map it lined up with, if any) on a
+    /// background queue, and drops the oldest beyond `maxAreaMaps`.
+    static func saveArea(_ map: ARWorldMap, mapStatus: String, frameId: String, transform: PlanTransform, areaMin: Vec2, areaMax: Vec2,
+                         session: Int, replacing: String?, projectId: String, floorId: String, store: ProjectStore) -> String {
+        let dir = areaFolder(projectId: projectId, floorId: floorId, store: store)
+        let name = replacing ?? "area_s\(session)_\(Int(Date().timeIntervalSince1970))"
+        let keep = maxAreaMaps
+        Task.detached(priority: .utility) {
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let data = try NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true)
+                try data.write(to: dir.appendingPathComponent(name + ".arworldmap"), options: .atomic)
+                let r = AreaRecord(name: name, savedAt: Date(), frameId: frameId, mapStatus: mapStatus, bytes: data.count,
+                                   transform: transform, areaMin: areaMin, areaMax: areaMax, session: session)
+                try JSONEncoder().encode(r).write(to: dir.appendingPathComponent(name + ".json"), options: .atomic)
+                // Keep the newest few.
+                let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+                let records = files.filter { $0.pathExtension == "json" }
+                    .compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONDecoder().decode(AreaRecord.self, from: $0) } }
+                    .sorted { $0.savedAt > $1.savedAt }
+                for old in records.dropFirst(keep) {
+                    try? FileManager.default.removeItem(at: dir.appendingPathComponent(old.name + ".arworldmap"))
+                    try? FileManager.default.removeItem(at: dir.appendingPathComponent(old.name + ".json"))
+                }
+            } catch {
+                // The rooms are saved either way; the next session falls back to the floor's map or its walls.
+            }
+        }
+        return name
     }
 
     nonisolated static func readMap(_ url: URL) -> ARWorldMap? {

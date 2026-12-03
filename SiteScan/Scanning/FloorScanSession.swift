@@ -19,6 +19,7 @@ final class FloorScanSession: ObservableObject {
         case merging
         case finished
         case paused           // saved to continue later
+        case placing          // Add rooms: the surveyor places the new rooms on the plan by hand
         case failed(String)
     }
 
@@ -36,9 +37,34 @@ final class FloorScanSession: ObservableObject {
     @Published var pendingImagePoint: Vec2?
     @Published var alignMessage: String?
 
-    @Published var state: State = .ready
+    @Published var state: State = .ready {
+        didSet {
+            // Add rooms: where the session starts (the doorway), for lining it up by its walls.
+            if appendMode, state == .scanning, appendStartCamera == nil { appendStartCamera = coach.camera?.position }
+        }
+    }
+    /// Camera position when this session's first room began (Add rooms), in the session's coordinates.
+    var appendStartCamera: Vec2?
     /// Patching one room: only this room of the floor is replaced (RoomPatch).
     var patchRoomId: String?
+
+    // Add rooms: a floor scanned in several sessions (RoomAppend, AppendAlignment).
+    /// The new rooms are added to the floor instead of replacing it.
+    var appendMode = false
+    /// Where the surveyor starts (a doorway into unscanned space), in plan coordinates.
+    var appendNear: Vec2?
+    /// The area map the session lines up with (nil: the floor's own map, or none).
+    var lineUpArea: FloorMapStore.AreaRecord?
+    /// Earlier rooms drawn faintly on the live plan once lined up, in this session's coordinates.
+    @Published private(set) var ghostWalls: [Wall] = []
+    @Published private(set) var ghostRooms: [[Vec2]] = []
+    @Published private(set) var ghostTarget: Vec2?
+    /// The floor as it was when the session started, for the overlay.
+    var ghostSource: Floor?
+    /// Waiting for the surveyor to place the new rooms by hand.
+    @Published var placement: PendingPlacement?
+    /// Label for the version an Add rooms session saves.
+    var appendVersionLabel: String?
     /// A short note for the scan screen ("Tracking was lost, so the room restarted").
     @Published var scanNotice: String?
     /// Automatic restarts after RoomPlan lost tracking, since the last room was captured.
@@ -54,9 +80,9 @@ final class FloorScanSession: ObservableObject {
     /// The floor is saved but the surveyor hasn't reviewed devices and what to keep yet.
     @Published var needsReview = false
     /// Files this scan wrote: the only ones the review may delete.
-    private(set) var writtenFiles: Set<String> = []
+    var writtenFiles: Set<String> = []
     /// Devices found by this scan (for the Review button).
-    @Published private(set) var devicesFound = 0
+    @Published var devicesFound = 0
 
     // Pause and continue later (ScanPauseRecord).
     /// Stop after the room being scanned and pause.
@@ -76,9 +102,9 @@ final class FloorScanSession: ObservableObject {
     /// needs lining up by its walls (ScanAlignment).
     private(set) var inFloorFrame = false
     /// How the finished scan was lined up with the floor's earlier plan.
-    @Published private(set) var alignment: ScanAlignment?
+    @Published var alignment: ScanAlignment?
     /// The step running while the floor is being finished, for the progress line.
-    @Published private(set) var finishStep: String?
+    @Published var finishStep: String?
     /// This session's AR coordinates are the floor's plan coordinates, so AR marking can use the
     /// live session. False after the scan was moved onto the old plan by a wall fit; AR marking
     /// then lines up with the floor's saved map instead.
@@ -198,6 +224,29 @@ final class FloorScanSession: ObservableObject {
         relocalizing = true
     }
 
+    /// Add rooms: line up with the map of the area the surveyor starts in (or the floor's map).
+    func lineUp(forAddRooms l: FloorMapStore.LineUpMap) {
+        relocalizeMap = l.map
+        relocalizeTarget = .floorMap
+        relocalizing = true
+        lineUpArea = l.area
+    }
+
+    /// The earlier rooms in this session's coordinates, for the live plan. Built once, when the
+    /// session lines up (a few hundred segments; drawing them is a single path per frame).
+    func buildGhost() {
+        guard let f = ghostSource, f.hasGeometry else { return }
+        let back = (lineUpArea?.transform ?? .identity).inverse
+        ghostWalls = f.walls.map { w in
+            var x = w
+            x.start = back.apply(w.start)
+            x.end = back.apply(w.end)
+            return x
+        }
+        ghostRooms = f.rooms.filter { $0.polygon.count >= 3 }.map { $0.polygon.map(back.apply) }
+        ghostTarget = appendNear.map(back.apply)
+    }
+
     /// Called by the capture screen when lining up ends: `ok` when ARKit relocalised, false when
     /// the surveyor chose to go on without it.
     func relocalizationEnded(ok: Bool) {
@@ -209,10 +258,17 @@ final class FloorScanSession: ObservableObject {
             if !ok { inFloorFrame = false }
         case .floorMap:
             inFloorFrame = ok
+            if !ok { lineUpArea = nil }
+        }
+        if appendMode {
+            if inFloorFrame { buildGhost() }
+            saveAppendCheckpoint()
         }
         if ok {
             Haptics.success()
             if patchRoomId == nil { scanNotice = nil }
+        } else if appendMode {
+            scanNotice = "Scanning without lining up first. Scan a few metres of the room you came from first: the new rooms are matched to its walls when you finish, or you place them by hand."
         } else if patchRoomId != nil {
             scanNotice = "Scanning without lining up first. The room is matched to the walls around it when you finish."
         } else {
@@ -263,6 +319,7 @@ final class FloorScanSession: ObservableObject {
             if !meshFiles.contains(part) { meshFiles.append(part) }
             thisSessionPart = part
         }
+        if appendMode { saveAppendCheckpoint() }
         let record = ScanPauseRecord(pausedAt: Date(), setup: setup, rooms: rooms.count, hasWorldMap: map != nil, mapStatus: status,
                                      photos: photos, meshSamples: mesh.samples.count, meshFiles: meshFiles,
                                      parts: (pauseRecord?.parts ?? 0) + 1,
@@ -324,6 +381,7 @@ final class FloorScanSession: ObservableObject {
         let noRoomsYet = rooms.count == resumedRooms
         if noRoomsYet {
             RoomCaptureViewController.restartTracking(arSession)
+            appendStartCamera = nil
             // A fresh start loses any lining up done before the first room.
             relocalizeMap = nil
             relocalizing = false
@@ -404,7 +462,10 @@ final class FloorScanSession: ObservableObject {
                                                  region: Locale.current.region?.identifier),
             assetsFolder: store.assetsFolder(for: projectId), stamp: stamp,
             checkpointFolder: checkpointFolder, priorMeshFiles: priorMeshFiles, pausedAt: pauseRecord?.pausedAt,
-            relocalizedToPause: relocalized)
+            relocalizedToPause: relocalized,
+            append: appendMode && fullOldFloor.hasGeometry
+                ? FloorAssembler.AppendHints(near: appendNear, areaTransform: inFloorFrame ? lineUpArea?.transform : nil,
+                                           startInSession: appendStartCamera) : nil)
         coach.stop()
         finishStep = "Building the plan, measuring from the mesh and finding devices…"
         let result = await Task.detached(priority: .userInitiated) { FloorAssembler.run(input) }.value
@@ -412,6 +473,10 @@ final class FloorScanSession: ObservableObject {
 
         if let roomId = patchRoomId {
             applyPatch(result, roomId: roomId, onto: fullOldFloor, store: store, settings: settings)
+            return
+        }
+        if result.append != nil {
+            applyAppend(result, worldMap: worldMap, store: store, settings: settings)
             return
         }
 
@@ -433,6 +498,9 @@ final class FloorScanSession: ObservableObject {
             f.devices = built.devices
             f.scanFrameId = built.scanFrameId
             f.surveyEnvironment = built.surveyEnvironment
+            f.anchors = built.anchors
+            // A scan of the whole floor replaces the rooms every earlier session added.
+            f.scanSessions = nil
         }
         alignment = result.alignment
         devicesFound = result.devicesSuggested
@@ -539,8 +607,8 @@ final class FloorScanSession: ObservableObject {
 
     /// Finishes the review: applies what to keep, turns confirmed APs into APs, saves the version.
     /// The version this scan saved when it finished (amended after the review).
-    private(set) var savedVersion: ScanVersion?
-    private var versionLabel: String { setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan" }
+    var savedVersion: ScanVersion?
+    var versionLabel: String { appendVersionLabel ?? (setup.mode == .blueprintAssisted ? "Scan over blueprint" : "Scan") }
 
     func completeReview(store: ProjectStore, retention: ScanRetention) {
         guard needsReview else { return }

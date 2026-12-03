@@ -264,6 +264,9 @@ struct ScanFloorView: View {
         }
         .onChange(of: power.tier) { _, _ in coach.apply(power.budget) }
         .onChange(of: shownLook) { _, l in coach.wantsOverlayPoints = l == .coverage }
+        .fullScreenCover(item: $session.placement) { p in
+            PlaceRoomsView(session: session, pending: p).environmentObject(store)
+        }
         .sheet(isPresented: $showReview) {
             ScanReviewView(projectId: session.projectId, floorId: session.floorId, deletable: session.writtenFiles) { keep in
                 session.completeReview(store: store, retention: keep)
@@ -337,13 +340,18 @@ struct ScanFloorView: View {
                         underlayImage: isBlueprintMode ? blueprintImage : nil,
                         sketch: focus != .camera && power.budget.animations,
                         animated: power.budget.animations,
-                        framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [])
+                        framePoints: isBlueprintMode && coach.underlay?.isAligned == true ? (coach.underlay?.targetPolygon ?? []) : [],
+                        ghostWalls: session.ghostWalls, ghostRooms: session.ghostRooms, ghostTarget: session.ghostTarget)
             }
                 .padding(.top, focus == .camera ? 0 : 34)
             if focus != .camera {
                 VStack(alignment: .leading, spacing: 8) {
                     ScanPaneLabel(title: isBlueprintMode ? "Blueprint" : "Floor plan",
                                   detail: "\(coach.finishedWalls.count + coach.live.walls.count) walls")
+                    if session.appendMode {
+                        Text(session.ghostWalls.isEmpty ? "Adding rooms · not lined up yet" : "Adding rooms · earlier rooms shown faint")
+                            .font(.system(size: 10, weight: .bold)).foregroundStyle(session.ghostWalls.isEmpty ? Theme.warn : Theme.textDim)
+                    }
                     if isBlueprintMode && coach.underlay?.isAligned != true {
                         Text("Blueprint not aligned yet").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.warn)
                     }
@@ -499,16 +507,21 @@ struct ScanFloorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(session.relocalizeTarget == .floorMap ? "Lining up with this floor's earlier scan…" : "Lining up with the paused scan…")
+                    Text(session.appendMode && session.relocalizeTarget == .floorMap ? "Lining up with the rooms scanned before…"
+                         : (session.relocalizeTarget == .floorMap ? "Lining up with this floor's earlier scan…" : "Lining up with the paused scan…"))
                         .font(Theme.bodyBold).foregroundStyle(Theme.text)
                 }
-                Text(session.relocalizeTarget == .floorMap
+                Text(session.appendMode && session.relocalizeTarget == .floorMap
+                     ? "Stand in the doorway and point the camera at the room you came from, moving slowly. Once lined up, the earlier rooms show faintly on the plan below."
+                     : session.relocalizeTarget == .floorMap
                      ? "Point the camera at walls from the earlier scan and move slowly. Once lined up, materials, thickness and device decisions carry over exactly."
                      : (session.pauseRecord?.resumeAdvice ?? "Point the camera at walls you scanned before, and move slowly."))
                     .font(Theme.caption).foregroundStyle(Theme.textDim)
                 Button("Start without lining up") { handle.skipRelocalization() }
                     .buttonStyle(GhostButtonStyle())
-                Text(session.relocalizeTarget == .floorMap
+                Text(session.appendMode
+                     ? "Without it, scan a few metres of the room you came from first. The app matches those walls and the door when you finish, or you place the rooms by hand."
+                     : session.relocalizeTarget == .floorMap
                      ? "Without it, the app lines the new scan up by matching walls when it finishes."
                      : "Without it, new rooms get their own coordinates and may not join the saved ones exactly.")
                     .font(.system(size: 11)).foregroundStyle(Theme.textFaint)
@@ -578,6 +591,12 @@ struct ScanFloorView: View {
                     }
                     .buttonStyle(PrimaryButtonStyle())
                 }
+            }
+        case .placing:
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Place the new rooms", systemImage: "hand.draw").font(Theme.bodyBold).foregroundStyle(Theme.warn)
+                Text("The new rooms couldn't be lined up with the plan on their own. Drag them into place on the next screen.")
+                    .font(Theme.caption).foregroundStyle(Theme.textDim)
             }
         case .merging:
             HStack { ProgressView(); Text(session.finishStep ?? "Merging rooms, measuring walls, stitching the outline…").font(Theme.caption).foregroundStyle(Theme.text) }
